@@ -1,0 +1,1 @@
+{"name":"xixi-body-standalone","version":"0.1.0","private":true,"license":"MIT","type":"module","engines":{"node":">=24"},"scripts":{"build":"esbuild web/main.js --bundle --format=esm --minify --outfile=web/app.js","start":"node server.js","test":"node --test scripts/smoke.test.js"},"dependencies":{"react":"19.2.4","react-dom":"19.2.4"},"devDependencies":{"esbuild":"0.27.3"}}

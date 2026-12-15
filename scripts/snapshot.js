@@ -1,0 +1,15 @@
+import { DatabaseSync, backup } from 'node:sqlite';
+import { dirname, resolve } from 'node:path';
+import { mkdirSync, existsSync } from 'node:fs';
+const [source0,dest0]=process.argv.slice(2);
+if(!source0||!dest0) throw Error('Usage: node scripts/snapshot.js <source.db> <destination.db>');
+const source=resolve(source0),dest=resolve(dest0);
+if(source===dest||existsSync(dest))throw Error('Refusing to overwrite a database');
+mkdirSync(dirname(dest),{recursive:true});
+const d=new DatabaseSync(source,{readOnly:true});
+await backup(d,dest);d.close();
+const c=new DatabaseSync(dest,{readOnly:true});
+if(c.prepare('PRAGMA quick_check').get().quick_check!=='ok')throw Error('Invalid snapshot');
+const tables=['meal_entry','workout','workout_set','body_metric','exercise','food','diet_target','assessment','water_log'];
+console.log(JSON.stringify(Object.fromEntries(tables.map(t=>[t,c.prepare('SELECT COUNT(*) n FROM '+t).get().n]))));
+c.close();

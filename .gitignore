@@ -1,0 +1,10 @@
+/runtime/
+/.env
+/.env.*
+!/.env.example
+/node_modules/
+/web/app.js
+*.db
+*.db-*
+*.sqlite*
+*.zip
