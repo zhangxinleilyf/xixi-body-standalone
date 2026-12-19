@@ -4,7 +4,7 @@
 
 通过主导航的 **食物库**（手机端在 **更多**）可按名称或别名搜索，浏览配图、每 100 克的热量和三大营养素，也可带入饮食记录表单。有图而尚无可靠营养数据的条目同样可查看和手动记录；「营养待补」「缺配图」可单独筛选。
 
-新增参考值来自[台湾食药署食品营养成分资料集](https://data.gov.tw/dataset/8543)、[USDA FoodData Central（SR Legacy）](https://fdc.nal.usda.gov/download-datasets/)和已核对的商品营养标签。页面显示参考样品或标签来源；产地、部位和做法不同，营养也可能不同。查不到同款的品牌食品或配方差异大的菜品不套用其他条目的数字。
+新增参考值来自[中国疾控中心营养与健康所食物营养成分查询平台](https://nlc.chinanutri.cn/fq/)、[台湾食药署食品营养成分资料集](https://data.gov.tw/dataset/8543)、[USDA FoodData Central（SR Legacy）](https://fdc.nal.usda.gov/download-datasets/)和已核对的商品营养标签。页面显示参考样品或标签来源；同类做法估算单独注明，配方和部位不同的实际营养会有差异。查不到同款标签的品牌食品，不套用其他品牌的数字。
 
 ## Docker 启动与升级
 

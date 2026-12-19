@@ -241,6 +241,10 @@ test('food library searches, paginates and serves bundled images for the signed-
   assert.equal((await api(cookie, 'GET', path + '?q=%25')).total, 0);
   const blueberry = (await api(cookie, 'GET', path + '?q=' + encodeURIComponent('蓝莓'))).foods.find(f => f.name === '蓝莓');
   assert.ok(blueberry.hasNutrition && blueberry.kcal > 0 && blueberry.nutritionSource && blueberry.image);
+  const mackerel = (await api(cookie, 'GET', path + '?q=' + encodeURIComponent('鲅鱼'))).foods.find(f => f.name === '鲅鱼');
+  assert.equal(mackerel.kcal, 122.1);
+  assert.equal(mackerel.protein, 21.2);
+  assert.ok(mackerel.image && mackerel.nutritionUrl === 'https://nlc.chinanutri.cn/fq/foodinfo/1048.html');
   const pending = await api(cookie, 'GET', path + '?filter=pending');
   assert.ok(pending.foods.length > 0 && pending.foods.every(f => !f.hasNutrition));
   assert.ok(pending.foods.every(f => f.kcal == null));

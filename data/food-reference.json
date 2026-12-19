@@ -1,5 +1,14 @@
 {
   "foods": {
+    "三明治(夹鸡蛋、干酪)": {
+      "kcal": 232.6,
+      "protein": 10.7,
+      "fat": 13.3,
+      "carbs": 17.7,
+      "sodium_mg": 551.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 三明治(夹鸡蛋、干酪)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1262.html"
+    },
     "丝瓜": {
       "fat": 0.1,
       "protein": 1.1,
@@ -15,6 +24,24 @@
       "protein": 9.34,
       "nutritionSource": "USDA FoodData Central 参考样品 · Pork, fresh, belly, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/167812/nutrients"
+    },
+    "人参果": {
+      "kcal": 87.2,
+      "protein": 0.6,
+      "fat": 0.7,
+      "carbs": 21.2,
+      "sodium_mg": 7.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 人参果",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/725.html"
+    },
+    "低脂奶酪": {
+      "kcal": 241.6,
+      "protein": 21.6,
+      "fat": 11.6,
+      "carbs": 12.6,
+      "sodium_mg": 1684.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 低脂奶酪",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/967.html"
     },
     "保萝工坊全麦贝果": {
       "kcal": 287.8,
@@ -41,6 +68,15 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Milk, dry, whole, without added vitamin D",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/173454/nutrients"
     },
+    "全脂速溶奶粉": {
+      "kcal": 467.5,
+      "protein": 19.9,
+      "fat": 18.9,
+      "carbs": 54.0,
+      "sodium_mg": 247.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 全脂速溶奶粉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/936.html"
+    },
     "全麦面粉": {
       "fat": 1.7,
       "protein": 13.0,
@@ -49,6 +85,24 @@
       "nutritionSource": "台湾食药署参考样品 · 全麥麵粉",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "内酯豆腐": {
+      "kcal": 49.7,
+      "protein": 5.0,
+      "fat": 1.9,
+      "carbs": 3.3,
+      "sodium_mg": 6.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆腐(内酯)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/336.html"
+    },
+    "冬枣": {
+      "kcal": 113.8,
+      "protein": 1.8,
+      "fat": 0.2,
+      "carbs": 27.8,
+      "sodium_mg": 33.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 冬枣",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/681.html"
+    },
     "冬瓜": {
       "fat": 0.1,
       "protein": 0.4,
@@ -56,6 +110,15 @@
       "carbs": 2.7,
       "nutritionSource": "台湾食药署参考样品 · 冬瓜",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "冰棍": {
+      "kcal": 47.8,
+      "protein": 0.8,
+      "fat": 0.2,
+      "carbs": 10.5,
+      "sodium_mg": 20.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 冰棍",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1392.html"
     },
     "冰淇淋": {
       "carbs": 23.6,
@@ -81,6 +144,41 @@
       "nutritionSource": "台湾食药署参考样品 · 冷凍豆腐",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "凉面": {
+      "kcal": 169.5,
+      "protein": 4.8,
+      "fat": 1.7,
+      "carbs": 33.3,
+      "sodium_mg": 163.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 凉面",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1207.html"
+    },
+    "包子(三鲜馅)": {
+      "kcal": 224.4,
+      "protein": 7.4,
+      "fat": 8.6,
+      "carbs": 29.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 包子(三鲜馅)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1573.html"
+    },
+    "北京烤鸭": {
+      "kcal": 431.4,
+      "protein": 16.6,
+      "fat": 38.4,
+      "carbs": 6.0,
+      "sodium_mg": 83.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 北京烤鸭",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/901.html"
+    },
+    "北豆腐": {
+      "kcal": 99.2,
+      "protein": 12.2,
+      "fat": 4.8,
+      "carbs": 2.0,
+      "sodium_mg": 7.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆腐(北)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/334.html"
+    },
     "千岛沙拉酱": {
       "fat": 49.3,
       "protein": 1.0,
@@ -89,6 +187,24 @@
       "nutritionSource": "台湾食药署参考样品 · 千島沙拉醬",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "千张": {
+      "kcal": 261.2,
+      "protein": 24.5,
+      "fat": 16.0,
+      "carbs": 5.5,
+      "sodium_mg": 20.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 千张",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/345.html"
+    },
+    "午餐肉": {
+      "kcal": 227.5,
+      "protein": 9.4,
+      "fat": 15.9,
+      "carbs": 12.0,
+      "sodium_mg": 981.9,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 午餐肉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/807.html"
+    },
     "南瓜": {
       "fat": 0.2,
       "protein": 1.9,
@@ -96,6 +212,15 @@
       "carbs": 17.3,
       "nutritionSource": "台湾食药署参考样品 · 南瓜平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "南瓜子": {
+      "kcal": 577.2,
+      "protein": 36.0,
+      "fat": 46.1,
+      "carbs": 7.9,
+      "sodium_mg": 15.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 南瓜子(炒)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/769.html"
     },
     "南瓜子仁": {
       "carbs": 10.71,
@@ -113,6 +238,15 @@
       "nutritionSource": "台湾食药署参考样品 · 甘藍平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "去皮鸡腿": {
+      "sodium_mg": 106.0,
+      "protein": 24.76,
+      "fat": 8.15,
+      "kcal": 179.0,
+      "carbs": 0.0,
+      "nutritionSource": "USDA FoodData Central 参考样品 · Chicken, broilers or fryers, thigh, meat only, cooked, roasted",
+      "nutritionUrl": "https://fdc.nal.usda.gov/food-details/172388/nutrients"
+    },
     "叉烧肉": {
       "fat": 13.1,
       "protein": 17.2,
@@ -129,6 +263,42 @@
       "nutritionSource": "台湾食药署参考样品 · 可可粉",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "味精": {
+      "kcal": 272.5,
+      "protein": 40.1,
+      "fat": 0.2,
+      "carbs": 26.5,
+      "sodium_mg": 8160.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 味精",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1566.html"
+    },
+    "咖啡粉": {
+      "kcal": 360.4,
+      "protein": 12.2,
+      "fat": 0.5,
+      "carbs": 75.4,
+      "sodium_mg": 37.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 咖啡粉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1585.html"
+    },
+    "咖啡豆": {
+      "kcal": 308.8,
+      "protein": 17.1,
+      "fat": 8.8,
+      "carbs": 68.9,
+      "sodium_mg": 2.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 咖啡豆",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1584.html"
+    },
+    "咸鸭蛋(煮)": {
+      "kcal": 175.4,
+      "protein": 13.8,
+      "fat": 13.5,
+      "carbs": 0.0,
+      "sodium_mg": 1131.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 咸鸭蛋(煮)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/996.html"
+    },
     "哈密瓜": {
       "fat": 0.1,
       "protein": 0.7,
@@ -144,6 +314,23 @@
       "carbs": 5.3,
       "nutritionSource": "台湾食药署参考样品 · 敏豆莢",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "圣女果": {
+      "fat": 0.5,
+      "protein": 1.1,
+      "kcal": 34.0,
+      "carbs": 6.9,
+      "nutritionSource": "台湾食药署参考样品 · 聖女小番茄",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "墨鱼丸": {
+      "kcal": 128.6,
+      "protein": 13.4,
+      "fat": 4.7,
+      "carbs": 8.0,
+      "sodium_mg": 825.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 墨鱼丸",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1135.html"
     },
     "大白菜": {
       "fat": 0.3,
@@ -177,6 +364,33 @@
       "nutritionSource": "台湾食药署参考样品 · 大蒜",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "奶油": {
+      "kcal": 864.2,
+      "protein": 0.7,
+      "fat": 97.0,
+      "carbs": 0.9,
+      "sodium_mg": 268.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 乳品（奶油）",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/969.html"
+    },
+    "奶片": {
+      "kcal": 473.7,
+      "protein": 13.3,
+      "fat": 20.2,
+      "carbs": 59.3,
+      "sodium_mg": 179.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 奶片",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/974.html"
+    },
+    "奶酪": {
+      "kcal": 326.5,
+      "protein": 25.7,
+      "fat": 23.5,
+      "carbs": 3.5,
+      "sodium_mg": 584.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 奶酪",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/962.html"
+    },
     "娃娃菜": {
       "fat": 0.1,
       "protein": 3.1,
@@ -201,6 +415,15 @@
       "nutritionSource": "台湾食药署参考样品 · 小白菜(土植)(1月取樣)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "小米粥": {
+      "kcal": 46.1,
+      "protein": 1.4,
+      "fat": 0.7,
+      "carbs": 8.4,
+      "sodium_mg": 4.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 小米粥",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/303.html"
+    },
     "小葱": {
       "fat": 0.2,
       "protein": 1.3,
@@ -208,6 +431,15 @@
       "carbs": 6.6,
       "nutritionSource": "台湾食药署参考样品 · 青蔥平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "小西瓜": {
+      "kcal": 26.3,
+      "protein": 0.6,
+      "fat": 0.1,
+      "carbs": 5.8,
+      "sodium_mg": 3.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 西瓜(均值)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/739.html"
     },
     "小麦粉(标准粉)": {
       "fat": 0.98,
@@ -217,6 +449,33 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Wheat flour, white, all-purpose, unenriched",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169761/nutrients"
     },
+    "山核桃": {
+      "kcal": 609.5,
+      "protein": 18.0,
+      "fat": 50.4,
+      "carbs": 26.2,
+      "sodium_mg": 250.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 山核桃(干)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/744.html"
+    },
+    "山核桃(熟)": {
+      "kcal": 605.2,
+      "protein": 7.9,
+      "fat": 50.8,
+      "carbs": 34.6,
+      "sodium_mg": 430.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 山核桃(熟)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/745.html"
+    },
+    "山楂果丹皮": {
+      "kcal": 330.5,
+      "protein": 1.0,
+      "fat": 0.8,
+      "carbs": 80.0,
+      "sodium_mg": 115.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 山楂果丹皮",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1473.html"
+    },
     "山药": {
       "fat": 0.1,
       "protein": 2.8,
@@ -224,6 +483,15 @@
       "carbs": 17.8,
       "nutritionSource": "台湾食药署参考样品 · 山藥平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "巧克力": {
+      "kcal": 585.8,
+      "protein": 4.3,
+      "fat": 40.1,
+      "carbs": 53.4,
+      "sodium_mg": 111.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 巧克力",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1454.html"
     },
     "巧克力(黑)": {
       "fat": 42.63,
@@ -249,6 +517,15 @@
       "nutritionSource": "台湾食药署参考样品 · 白帶魚",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "干桂圆": {
+      "kcal": 281.1,
+      "protein": 5.0,
+      "fat": 0.2,
+      "carbs": 64.8,
+      "sodium_mg": 3.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 桂圆(干)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/721.html"
+    },
     "平菇": {
       "fat": 0.3,
       "protein": 2.1,
@@ -264,6 +541,24 @@
       "carbs": 20.1,
       "nutritionSource": "台湾食药署参考样品 · 開心果",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "扁豆(鲜豆)": {
+      "kcal": 41.6,
+      "protein": 2.7,
+      "fat": 0.2,
+      "carbs": 8.2,
+      "sodium_mg": 3.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 扁豆",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/385.html"
+    },
+    "挂面": {
+      "kcal": 352.8,
+      "protein": 10.3,
+      "fat": 0.6,
+      "carbs": 75.6,
+      "sodium_mg": 184.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 挂面(均值)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/261.html"
     },
     "无花果": {
       "fat": 0.4,
@@ -281,6 +576,33 @@
       "nutritionSource": "台湾食药署参考样品 · 日本對蝦平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "曲奇饼": {
+      "kcal": 526.1,
+      "protein": 6.4,
+      "fat": 27.2,
+      "carbs": 63.9,
+      "sodium_mg": 140.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 曲奇饼(加奶油)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1328.html"
+    },
+    "月饼(五仁)": {
+      "kcal": 425.7,
+      "protein": 8.0,
+      "fat": 16.0,
+      "carbs": 64.0,
+      "sodium_mg": 18.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 月饼(五仁)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1228.html"
+    },
+    "月饼(豆沙)": {
+      "kcal": 413.5,
+      "protein": 8.2,
+      "fat": 13.6,
+      "carbs": 65.6,
+      "sodium_mg": 22.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 月饼(豆沙)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1227.html"
+    },
     "木瓜": {
       "protein": 0.47,
       "fat": 0.26,
@@ -297,6 +619,24 @@
       "nutritionSource": "台湾食药署参考样品 · 乾木耳平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "木耳(水发)": {
+      "kcal": 26.8,
+      "protein": 1.5,
+      "fat": 0.2,
+      "carbs": 6.0,
+      "sodium_mg": 8.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 木耳(水发)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/580.html"
+    },
+    "李子": {
+      "kcal": 38.0,
+      "protein": 0.7,
+      "fat": 0.2,
+      "carbs": 8.7,
+      "sodium_mg": 3.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 李子",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/666.html"
+    },
     "杏仁": {
       "protein": 21.15,
       "fat": 49.93,
@@ -304,6 +644,15 @@
       "kcal": 579.0,
       "nutritionSource": "USDA FoodData Central 参考样品 · Nuts, almonds",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170567/nutrients"
+    },
+    "杏仁露": {
+      "kcal": 49.0,
+      "protein": 0.7,
+      "fat": 2.1,
+      "carbs": 6.8,
+      "sodium_mg": 62.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 杏仁露",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1386.html"
     },
     "杏鲍菇": {
       "fat": 0.2,
@@ -313,6 +662,24 @@
       "nutritionSource": "台湾食药署参考样品 · 杏鮑菇平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "杨梅": {
+      "kcal": 30.1,
+      "protein": 0.8,
+      "fat": 0.2,
+      "carbs": 6.7,
+      "sodium_mg": 0.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 杨梅",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/727.html"
+    },
+    "松子(炒)": {
+      "kcal": 634.8,
+      "protein": 14.1,
+      "fat": 58.5,
+      "carbs": 21.4,
+      "sodium_mg": 3.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 松子(炒)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/750.html"
+    },
     "松子仁": {
       "fat": 68.37,
       "protein": 13.69,
@@ -320,6 +687,15 @@
       "kcal": 673.0,
       "nutritionSource": "USDA FoodData Central 参考样品 · Nuts, pine nuts, dried",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170591/nutrients"
+    },
+    "枸杞": {
+      "kcal": 293.7,
+      "protein": 13.9,
+      "fat": 1.5,
+      "carbs": 64.1,
+      "sodium_mg": 252.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 枸杞子",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1571.html"
     },
     "柚子": {
       "fat": 0.1,
@@ -369,6 +745,24 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Raspberries, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/167755/nutrients"
     },
+    "栗子": {
+      "fat": 1.11,
+      "carbs": 49.07,
+      "kcal": 224.0,
+      "protein": 4.2,
+      "sodium_mg": 3.0,
+      "nutritionSource": "USDA FoodData Central 参考样品 · Nuts, chestnuts, chinese, raw",
+      "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170164/nutrients"
+    },
+    "栗子(鲜)": {
+      "kcal": 191.0,
+      "protein": 4.2,
+      "fat": 0.7,
+      "carbs": 42.2,
+      "sodium_mg": 13.9,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 栗子(鲜)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/746.html"
+    },
     "核桃(干)": {
       "carbs": 13.71,
       "kcal": 654.0,
@@ -376,6 +770,14 @@
       "fat": 65.21,
       "nutritionSource": "USDA FoodData Central 参考样品 · Nuts, walnuts, english",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170187/nutrients"
+    },
+    "核桃(鲜)": {
+      "kcal": 332.0,
+      "protein": 12.8,
+      "fat": 29.9,
+      "carbs": 6.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 核桃(鲜)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/742.html"
     },
     "核桃油": {
       "fat": 99.9,
@@ -392,6 +794,15 @@
       "carbs": 11.1,
       "nutritionSource": "台湾食药署参考样品 · 脆桃平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "桃酥": {
+      "kcal": 483.7,
+      "protein": 7.1,
+      "fat": 21.8,
+      "carbs": 65.1,
+      "sodium_mg": 33.9,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 桃酥",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1244.html"
     },
     "梨": {
       "fat": 0.14,
@@ -433,6 +844,15 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Nuts, hazelnuts or filberts",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170581/nutrients"
     },
+    "榛子(炒)": {
+      "kcal": 604.4,
+      "protein": 30.5,
+      "fat": 50.3,
+      "carbs": 13.1,
+      "sodium_mg": 153.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 榛子(炒)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/758.html"
+    },
     "榨菜": {
       "kcal": 27.0,
       "carbs": 4.6,
@@ -456,6 +876,15 @@
       "carbs": 19.1,
       "nutritionSource": "台湾食药署参考样品 · 櫻桃",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "橘子": {
+      "fat": 0.31,
+      "sodium_mg": 2.0,
+      "carbs": 13.34,
+      "kcal": 53.0,
+      "protein": 0.81,
+      "nutritionSource": "USDA FoodData Central 参考样品 · Tangerines, (mandarin oranges), raw",
+      "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169105/nutrients"
     },
     "毛肚": {
       "fat": 1.4,
@@ -481,6 +910,23 @@
       "nutritionSource": "台湾食药署参考样品 · 水蜜桃",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "沙琪玛蛋酥": {
+      "kcal": 510.3,
+      "protein": 5.9,
+      "fat": 30.4,
+      "carbs": 55.1,
+      "sodium_mg": 114.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 沙琪玛蛋酥",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1247.html"
+    },
+    "河虾": {
+      "kcal": 87.7,
+      "protein": 10.3,
+      "fat": 0.9,
+      "carbs": 9.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 江虾",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1094.html"
+    },
     "油条": {
       "fat": 40.2,
       "protein": 10.1,
@@ -488,6 +934,15 @@
       "carbs": 37.3,
       "nutritionSource": "台湾食药署参考样品 · 油條",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "油茶籽油": {
+      "kcal": 882.6,
+      "protein": 0.0,
+      "fat": 99.8,
+      "carbs": 0.0,
+      "sodium_mg": 1.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 油茶籽油",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1514.html"
     },
     "油菜": {
       "fat": 0.1,
@@ -529,6 +984,15 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Onions, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170000/nutrients"
     },
+    "海带(浸)": {
+      "kcal": 15.5,
+      "protein": 1.1,
+      "fat": 0.1,
+      "carbs": 3.0,
+      "sodium_mg": 107.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 海带(浸)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/607.html"
+    },
     "海带(鲜)": {
       "carbs": 9.57,
       "kcal": 43.0,
@@ -553,6 +1017,41 @@
       "nutritionSource": "台湾食药署参考样品 · 海蜇皮",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "清蒸鱼": {
+      "fat": 3.3,
+      "protein": 19.3,
+      "kcal": 112.0,
+      "carbs": 2.2,
+      "nutritionSource": "同类做法估算 · 台灣鯛魚片(清蒸)",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "火龙果": {
+      "kcal": 55.9,
+      "protein": 1.1,
+      "fat": 0.2,
+      "carbs": 13.3,
+      "sodium_mg": 2.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 火龙果",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/734.html"
+    },
+    "炼乳(甜，罐头)": {
+      "kcal": 334.6,
+      "protein": 8.0,
+      "fat": 8.7,
+      "carbs": 55.4,
+      "sodium_mg": 211.9,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 炼乳(甜，罐头)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/972.html"
+    },
+    "烙饼": {
+      "kcal": 261.7,
+      "protein": 7.5,
+      "fat": 2.3,
+      "carbs": 52.9,
+      "sodium_mg": 149.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 烙饼(标准粉)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/271.html"
+    },
     "烤红薯": {
       "carbs": 20.71,
       "kcal": 90.0,
@@ -568,6 +1067,60 @@
       "carbs": 3.6,
       "nutritionSource": "台湾食药署参考样品 · 烤雞",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "烧饼(加糖)": {
+      "kcal": 301.4,
+      "protein": 8.0,
+      "fat": 2.1,
+      "carbs": 62.7,
+      "sodium_mg": 62.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 烧饼(加糖)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/275.html"
+    },
+    "烧鹅": {
+      "kcal": 287.3,
+      "protein": 19.7,
+      "fat": 21.5,
+      "carbs": 4.2,
+      "sodium_mg": 240.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 烧鹅",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/907.html"
+    },
+    "热干面": {
+      "kcal": 154.4,
+      "protein": 4.2,
+      "fat": 2.4,
+      "carbs": 28.7,
+      "sodium_mg": 165.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 热干面",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1213.html"
+    },
+    "煎蛋": {
+      "sodium_mg": 207.0,
+      "protein": 13.61,
+      "fat": 14.84,
+      "carbs": 0.83,
+      "kcal": 196.0,
+      "nutritionSource": "USDA FoodData Central 参考样品 · Egg, whole, cooked, fried",
+      "nutritionUrl": "https://fdc.nal.usda.gov/food-details/173423/nutrients"
+    },
+    "煮芋头": {
+      "kcal": 142.0,
+      "fat": 0.11,
+      "protein": 0.52,
+      "sodium_mg": 15.0,
+      "carbs": 34.6,
+      "nutritionSource": "USDA FoodData Central 参考样品 · Taro, cooked, without salt",
+      "nutritionUrl": "https://fdc.nal.usda.gov/food-details/168486/nutrients"
+    },
+    "爆玉米花(无油无糖)": {
+      "fat": 4.2,
+      "carbs": 77.9,
+      "kcal": 382.0,
+      "sodium_mg": 4.0,
+      "protein": 12.0,
+      "nutritionSource": "USDA FoodData Central 参考样品 · Snacks, popcorn, air-popped (Unsalted)",
+      "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170246/nutrients"
     },
     "牛油果": {
       "protein": 2.0,
@@ -641,6 +1194,15 @@
       "nutritionSource": "台湾食药署参考样品 · 豬血",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "猪蹄": {
+      "kcal": 259.3,
+      "protein": 23.6,
+      "fat": 17.0,
+      "carbs": 3.2,
+      "sodium_mg": 363.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 猪蹄(熟)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/810.html"
+    },
     "玉米油": {
       "fat": 99.8,
       "protein": 0.0,
@@ -673,6 +1235,15 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Cornmeal, whole-grain, yellow",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169697/nutrients"
     },
+    "瓜子仁": {
+      "kcal": 608.0,
+      "protein": 19.1,
+      "fat": 53.4,
+      "carbs": 16.7,
+      "sodium_mg": 5.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 葵花子仁",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/767.html"
+    },
     "甘蔗汁": {
       "fat": 0.2,
       "protein": 0.5,
@@ -689,6 +1260,15 @@
       "nutritionSource": "台湾食药署参考样品 · 甜椒(青皮)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "甜瓜": {
+      "kcal": 26.8,
+      "protein": 0.4,
+      "fat": 0.1,
+      "carbs": 6.2,
+      "sodium_mg": 8.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 甜瓜",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/738.html"
+    },
     "甜菜根": {
       "kcal": 27.0,
       "carbs": 6.0,
@@ -704,6 +1284,15 @@
       "carbs": 44.0,
       "nutritionSource": "台湾食药署参考样品 · 甜麵醬",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "生抽": {
+      "kcal": 20.3,
+      "protein": 4.8,
+      "fat": 0.1,
+      "carbs": 0.0,
+      "sodium_mg": 6384.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 生抽",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1611.html"
     },
     "生菜": {
       "fat": 0.3,
@@ -729,6 +1318,15 @@
       "nutritionSource": "台湾食药署参考样品 · 芭樂平均值(白肉)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "番茄沙司": {
+      "kcal": 116.6,
+      "protein": 1.0,
+      "fat": 0.2,
+      "carbs": 28.0,
+      "sodium_mg": 1046.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 番茄沙司",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1544.html"
+    },
     "番茄酱": {
       "protein": 1.04,
       "fat": 0.1,
@@ -737,6 +1335,14 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Catsup",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/168556/nutrients"
     },
+    "白兰瓜": {
+      "kcal": 23.2,
+      "protein": 0.6,
+      "fat": 0.1,
+      "carbs": 5.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 白兰瓜",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/736.html"
+    },
     "白砂糖": {
       "protein": 0.0,
       "fat": 0.0,
@@ -744,6 +1350,15 @@
       "carbs": 99.98,
       "nutritionSource": "USDA FoodData Central 参考样品 · Sugars, granulated",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169655/nutrients"
+    },
+    "白粥": {
+      "kcal": 47.1,
+      "protein": 1.1,
+      "fat": 0.3,
+      "carbs": 9.9,
+      "sodium_mg": 2.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 粳米粥",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/288.html"
     },
     "白芝麻": {
       "protein": 17.73,
@@ -776,6 +1391,24 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Nuts, pecans",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170182/nutrients"
     },
+    "稀饭": {
+      "kcal": 47.1,
+      "protein": 1.1,
+      "fat": 0.3,
+      "carbs": 9.9,
+      "sodium_mg": 2.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 粳米粥",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/288.html"
+    },
+    "空心菜": {
+      "kcal": 23.2,
+      "protein": 2.2,
+      "fat": 0.3,
+      "carbs": 3.6,
+      "sodium_mg": 94.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 蕹菜",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/493.html"
+    },
     "竹笋(鲜)": {
       "carbs": 5.2,
       "kcal": 27.0,
@@ -792,12 +1425,91 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Rice noodles, dry",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169742/nutrients"
     },
+    "粉丝(干)": {
+      "kcal": 342.7,
+      "protein": 0.8,
+      "fat": 0.2,
+      "carbs": 83.7,
+      "sodium_mg": 9.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 粉丝",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/324.html"
+    },
+    "粉条(干)": {
+      "kcal": 343.7,
+      "protein": 0.5,
+      "fat": 0.1,
+      "carbs": 84.2,
+      "sodium_mg": 9.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 粉条",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/325.html"
+    },
     "糙米": {
       "fat": 2.3,
       "protein": 7.4,
       "kcal": 364.0,
       "carbs": 76.6,
       "nutritionSource": "台湾食药署参考样品 · 糙稉米平均值",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "素什锦": {
+      "kcal": 176.6,
+      "protein": 14.0,
+      "fat": 10.2,
+      "carbs": 8.3,
+      "sodium_mg": 475.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 素什锦",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/348.html"
+    },
+    "素鸡": {
+      "kcal": 192.6,
+      "protein": 16.5,
+      "fat": 12.5,
+      "carbs": 4.2,
+      "sodium_mg": 373.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 素鸡",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/347.html"
+    },
+    "紫苏(鲜)": {
+      "fat": 1.2,
+      "protein": 5.5,
+      "kcal": 71.0,
+      "carbs": 11.9,
+      "nutritionSource": "台湾食药署参考样品 · 紫蘇",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "紫菜(干)": {
+      "kcal": 251.0,
+      "protein": 26.7,
+      "fat": 1.1,
+      "carbs": 44.1,
+      "sodium_mg": 710.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 紫菜(干)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/611.html"
+    },
+    "红富士苹果": {
+      "kcal": 49.5,
+      "protein": 0.7,
+      "fat": 0.4,
+      "carbs": 11.7,
+      "sodium_mg": 0.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 苹果（红富士苹果)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/615.html"
+    },
+    "红提子葡萄": {
+      "kcal": 54.7,
+      "protein": 0.4,
+      "fat": 0.2,
+      "carbs": 13.1,
+      "sodium_mg": 4.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 红提子葡萄",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/702.html"
+    },
+    "红枣": {
+      "fat": 0.3,
+      "protein": 3.2,
+      "kcal": 227.0,
+      "carbs": 59.5,
+      "nutritionSource": "台湾食药署参考样品 · 紅棗(乾)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
     "红枣(鲜)": {
@@ -832,6 +1544,24 @@
       "nutritionSource": "台湾食药署参考样品 · 紅豆",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "红豆沙": {
+      "kcal": 247.4,
+      "protein": 4.5,
+      "fat": 0.1,
+      "carbs": 57.1,
+      "sodium_mg": 26.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 红豆沙",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/354.html"
+    },
+    "纯豆浆粉": {
+      "kcal": 429.7,
+      "protein": 19.7,
+      "fat": 9.4,
+      "carbs": 66.8,
+      "sodium_mg": 26.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆浆粉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/331.html"
+    },
     "结球甘蓝(紫)": {
       "carbs": 7.37,
       "kcal": 31.0,
@@ -839,6 +1569,15 @@
       "protein": 1.43,
       "nutritionSource": "USDA FoodData Central 参考样品 · Cabbage, red, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169977/nutrients"
+    },
+    "绿茶(茶叶本身)": {
+      "kcal": 330.1,
+      "protein": 34.2,
+      "fat": 2.3,
+      "carbs": 50.3,
+      "sodium_mg": 28.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 茶（绿茶）",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1614.html"
     },
     "绿豆(干)": {
       "carbs": 62.62,
@@ -848,6 +1587,15 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Mung beans, mature seeds, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/174256/nutrients"
     },
+    "绿豆糕": {
+      "kcal": 356.6,
+      "protein": 12.8,
+      "fat": 1.0,
+      "carbs": 73.4,
+      "sodium_mg": 11.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 绿豆糕",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1239.html"
+    },
     "罗非鱼": {
       "fat": 1.7,
       "protein": 20.08,
@@ -855,6 +1603,24 @@
       "kcal": 96.0,
       "nutritionSource": "USDA FoodData Central 参考样品 · Fish, tilapia, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/175176/nutrients"
+    },
+    "羊肉串(烤)": {
+      "kcal": 206.5,
+      "protein": 26.0,
+      "fat": 10.3,
+      "carbs": 2.4,
+      "sodium_mg": 484.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 羊肉串(烤)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/864.html"
+    },
+    "老抽": {
+      "kcal": 131.5,
+      "protein": 7.9,
+      "fat": 0.3,
+      "carbs": 23.8,
+      "sodium_mg": 6910.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 老抽",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1581.html"
     },
     "胡椒粉": {
       "fat": 3.26,
@@ -864,6 +1630,23 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Spices, pepper, black",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170931/nutrients"
     },
+    "胡萝卜(嫩)": {
+      "kcal": 39.2,
+      "protein": 1.0,
+      "fat": 0.2,
+      "carbs": 8.8,
+      "sodium_mg": 71.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 胡萝卜(红)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/380.html"
+    },
+    "胡麻油": {
+      "fat": 92.8,
+      "protein": 0.2,
+      "kcal": 820.0,
+      "carbs": 6.9,
+      "nutritionSource": "台湾食药署参考样品 · 亞麻仁油",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
     "脱脂奶粉": {
       "carbs": 51.2,
       "fat": 0.9,
@@ -872,6 +1655,33 @@
       "nutritionSource": "台湾食药署参考样品 · 脫脂奶粉",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "腐乳(白)": {
+      "kcal": 134.3,
+      "protein": 10.9,
+      "fat": 8.2,
+      "carbs": 4.8,
+      "sodium_mg": 2460.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 腐乳(白)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1545.html"
+    },
+    "腐乳(红)": {
+      "kcal": 152.5,
+      "protein": 12.0,
+      "fat": 8.1,
+      "carbs": 8.2,
+      "sodium_mg": 3091.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 腐乳(红)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1547.html"
+    },
+    "腐竹(干)": {
+      "kcal": 461.5,
+      "protein": 44.6,
+      "fat": 21.7,
+      "carbs": 22.3,
+      "sodium_mg": 26.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 腐竹",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/344.html"
+    },
     "腰果": {
       "kcal": 568.0,
       "carbs": 30.3,
@@ -879,6 +1689,15 @@
       "protein": 18.3,
       "nutritionSource": "台湾食药署参考样品 · 腰果(生)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "色拉油": {
+      "kcal": 882.9,
+      "protein": 0.0,
+      "fat": 99.7,
+      "carbs": 0.3,
+      "sodium_mg": 1.9,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 色拉油",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1517.html"
     },
     "芋头": {
       "fat": 1.1,
@@ -904,6 +1723,15 @@
       "nutritionSource": "台湾食药署参考样品 · 白芝麻油",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "芝麻酱": {
+      "kcal": 623.6,
+      "protein": 19.2,
+      "fat": 52.7,
+      "carbs": 22.7,
+      "sodium_mg": 38.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 芝麻酱",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1528.html"
+    },
     "芥菜": {
       "fat": 0.1,
       "protein": 1.6,
@@ -927,6 +1755,15 @@
       "carbs": 0.0,
       "nutritionSource": "台湾食药署参考样品 · 花生油",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "花生牛轧糖": {
+      "kcal": 435.0,
+      "protein": 4.9,
+      "fat": 12.3,
+      "carbs": 75.4,
+      "sodium_mg": 168.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 花生牛轧糖",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1452.html"
     },
     "花生米(炒)": {
       "protein": 24.35,
@@ -968,6 +1805,15 @@
       "nutritionSource": "台湾食药署参考样品 · 芹菜",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "芹菜(药芹)": {
+      "kcal": 17.0,
+      "protein": 0.8,
+      "fat": 0.1,
+      "carbs": 3.9,
+      "sodium_mg": 73.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 芹菜(白茎)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/479.html"
+    },
     "芹菜(西芹)": {
       "fat": 0.2,
       "protein": 0.4,
@@ -976,6 +1822,33 @@
       "nutritionSource": "台湾食药署参考样品 · 西洋芹菜",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "苋菜(紫)": {
+      "kcal": 35.1,
+      "protein": 2.8,
+      "fat": 0.4,
+      "carbs": 5.9,
+      "sodium_mg": 42.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 苋菜(紫,鲜)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/487.html"
+    },
+    "苋菜(绿)": {
+      "kcal": 29.6,
+      "protein": 2.8,
+      "fat": 0.3,
+      "carbs": 5.0,
+      "sodium_mg": 32.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 苋菜(绿，鲜)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/486.html"
+    },
+    "苏打饼干": {
+      "kcal": 411.8,
+      "protein": 8.4,
+      "fat": 7.7,
+      "carbs": 76.2,
+      "sodium_mg": 312.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 苏打饼干",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1323.html"
+    },
     "苦瓜": {
       "carbs": 3.7,
       "kcal": 17.0,
@@ -983,6 +1856,15 @@
       "fat": 0.17,
       "nutritionSource": "USDA FoodData Central 参考样品 · Balsam-pear (bitter gourd), pods, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/168393/nutrients"
+    },
+    "苹果梨": {
+      "kcal": 53.3,
+      "protein": 0.2,
+      "fat": 0.1,
+      "carbs": 13.9,
+      "sodium_mg": 2.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 梨(苹果梨)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/642.html"
     },
     "苹果醋": {
       "fat": 0.0,
@@ -1007,6 +1889,15 @@
       "carbs": 4.0,
       "nutritionSource": "台湾食药署参考样品 · 茭白筍",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "茶油": {
+      "kcal": 882.6,
+      "protein": 0.0,
+      "fat": 99.8,
+      "carbs": 0.0,
+      "sodium_mg": 1.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 油茶籽油",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1514.html"
     },
     "茼蒿": {
       "fat": 0.3,
@@ -1040,6 +1931,50 @@
       "nutritionSource": "台湾食药署参考样品 · 蓮藕",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "莴笋": {
+      "kcal": 15.1,
+      "protein": 1.0,
+      "fat": 0.1,
+      "carbs": 2.8,
+      "sodium_mg": 36.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 莴笋",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/491.html"
+    },
+    "莴笋叶": {
+      "kcal": 19.8,
+      "protein": 1.4,
+      "fat": 0.2,
+      "carbs": 3.6,
+      "sodium_mg": 39.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 莴笋叶",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/492.html"
+    },
+    "菊花(干)": {
+      "kcal": 275.3,
+      "protein": 6.0,
+      "fat": 3.3,
+      "carbs": 63.0,
+      "sodium_mg": 20.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 菊花",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1613.html"
+    },
+    "菜心": {
+      "kcal": 28.4,
+      "protein": 2.8,
+      "fat": 0.5,
+      "carbs": 4.0,
+      "sodium_mg": 26.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 白菜薹",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/453.html"
+    },
+    "菜籽油": {
+      "fat": 99.9,
+      "protein": 0.0,
+      "kcal": 883.0,
+      "carbs": 0.0,
+      "nutritionSource": "台湾食药署参考样品 · 油菜籽油",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
     "菠菜": {
       "kcal": 18.0,
       "carbs": 2.4,
@@ -1063,6 +1998,24 @@
       "carbs": 15.3,
       "nutritionSource": "台湾食药署参考样品 · 綠葡萄平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "葡萄干": {
+      "kcal": 349.2,
+      "protein": 2.5,
+      "fat": 0.4,
+      "carbs": 83.4,
+      "sodium_mg": 19.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 葡萄干",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/689.html"
+    },
+    "葵花子(炒)": {
+      "kcal": 618.8,
+      "protein": 22.6,
+      "fat": 52.8,
+      "carbs": 17.3,
+      "sodium_mg": 1322.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 葵花子(炒)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/766.html"
     },
     "葵花籽油": {
       "fat": 100.0,
@@ -1112,6 +2065,32 @@
       "nutritionSource": "台湾食药署参考样品 · 蝦米",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "蛋挞": {
+      "fat": 21.7,
+      "protein": 4.1,
+      "kcal": 376.0,
+      "carbs": 41.1,
+      "nutritionSource": "台湾食药署参考样品 · 蛋塔",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "蛋糕": {
+      "kcal": 351.8,
+      "protein": 8.6,
+      "fat": 5.1,
+      "carbs": 67.1,
+      "sodium_mg": 67.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 蛋糕(均值)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1224.html"
+    },
+    "蛋糕(巧克力)": {
+      "kcal": 450.8,
+      "protein": 4.7,
+      "fat": 30.4,
+      "carbs": 40.2,
+      "sodium_mg": 129.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 蛋糕(巧克力)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1225.html"
+    },
     "蜂蜜": {
       "protein": 0.3,
       "fat": 0.0,
@@ -1119,6 +2098,33 @@
       "kcal": 304.0,
       "nutritionSource": "USDA FoodData Central 参考样品 · Honey",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169640/nutrients"
+    },
+    "蜜枣": {
+      "kcal": 337.5,
+      "protein": 1.3,
+      "fat": 0.2,
+      "carbs": 84.4,
+      "sodium_mg": 25.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 蜜枣",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/679.html"
+    },
+    "裙带菜(干)": {
+      "kcal": 197.9,
+      "protein": 25.0,
+      "fat": 1.7,
+      "carbs": 41.5,
+      "sodium_mg": 4411.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 裙带菜(干)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/612.html"
+    },
+    "西柚": {
+      "kcal": 34.7,
+      "protein": 0.7,
+      "fat": 0.3,
+      "carbs": 7.8,
+      "sodium_mg": 7.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 葡萄柚(台湾)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/713.html"
     },
     "西瓜": {
       "protein": 0.61,
@@ -1128,6 +2134,15 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Watermelon, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/167765/nutrients"
     },
+    "西瓜子(炒)": {
+      "kcal": 577.0,
+      "protein": 32.7,
+      "fat": 44.8,
+      "carbs": 14.2,
+      "sodium_mg": 187.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 西瓜子(炒)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/771.html"
+    },
     "西葫芦": {
       "fat": 0.32,
       "carbs": 3.11,
@@ -1135,6 +2150,33 @@
       "protein": 1.21,
       "nutritionSource": "USDA FoodData Central 参考样品 · Squash, summer, zucchini, includes skin, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/169291/nutrients"
+    },
+    "豆奶": {
+      "kcal": 30.4,
+      "protein": 2.4,
+      "fat": 1.5,
+      "carbs": 1.8,
+      "sodium_mg": 3.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆奶",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/339.html"
+    },
+    "豆奶粉": {
+      "kcal": 427.1,
+      "protein": 19.0,
+      "fat": 8.0,
+      "carbs": 68.7,
+      "sodium_mg": 15.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆奶粉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1182.html"
+    },
+    "豆干": {
+      "kcal": 142.7,
+      "protein": 16.2,
+      "fat": 3.6,
+      "carbs": 11.5,
+      "sodium_mg": 76.5,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆腐干(均值)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/346.html"
     },
     "豆油": {
       "protein": 0.0,
@@ -1150,6 +2192,49 @@
       "kcal": 178.0,
       "carbs": 12.2,
       "nutritionSource": "台湾食药署参考样品 · 豆瓣醬",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "豆腐(南)": {
+      "kcal": 57.4,
+      "protein": 6.2,
+      "fat": 2.5,
+      "carbs": 2.6,
+      "sodium_mg": 3.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆腐(南)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/335.html"
+    },
+    "豆腐丝": {
+      "kcal": 203.2,
+      "protein": 21.5,
+      "fat": 10.5,
+      "carbs": 6.2,
+      "sodium_mg": 20.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆腐丝",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/341.html"
+    },
+    "豆腐干(香干)": {
+      "fat": 10.6,
+      "protein": 19.3,
+      "kcal": 197.0,
+      "carbs": 6.2,
+      "nutritionSource": "台湾食药署参考样品 · 五香豆干",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "豆腐脑(带卤)": {
+      "kcal": 48.0,
+      "protein": 2.6,
+      "fat": 1.8,
+      "carbs": 5.4,
+      "sodium_mg": 235.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆腐脑(带卤)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1200.html"
+    },
+    "豆腐花": {
+      "fat": 1.9,
+      "protein": 3.2,
+      "kcal": 39.0,
+      "carbs": 2.1,
+      "nutritionSource": "台湾食药署参考样品 · 傳統豆花(未加糖)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
     "豆芽(绿豆芽)": {
@@ -1168,12 +2253,38 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Yambean (jicama), raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170073/nutrients"
     },
+    "豆角": {
+      "kcal": 34.7,
+      "protein": 2.5,
+      "fat": 0.2,
+      "carbs": 6.7,
+      "sodium_mg": 3.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豆角",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/387.html"
+    },
+    "豌豆(干)": {
+      "kcal": 337.2,
+      "protein": 20.3,
+      "fat": 1.1,
+      "carbs": 65.8,
+      "sodium_mg": 9.7,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 豌豆(干)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/368.html"
+    },
     "豌豆苗": {
       "kcal": 31.0,
       "carbs": 4.4,
       "fat": 0.5,
       "protein": 3.7,
       "nutritionSource": "台湾食药署参考样品 · 豌豆苗",
+      "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "辣椒油": {
+      "fat": 99.8,
+      "protein": 0.0,
+      "kcal": 899.0,
+      "carbs": 0.1,
+      "nutritionSource": "台湾食药署参考样品 · 紅辣椒油",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
     "辣椒粉": {
@@ -1192,6 +2303,33 @@
       "nutritionSource": "台湾食药署参考样品 · 辣椒醬",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "辣酱": {
+      "kcal": 106.8,
+      "protein": 4.0,
+      "fat": 1.0,
+      "carbs": 24.8,
+      "sodium_mg": 5658.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 郫县辣酱",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1529.html"
+    },
+    "过桥米线": {
+      "kcal": 94.9,
+      "protein": 4.0,
+      "fat": 3.8,
+      "carbs": 11.8,
+      "sodium_mg": 310.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 过桥米线",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1223.html"
+    },
+    "酒酿": {
+      "kcal": 102.3,
+      "protein": 2.6,
+      "fat": 0.2,
+      "carbs": 22.4,
+      "sodium_mg": 19.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 醪糟",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1221.html"
+    },
     "酱油": {
       "fat": 0.57,
       "carbs": 4.93,
@@ -1199,6 +2337,69 @@
       "kcal": 53.0,
       "nutritionSource": "USDA FoodData Central 参考样品 · Soy sauce made from soy and wheat (shoyu)",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/174277/nutrients"
+    },
+    "酱牛肉": {
+      "kcal": 245.9,
+      "protein": 31.4,
+      "fat": 11.9,
+      "carbs": 3.2,
+      "sodium_mg": 869.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 酱牛肉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/841.html"
+    },
+    "酱鸭": {
+      "kcal": 265.1,
+      "protein": 18.9,
+      "fat": 18.4,
+      "carbs": 6.3,
+      "sodium_mg": 981.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 酱鸭",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/902.html"
+    },
+    "酸奶(果料)": {
+      "kcal": 98.2,
+      "protein": 3.3,
+      "fat": 2.9,
+      "carbs": 14.6,
+      "sodium_mg": 53.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 酸奶(果粒)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/961.html"
+    },
+    "酸奶(果粒)": {
+      "kcal": 98.2,
+      "protein": 3.3,
+      "fat": 2.9,
+      "carbs": 14.6,
+      "sodium_mg": 53.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 酸奶(果粒)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/961.html"
+    },
+    "酸奶(调味)": {
+      "kcal": 88.9,
+      "protein": 3.0,
+      "fat": 3.2,
+      "carbs": 11.9,
+      "sodium_mg": 69.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 酸奶(调味)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/960.html"
+    },
+    "酸奶(高蛋白)": {
+      "protein": 10.19,
+      "sodium_mg": 36.0,
+      "fat": 0.39,
+      "carbs": 3.6,
+      "kcal": 59.0,
+      "nutritionSource": "USDA FoodData Central 参考样品 · Yogurt, Greek, plain, nonfat (Includes foods for USDA's Food Distribution Program)",
+      "nutritionUrl": "https://fdc.nal.usda.gov/food-details/170894/nutrients"
+    },
+    "醋": {
+      "kcal": 31.1,
+      "protein": 2.1,
+      "fat": 0.3,
+      "carbs": 4.9,
+      "sodium_mg": 262.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 醋(均值)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1520.html"
     },
     "金针菇": {
       "fat": 0.3,
@@ -1208,6 +2409,15 @@
       "nutritionSource": "台湾食药署参考样品 · 金針菇",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "银耳(干)": {
+      "kcal": 261.0,
+      "protein": 10.0,
+      "fat": 1.4,
+      "carbs": 67.3,
+      "sodium_mg": 82.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 银耳(干)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/587.html"
+    },
     "陈皮": {
       "fat": 2.4,
       "protein": 6.9,
@@ -1215,6 +2425,15 @@
       "carbs": 74.8,
       "nutritionSource": "台湾食药署参考样品 · 陳皮",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "陈醋": {
+      "kcal": 115.2,
+      "protein": 9.8,
+      "fat": 0.3,
+      "carbs": 17.9,
+      "sodium_mg": 836.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 陈醋",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1522.html"
     },
     "雪梨": {
       "fat": 0.1,
@@ -1240,6 +2459,24 @@
       "nutritionSource": "台湾食药署参考样品 · 青蘿蔔",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "面包": {
+      "kcal": 316.0,
+      "protein": 8.3,
+      "fat": 5.1,
+      "carbs": 58.6,
+      "sodium_mg": 230.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 面包(均值)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1316.html"
+    },
+    "韭菜": {
+      "kcal": 28.9,
+      "protein": 2.4,
+      "fat": 0.4,
+      "carbs": 4.6,
+      "sodium_mg": 8.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 韭菜",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/445.html"
+    },
     "食盐": {
       "protein": 0.0,
       "fat": 0.0,
@@ -1256,6 +2493,33 @@
       "nutritionSource": "台湾食药署参考样品 · 餐包",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "饺子(三鲜馅)": {
+      "kcal": 245.7,
+      "protein": 8.8,
+      "fat": 12.3,
+      "carbs": 26.6,
+      "sodium_mg": 611.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 水饺(三鲜馅)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1329.html"
+    },
+    "饺子(猪肉芹菜馅)": {
+      "kcal": 259.1,
+      "protein": 7.0,
+      "fat": 16.8,
+      "carbs": 22.1,
+      "sodium_mg": 415.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 水饺(猪肉芹菜馅)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1332.html"
+    },
+    "饼干": {
+      "kcal": 437.9,
+      "protein": 9.0,
+      "fat": 12.7,
+      "carbs": 71.7,
+      "sodium_mg": 204.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 饼干(均值)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1322.html"
+    },
     "馒头": {
       "fat": 1.2,
       "protein": 8.1,
@@ -1263,6 +2527,15 @@
       "carbs": 51.3,
       "nutritionSource": "台湾食药署参考样品 · 白饅頭",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "香梨": {
+      "kcal": 51.6,
+      "protein": 0.3,
+      "fat": 0.1,
+      "carbs": 13.6,
+      "sodium_mg": 0.8,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 梨(香梨)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/648.html"
     },
     "香菇(干)": {
       "fat": 1.6,
@@ -1280,6 +2553,24 @@
       "nutritionSource": "台湾食药署参考样品 · 香菇平均值",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "鱼丸": {
+      "kcal": 108.3,
+      "protein": 11.1,
+      "fat": 1.3,
+      "carbs": 12.7,
+      "sodium_mg": 854.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 鱼丸",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1067.html"
+    },
+    "鲅鱼": {
+      "kcal": 122.1,
+      "protein": 21.2,
+      "fat": 3.1,
+      "carbs": 2.1,
+      "sodium_mg": 74.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 鲅鱼",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1048.html"
+    },
     "鲈鱼": {
       "fat": 1.5,
       "protein": 19.9,
@@ -1296,6 +2587,15 @@
       "nutritionSource": "USDA FoodData Central 参考样品 · Fish, carp, raw",
       "nutritionUrl": "https://fdc.nal.usda.gov/food-details/171952/nutrients"
     },
+    "鲫鱼": {
+      "kcal": 108.7,
+      "protein": 17.1,
+      "fat": 2.7,
+      "carbs": 3.8,
+      "sodium_mg": 41.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 鲫鱼",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1021.html"
+    },
     "鳕鱼": {
       "kcal": 82.0,
       "protein": 17.81,
@@ -1311,6 +2611,15 @@
       "protein": 20.7,
       "nutritionSource": "台湾食药署参考样品 · 雞腳(肉雞)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "鸡精": {
+      "kcal": 198.9,
+      "protein": 10.7,
+      "fat": 2.8,
+      "carbs": 32.5,
+      "sodium_mg": 18864.4,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 鸡精",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1567.html"
     },
     "鸡翅": {
       "protein": 17.52,
@@ -1344,6 +2653,15 @@
       "nutritionSource": "台湾食药署参考样品 · 鴨翅",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "鸭胸脯肉": {
+      "kcal": 90.6,
+      "protein": 15.0,
+      "fat": 1.5,
+      "carbs": 4.0,
+      "sodium_mg": 60.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 鸭胸脯肉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/892.html"
+    },
     "鸭蛋": {
       "fat": 14.4,
       "protein": 13.1,
@@ -1359,6 +2677,24 @@
       "carbs": 1.2,
       "nutritionSource": "台湾食药署参考样品 · 鵪鶉蛋",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "麻花": {
+      "kcal": 526.1,
+      "protein": 8.3,
+      "fat": 31.5,
+      "carbs": 53.4,
+      "sodium_mg": 99.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 麻花",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1241.html"
+    },
+    "黄元帅苹果": {
+      "kcal": 59.3,
+      "protein": 0.2,
+      "fat": 0.3,
+      "carbs": 14.7,
+      "sodium_mg": 0.6,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 苹果（黄元帅苹果)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/621.html"
     },
     "黄油": {
       "fat": 82.7,
@@ -1400,6 +2736,24 @@
       "nutritionSource": "台湾食药署参考样品 · 黃豆芽",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
     },
+    "黄鱼(大黄花鱼)": {
+      "kcal": 97.3,
+      "protein": 17.7,
+      "fat": 2.5,
+      "carbs": 0.8,
+      "sodium_mg": 120.3,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 黄鱼(大黄花鱼)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1037.html"
+    },
+    "黄鱼(小黄花鱼)": {
+      "kcal": 99.7,
+      "protein": 17.9,
+      "fat": 3.0,
+      "carbs": 0.1,
+      "sodium_mg": 103.0,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 黄鱼(小黄花鱼)",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1038.html"
+    },
     "黑米": {
       "fat": 3.5,
       "protein": 7.5,
@@ -1415,6 +2769,24 @@
       "carbs": 17.6,
       "nutritionSource": "台湾食药署参考样品 · 黑芝麻(生)",
       "nutritionUrl": "https://data.gov.tw/dataset/8543"
+    },
+    "黑芝麻汤圆": {
+      "kcal": 315.2,
+      "protein": 4.4,
+      "fat": 13.8,
+      "carbs": 44.2,
+      "sodium_mg": 23.2,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 黑芝麻汤圆",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1220.html"
+    },
+    "黑芝麻糊粉": {
+      "kcal": 419.7,
+      "protein": 6.9,
+      "fat": 7.5,
+      "carbs": 82.3,
+      "sodium_mg": 38.1,
+      "nutritionSource": "中国疾控营养与健康所参考样品 · 黑芝麻糊粉",
+      "nutritionUrl": "https://nlc.chinanutri.cn/fq/foodinfo/1283.html"
     },
     "黑豆": {
       "fat": 14.2,
