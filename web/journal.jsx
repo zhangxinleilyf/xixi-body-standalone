@@ -206,6 +206,27 @@ function SessionSummary({ day }) {
   </section>;
 }
 
+function MobileLogActions({ day }) {
+  const { open, user } = useApp();
+  if (user.readOnly) return null;
+  return <section className="mobile-log-actions" aria-label="快捷记录">
+    <div className="mobile-log-heading"><h2>快捷记录</h2><small>记在当前日期</small></div>
+    <div className="mobile-log-grid">
+      <button type="button" className="mobile-log-primary" onClick={() => open('meal')}>
+        <span><Utensils size={19} aria-hidden="true"/></span><b>记一餐</b>
+      </button>
+      <button type="button" onClick={() => open('choose-meal-reuse', {
+        counts: Object.fromEntries(Object.entries(day.meals).map(([key, meal]) => [key, meal.items.length]))
+      })}>
+        <span><Copy size={19} aria-hidden="true"/></span><b>常吃餐</b>
+      </button>
+      <button type="button" onClick={() => open('training')}>
+        <span><Dumbbell size={19} aria-hidden="true"/></span><b>记训练</b>
+      </button>
+    </div>
+  </section>;
+}
+
 export function Overview() {
   const { date } = useApp();
   const state = useData('/day?date=' + date);
@@ -213,6 +234,7 @@ export function Overview() {
     <Heading title={date === today() ? '今日概览' : '每日概览'}><DateBar/></Heading>
     <Load state={state}>{({ day, body, weighIns, recent }) =>
       <div className="journal-grid">
+        <MobileLogActions day={day}/>
         <Nutrition day={day}/>
         <div className="metric-stack"><Water day={day}/><Weight body={body} weighIns={weighIns}/></div>
         <Meals day={day}/>

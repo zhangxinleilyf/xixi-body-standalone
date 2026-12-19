@@ -1,0 +1,68 @@
+/* 小屏优化，不改变原有桌面布局。 */
+.mobile-log-actions { display: none; }
+
+@media (max-width: 600px) {
+  .frame { width: calc(100% - 28px); }
+  .bar-inner { min-height: 56px; }
+  .bar-inner .brand { font-size: 20px; }
+  .bar-inner .brand img { width: 30px; }
+  .topbar { padding-top: env(safe-area-inset-top); }
+  .content { padding-top: 15px; }
+  .page-header { margin-bottom: 13px; row-gap: 10px; }
+  .page-actions { flex-wrap: wrap; }
+  .date-picker .icon-btn { min-width: 44px; min-height: 44px; }
+  .date-picker label { gap: 4px; }
+  .mobile-nav { background: #fffffff5; padding-inline: max(8px, env(safe-area-inset-left)); }
+  .mobile-nav a, .mobile-nav button { border-radius: 13px; }
+  .mobile-nav a[aria-current], .mobile-nav .current { background: var(--soft); }
+  .mobile-nav .quick-btn { flex: 0 0 48px; }
+  .toast { max-width: calc(100vw - 28px); width: max-content; white-space: normal; }
+
+  .mobile-log-actions { display: block; min-width: 0; }
+  .mobile-log-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .mobile-log-heading h2 { font-size: 14px; }
+  .mobile-log-heading small { font-size: 12px; }
+  .mobile-log-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .mobile-log-grid button {
+    min-height: 70px; display: grid; justify-items: center; align-content: center; gap: 4px;
+    padding: 6px 3px; color: var(--green); background: #fff; border: 1px solid var(--line);
+    border-radius: 14px; font-size: 13px; box-shadow: var(--shadow);
+  }
+  .mobile-log-grid button span { display: grid; place-items: center; width: 29px; height: 27px; color: inherit; }
+  .mobile-log-grid .mobile-log-primary { background: var(--green); border-color: var(--green); color: white; }
+  .mobile-log-grid button:active { filter: brightness(.94); }
+  .mobile-meal-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .mobile-meal-choices button {
+    min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); color: var(--green); background: var(--soft);
+  }
+
+  .meal-head { gap: 6px; }
+  .meal-head .meal-symbol { width: 33px; height: 33px; flex-shrink: 0; }
+  .meal-head .icon-btn, .meal-item .icon-btn, .exercise-head .icon-btn { min-width: 44px; min-height: 44px; flex-shrink: 0; }
+  .meal-head .icon-btn { border-radius: 11px; }
+  .meal-head small, .meal-head strong, .meal-item .item-energy { white-space: nowrap; }
+  .meal-head strong { font-size: 13px; }
+  .meal-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 7px; min-height: 56px; }
+  .meal-item .thumb { width: 34px; height: 34px; border-radius: 10px; }
+  .meal-item .meal-desc b { overflow-wrap: anywhere; font-size: 13px; }
+  .meal-item .item-note { overflow-wrap: anywhere; line-height: 1.4; }
+  .meal-item .item-energy { font-size: 13px; }
+  .reuse-row { min-height: 46px; }
+
+  .physique-card .progress-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding-block: 9px;
+    justify-items: start; text-align: left; min-height: 52px;
+  }
+  .physique-card .progress-row b { grid-column: 1; white-space: normal; overflow-wrap: anywhere; }
+  .physique-card .progress-row small, .physique-card .progress-row span { grid-column: 1; margin: 0; white-space: normal; text-align: left; }
+  .physique-card .progress-row svg { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+}
+@media (max-width: 365px) {
+  .meal-card { padding-inline: 12px; }
+  .meal-head > small { display: none; }
+  .meal-head .grow { min-width: 0; }
+  .meal-item { gap: 5px; }
+  .meal-item .item-energy small { display: block; font-size: 10px; line-height: 1; text-align: right; }
+  .page-actions .date-picker .weekday { display: none; }
+}

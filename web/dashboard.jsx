@@ -4,7 +4,7 @@ import {
   ClipboardList, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
   LogOut, Plus, Scale, Settings2, UsersRound, Utensils, BookOpen
 } from 'lucide-react';
-import { AppContext, today, shift, shortDate, request, useApp } from './api';
+import { AppContext, today, shift, shortDate, request, useApp, mealNames } from './api';
 import { Brand, Modal, FormModal } from './ui';
 import { Overview, Training } from './journal';
 import { Trends, History, Review, Library, FoodLibrary } from './insights';
@@ -111,6 +111,12 @@ function Overlay() {
     onSave={async () => { await modal.action(); done(modal.success || '记录已删除'); }}>
     <p>{modal.text}</p>
   </FormModal>;
+  if (modal.type === 'choose-meal-reuse') return <Modal title="选择要复用的餐次" onClose={close}>
+    <div className="mobile-meal-choices">{Object.entries(mealNames).map(([meal, label]) =>
+      <button type="button" key={meal} onClick={() => open('reuse-meal', { meal, count: modal.counts[meal] ?? 0 })}>
+        <span>{label}</span><ArrowRight size={17} aria-hidden="true"/>
+      </button>)}</div>
+  </Modal>;
   if (modal.type === 'reuse-meal') return <MealReuseDialog/>;
   if (modal.type === 'save-meal-template') return <MealTemplateSaveDialog/>;
   if (['meal','training','set','body','water'].includes(modal.type)) return <RecordDialog/>;

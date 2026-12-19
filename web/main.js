@@ -11,6 +11,7 @@ import './journal.css';
 import './record.css';
 import './settings.css';
 import './insights.css';
+import './mobile.css';
 
 class Boundary extends Component {
   state = { failed: false };
