@@ -330,3 +330,29 @@ test('meal templates preserve item notes and nutrition and stay private', async 
   assert.deepEqual((await api(a, 'GET', templates)).templates, []);
   assert.equal((await api(a, 'GET', panel + '/day?date=' + prior)).day.count, 2);
 });
+
+test('physique trend uses measured days only; review preview never changes diary or history', async t => {
+  const { api, login } = await fixture(t);
+  const a = (await login('body', password)).cookie;
+  const back = n => new Date(Date.parse(date) - n * 86400000).toISOString().slice(0, 10);
+  const record = (kind, n, payload) => api(a, 'POST', '/api/v1/' + kind, { date: back(n), ...payload }, 201,
+    { 'Idempotency-Key': kind + '-' + n });
+  for (const [n, weight] of [[0, 65], [2, 66], [3, 67], [8, 67], [11, 68]]) {
+    await record('body', n, { weight, ...(n === 0 ? { waist: 70 } : n === 11 ? { waist: 71 } : {}) });
+  }
+  const workout = (weight, reps) => ({ title: '力量', exercises: [{ name: '测试卧推', sets: [{ weight, reps }] }] });
+  for (const [n, weight, reps] of [[2, 60, 8], [4, 55, 8], [5, 70, 3]]) await record('workouts', n, workout(weight, reps));
+  const stats = await api(a, 'GET', panel + '/stats');
+  assert.deepEqual(stats.physique.weight, { average: 66, count: 3, previousCount: 2, delta: null });
+  assert.equal(stats.physique.waist.delta, -1);
+  assert.equal(stats.physique.lifts[0].current.weight, 60);
+  assert.equal(stats.physique.lifts[0].previous.weight, 55);
+  await record('meals', 0, { meal: 'lunch', items: [{ name: '午餐', amount: 1, unit: 'serving', kcal: 500 }] });
+  const draft = await api(a, 'POST', panel + '/assessment/draft', { range: 'month' });
+  assert.equal(draft.generator, 'local-summary');
+  assert.match(draft.content, /饮食记录|饮食/);
+  assert.doesNotMatch(draft.content, /日均摄入 500/);
+  assert.deepEqual((await api(a, 'GET', panel + '/assessment')).history, []);
+  await api(a, 'POST', panel + '/assessment', { range: 'month', content: draft.content, source: draft.generator }, 201);
+  assert.equal((await api(a, 'GET', panel + '/assessment')).history[0].model, 'local-summary');
+});

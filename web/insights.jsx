@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Dumbbell, NotebookPen, Plus, Gauge, Search, Utensils } from 'lucide-react';
 import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useData, weekday } from './api';
 import { Button, Empty, Field, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
@@ -103,6 +103,30 @@ function WeeklySets({ parts }) {
   </section>;
 }
 
+function PhysiqueCard({ data }) {
+  const { go } = useApp();
+  const { weight, waist, lifts } = data;
+  return <section className="card physique-card">
+    <div className="card-head"><h2>体型趋势</h2><small>体重 · 腰围 · 力量</small></div>
+    <div className="columns-2 kpis">
+      <Kpi label="近 7 天实测体重均值" value={fmt(weight.average, 2)} unit="kg"
+        note={weight.count < 3 ? '记录 ' + weight.count + ' 天，至少需 3 天' : '记录 ' + weight.count + ' 天 · ' +
+          (weight.delta == null ? '前 7 天仅 ' + weight.previousCount + ' 次，暂不比较' : '较前 7 天 ' + signed(weight.delta) + ' kg')}/>
+      <Kpi label="最近实测腰围" value={fmt(waist.current?.waist)} unit="cm"
+        note={waist.current ? shortDate(waist.current.date) + (waist.delta == null ? ' · 暂无上次数据' :
+          ' · 较 ' + shortDate(waist.previous.date) + ' ' + signed(waist.delta) + ' cm') : '还没有腰围记录'}/>
+    </div>
+    <p className="hint">尽量同一时间称重、同一位置量腰围。体重变化不直接换算成体脂变化。</p>
+    <h3>关键动作</h3>
+    {lifts.length ? lifts.map(ex => <button key={ex.name} className="progress-row" onClick={() => go('training', ex.current.date)}>
+      <b>{ex.name}</b><small>{shortDate(ex.current.date)} · {fmt(ex.current.weight)} kg × {ex.current.reps}
+        {ex.current.bodyweight ? '（含体重）' : ''}</small>
+      <span>{ex.previous ? shortDate(ex.previous.date) + ' 同次数 ' + fmt(ex.previous.weight) + ' kg' : '暂无同次数对照'}</span>
+      <ChevronRight size={16}/>
+    </button>) : <p className="hint">有训练记录后，这里会显示同一动作、相同次数的跨日对照。</p>}
+  </section>;
+}
+
 export function Trends() {
   const { go } = useApp();
   const state = useData('/stats');
@@ -110,7 +134,7 @@ export function Trends() {
     <Heading title="数据趋势" description="本周进度与近期变化，统计截至今天。">
       <Button kind="secondary" icon={CalendarDays} onClick={() => go('history')}>记录日历</Button>
     </Heading>
-    <Load state={state}>{({ kpi, parts, progress, days, meals, macros, body, energy }) => {
+    <Load state={state}>{({ kpi, parts, progress, days, meals, macros, body, physique }) => {
       const macroTotal = macros.carbs * 4 + macros.protein * 4 + macros.fat * 9;
       const macroRows = [['碳水', macros.carbs, 4], ['蛋白质', macros.protein, 4], ['脂肪', macros.fat, 9]];
       return <div className="stack">
@@ -120,6 +144,7 @@ export function Trends() {
           <Kpi label="训练容量" value={fmt(kpi.volume)} unit="吨" note={'上周同期 ' + fmt(kpi.prevVolume) + ' 吨'}/>
           <Kpi label="日均热量差" value={kpi.balance != null ? signed(kpi.balance) : '—'} unit="kcal" note={'本周可估算 ' + kpi.balanceDays + ' 天'}/>
         </section>
+        <PhysiqueCard data={physique}/>
         <div className="insight-grid">
           <WeightPlot body={body}/><IntakePlot days={days}/>
           <section className="card">
@@ -216,22 +241,37 @@ export function History() {
 
 function NoteForm({ range, close }) {
   const { done } = useApp();
-  const { run, error, pending } = useAction();
-  return <Modal title={range === 'week' ? '写本周复盘' : '写本月复盘'} onClose={close} busy={pending}>
+  const generate = useAction();
+  const save = useAction();
+  const [draft, setDraft] = useState('');
+  const [source, setSource] = useState('');
+  useEffect(() => {
+    generate.run(async () => {
+      const result = await request('/assessment/draft', { method: 'POST', data: { range } });
+      setDraft(result.content);
+      setSource(result.generator);
+    });
+  }, [range]);
+  const busy = generate.pending || save.pending;
+  return <Modal title={range === 'week' ? '本周复盘草稿' : '本月复盘草稿'} onClose={close} busy={busy}>
     <form onSubmit={e => {
       e.preventDefault();
-      const content = new FormData(e.currentTarget).get('content');
-      run(async () => {
-        await request('/assessment', { method: 'POST', data: { range, content } });
+      if (busy || !draft.trim()) return;
+      save.run(async () => {
+        await request('/assessment', { method: 'POST', data: { range, content: draft, source } });
         close();
         done('复盘已保存');
       });
     }}>
-      <Field label="复盘内容" hint="与本期数据一起保存">
-        <textarea required name="content" data-focus rows={6} maxLength={3000} placeholder="这段时间有什么变化？下个阶段想调整什么？"/>
+      <Field label="复盘内容" hint={generate.pending ? '正在整理本期饮食、训练和测量…' :
+        source === 'local-ai' ? '本地 AI 推荐下一步；可直接保存' : source === 'local-summary' ?
+        '本地数据摘要（未使用模型）；可直接保存' : '可直接保存，也可编辑'}>
+        <textarea required name="content" rows={10} maxLength={3000} value={draft} readOnly={busy}
+          placeholder={generate.pending ? '正在生成草稿…' : '复盘内容'} onChange={e => setDraft(e.target.value)}/>
       </Field>
-      <Message error={error}/>
-      <footer><Button kind="ghost" onClick={close} disabled={pending}>取消</Button><Button type="submit" busy={pending}>保存复盘</Button></footer>
+      <Message error={generate.error || save.error}/>
+      <footer><Button kind="ghost" onClick={close} disabled={busy}>取消</Button>
+        <Button type="submit" busy={save.pending} disabled={generate.pending || !draft.trim()}>保存复盘</Button></footer>
     </form>
   </Modal>;
 }
@@ -244,7 +284,7 @@ export function Review() {
   return <>
     <Heading title="周期评估">
       <Segments label="评估周期" options={{ week: '本周', month: '本月' }} selected={range} onChange={setRange}/>
-      {!user.readOnly && <Button icon={NotebookPen} onClick={() => setNote(true)}>写复盘</Button>}
+      {!user.readOnly && <Button icon={NotebookPen} onClick={() => setNote(true)}>生成 AI 复盘</Button>}
     </Heading>
     <Load state={state}>{({ facts: f, history }) => {
       const parts = Object.entries(f.parts).sort((a, b) => b[1] - a[1]);
@@ -269,7 +309,7 @@ export function Review() {
           <section className="card">
             <div className="card-head"><h2>历史复盘</h2><small>最近 12 条</small></div>
             {history.length ? history.map(r => <details className="note" key={r.id}>
-              <summary>{r.kind === 'week' ? '周复盘' : '月复盘'} · {r.range_from} 至 {r.range_to}</summary>
+              <summary>{r.kind === 'week' ? '周复盘' : '月复盘'} · {r.range_from} 至 {r.range_to}{r.model === 'local-ai' ? ' · 本地 AI' : r.model === 'local-summary' ? ' · 数据摘要' : ''}</summary>
               <p>{r.content}</p>
             </details>) : <Empty icon={ClipboardList} title="还没有复盘" note="保存后可以在这里回顾。"/>}
           </section>

@@ -7,6 +7,7 @@ services:
       BODY_PASSWORD: ${BODY_PASSWORD:?Set BODY_PASSWORD in .env}
       BODY_LOCAL_VIEW_HOST: ${BODY_LOCAL_VIEW_HOST:-}
       BODY_SECURE_COOKIE: ${BODY_SECURE_COOKIE:-false}
+      BODY_REVIEW_MODEL: ${BODY_REVIEW_MODEL:-}
       DSH_HOME: /runtime
       BODY_LIBRARY_IMAGE_DIR: /library-local
       TZ: Asia/Shanghai
