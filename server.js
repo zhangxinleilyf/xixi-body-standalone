@@ -6,10 +6,12 @@ import { seedFoods, seedExercises } from './lib/repo.js';
 import { HttpError, readObject, send } from './lib/http.js';
 import { accounts } from './lib/accounts.js';
 import { records } from './lib/records.js';
+import { mealTemplates } from './lib/meal-templates.js';
 
 const db = open();
 const users = await accounts(db, process.env.BODY_PASSWORD);
 const saveRecord = records(db);
+const handleMealTemplates = mealTemplates(db);
 const panel = createHandler();
 seedFoods();
 seedExercises();
@@ -115,6 +117,9 @@ async function handle(req, res) {
     throw new HttpError(405, '不支持这个操作');
   }
   if (path.startsWith('/api/plugins/xixi-body/')) return panel(req, res, user.owner_id, data);
+  if (path === '/api/v1/meal-templates' || path.startsWith('/api/v1/meal-templates/')) {
+    return handleMealTemplates(req, res, path, user.owner_id, data);
+  }
   if (path.startsWith('/api/v1/')) return saveRecord(req, res, path, user.owner_id, data);
   throw new HttpError(404, '未找到接口');
 }

@@ -1,6 +1,6 @@
 import {
   CupSoda, Dumbbell, Flame, GlassWater, MoonStar, PencilLine, Plus, Gauge, Settings2, Sun, Sunrise,
-  Target, Trash2, Trophy, Utensils, CalendarDays, ChevronLeft, ChevronRight
+  Target, Trash2, Trophy, Utensils, CalendarDays, ChevronLeft, ChevronRight, Copy
 } from 'lucide-react';
 import { useApp, useData, today, shortDate, shift, weekday, pct, fmt, mealNames, unitNames, request } from './api';
 import { Button, Heading, IconButton, Load, LinkButton, Empty, Thumb } from './ui';
@@ -137,6 +137,7 @@ function Meals({ day }) {
           {meal.items.length ? <small>{meal.items.length} 项</small> : <small>未记录</small>}
           <span className="grow"/>
           {meal.items.length > 0 && <strong>{fmt(meal.kcal)} <small>kcal</small></strong>}
+          {!user.readOnly && <IconButton icon={Copy} label={'常吃餐复用 · ' + label} onClick={() => open('reuse-meal', { meal: key, count: meal.items.length })}/>}
           {!user.readOnly && <IconButton icon={Plus} label={'添加' + label} onClick={() => open('meal', { meal: key })}/>}
         </div>
         {meal.items.map(item => <div className="meal-item" key={item.id}>

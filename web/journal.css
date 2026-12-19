@@ -176,3 +176,13 @@
   .macro-row { gap: 10px; }
   .macro-row .between { font-size: 11px; }
 }
+
+/* 常吃餐：同一行展示食物、分量和独立备注。 */
+.reuse-list { max-height: min(40vh, 340px); overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+.reuse-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.reuse-row + .reuse-row { border-top: 1px solid var(--line); }
+.reuse-row input { align-self: center; accent-color: var(--green); }
+.reuse-row span small { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.reuse-row > small { white-space: nowrap; }
+.reuse-hint { margin: 0; font-size: 13px; }
+.reuse-actions { display: flex; flex-wrap: wrap; gap: 8px; }

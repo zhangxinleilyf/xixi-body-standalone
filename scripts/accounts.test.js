@@ -294,3 +294,39 @@ test('calorie balance uses the historical weigh-in and net exercise, omitting op
   assert.equal(dashboard.burn.minutes, 40);
   assert.equal(dashboard.burn.estimatedDuration, false);
 });
+
+test('meal templates preserve item notes and nutrition and stay private', async t => {
+  const { api, login } = await fixture(t);
+  const a = (await login('body', password)).cookie;
+  await api(a, 'POST', '/api/users', { username: 'meal-member', password: memberPassword }, 201);
+  const b = (await login('meal-member', memberPassword)).cookie;
+  const templates = '/api/v1/meal-templates';
+  const meal = '/api/v1/meals';
+  const prior = '2026-01-01';
+  await api(a, 'POST', meal, { date: prior, meal: 'lunch', note: 'fallback', items: [
+    { name: 'Chicken', amount: 1, unit: 'serving', grams: 130, kcal: 210, protein: 30, sodium_mg: 95, note: 'Skinless' },
+    { name: 'Cabbage', amount: 50, unit: 'g', kcal: 12, note: '' }
+  ] }, 201, { 'Idempotency-Key': 'meal-source' });
+  await api(b, 'POST', templates, { name: 'Work lunch', date: prior, meal: 'lunch' }, 404);
+  const created = (await api(a, 'POST', templates, { name: 'Work lunch', date: prior, meal: 'lunch' }, 201)).template;
+  assert.equal(created.items.length, 2);
+  assert.equal(created.items[0].grams, 130);
+  assert.equal(created.items[0].note, 'Skinless');
+  assert.equal(created.items[1].note, '');
+  await api(a, 'POST', templates, { name: 'Work lunch', date: prior, meal: 'lunch' }, 409);
+  assert.deepEqual((await api(b, 'GET', templates)).templates, []);
+  await api(b, 'DELETE', templates + '/' + created.id, {}, 404);
+  const copy = { date, meal: 'lunch', items: [created.items[0]] };
+  const key = { 'Idempotency-Key': 'copy-only-chicken' };
+  await api(a, 'POST', meal, copy, 201, key);
+  await api(a, 'POST', meal, copy, 200, key);
+  const rows = (await api(a, 'GET', panel + '/day?date=' + date)).day.meals.lunch.items;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].note, 'Skinless');
+  assert.equal(rows[0].sodium_mg, 95);
+  assert.equal(rows[0].grams, 130);
+  assert.equal(rows[0].kcal, 210);
+  await api(a, 'DELETE', templates + '/' + created.id, {});
+  assert.deepEqual((await api(a, 'GET', templates)).templates, []);
+  assert.equal((await api(a, 'GET', panel + '/day?date=' + prior)).day.count, 2);
+});

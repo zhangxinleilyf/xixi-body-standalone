@@ -10,6 +10,7 @@ import { Overview, Training } from './journal';
 import { Trends, History, Review, Library, FoodLibrary } from './insights';
 import { Settings, Users, AccountDialog } from './settings';
 import { RecordDialog } from './record';
+import { MealReuseDialog, MealTemplateSaveDialog } from './meal-reuse';
 
 const pages = {
   home: ['每日概览', LayoutGrid, Overview],
@@ -110,6 +111,8 @@ function Overlay() {
     onSave={async () => { await modal.action(); done(modal.success || '记录已删除'); }}>
     <p>{modal.text}</p>
   </FormModal>;
+  if (modal.type === 'reuse-meal') return <MealReuseDialog/>;
+  if (modal.type === 'save-meal-template') return <MealTemplateSaveDialog/>;
   if (['meal','training','set','body','water'].includes(modal.type)) return <RecordDialog/>;
   return <AccountDialog/>;
 }
