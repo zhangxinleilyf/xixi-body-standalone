@@ -72,7 +72,7 @@ function MealForm() {
   const record = useRecord();
   const [when, setWhen] = useState(date);
   const [name, setName] = useState(item?.food_name || selectedFood?.name || '');
-  const [food, setFood] = useState(selectedFood || null);
+  const [food, setFood] = useState(selectedFood?.hasNutrition === false ? null : selectedFood || null);
   const [amount, setAmount] = useState(item?.amount ?? 100);
   const [unit, setUnit] = useState(item?.unit || 'g');
   const [values, setValues] = useState(() => scaled(item || selectedFood, 1));

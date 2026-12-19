@@ -229,7 +229,7 @@ test('food library searches, paginates and serves bundled images for the signed-
   assert.equal(first.foods.length, 24);
   assert.equal(second.page, 2);
   assert.ok(first.total > first.foods.length);
-  assert.ok(first.foods.every(a => !second.foods.some(b => a.id === b.id)));
+  assert.ok(first.foods.every(a => !second.foods.some(b => a.catalogKey === b.catalogKey)));
   const rice = (await api(cookie, 'GET', path + '?q=' + encodeURIComponent('米饭'))).foods.find(f => f.name === '米饭');
   assert.ok(rice.protein >= 0 && rice.kcal > 0);
   assert.equal(rice.image, '/ui/img/food/' + encodeURIComponent('米饭.jpg'));
@@ -239,7 +239,16 @@ test('food library searches, paginates and serves bundled images for the signed-
   assert.deepEqual([...new Uint8Array(await photo.arrayBuffer()).slice(0, 2)], [255, 216]);
   await api(cookie, 'GET', path + '?page=0', undefined, 422);
   assert.equal((await api(cookie, 'GET', path + '?q=%25')).total, 0);
+  const blueberry = (await api(cookie, 'GET', path + '?q=' + encodeURIComponent('蓝莓'))).foods.find(f => f.name === '蓝莓');
+  assert.ok(blueberry.hasNutrition && blueberry.kcal > 0 && blueberry.nutritionSource && blueberry.image);
+  const pending = await api(cookie, 'GET', path + '?filter=pending');
+  assert.ok(pending.foods.length > 0 && pending.foods.every(f => !f.hasNutrition));
+  assert.ok(pending.foods.every(f => f.kcal == null));
+  const missing = await api(cookie, 'GET', path + '?filter=noImage');
+  assert.ok(missing.foods.every(f => !f.image));
+  await api(cookie, 'GET', path + '?filter=unknown', undefined, 422);
   await api(cookie, 'POST', '/api/users', { username: 'foodtest', password: memberPassword }, 201);
   const member = (await login('foodtest', memberPassword)).cookie;
-  assert.ok(!(await api(member, 'GET', path)).foods.some(f => f.id === rice.id));
+  const otherRice = (await api(member, 'GET', path + '?q=' + encodeURIComponent('米饭'))).foods.find(f => f.name === '米饭');
+  assert.notEqual(otherRice.id, rice.id);
 });

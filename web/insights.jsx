@@ -318,9 +318,10 @@ export function Library() {
 export function FoodLibrary() {
   const { user, open } = useApp();
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [current, setCurrent] = useState(null);
-  const state = useData('/food-library?' + new URLSearchParams({ q: query.trim(), page }));
+  const state = useData('/food-library?' + new URLSearchParams({ q: query.trim(), page, filter }));
   const nutrients = [
     ['热量', 'kcal', 'kcal'], ['蛋白质', 'protein', 'g'], ['碳水化合物', 'carbs', 'g'], ['脂肪', 'fat', 'g']
   ];
@@ -331,14 +332,18 @@ export function FoodLibrary() {
     <Heading title="食物库" description="按名称或别名查找食物，查看每 100 克的营养参考值。">
       <div className="input-box exercise-search"><Search size={18}/><input type="search" placeholder="搜索米饭、鸡蛋等" aria-label="搜索食物" maxLength={120} value={query} onChange={e => search(e.target.value)}/></div>
     </Heading>
+    <div className="chips" aria-label="食物库筛选">
+      {[['all', '全部'], ['pending', '营养待补'], ['noImage', '缺配图']].map(([key, label]) =>
+        <button type="button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setPage(1); }}>{label}</button>)}
+    </div>
     <Load state={state}>{({ foods, total, page: currentPage, pages }) => <>
       <p className="hint library-hint" aria-live="polite">共 {total} 项食物 · 每 100 g</p>
       {foods.length ? <div className="library-grid">{foods.map(food =>
-        <button type="button" key={food.id} className="card library-item" onClick={() => setCurrent(food)}>
-          <Thumb src={food.image} icon={Utensils}/><div><b>{food.name}</b><small>{fmt(food.kcal)} kcal</small></div><ChevronRight size={16}/>
+        <button type="button" key={food.catalogKey} className="card library-item" onClick={() => setCurrent(food)}>
+          <Thumb src={food.image} icon={Utensils}/><div><b>{food.name}</b><small>{food.hasNutrition ? fmt(food.kcal) + ' kcal' : '营养待补'}</small></div><ChevronRight size={16}/>
         </button>
       )}</div> : <Empty icon={Search} title="没有匹配的食物" note="试试其他关键词。"
-        action={query ? <Button kind="secondary" onClick={() => search('')}>清空搜索</Button> : undefined}/>}
+        action={query || filter !== 'all' ? <Button kind="secondary" onClick={() => { search(''); setFilter('all'); }}>清空筛选</Button> : undefined}/>}
       {pages > 1 && <nav className="inline library-hint" aria-label="食物库分页">
         <Button kind="secondary" onClick={() => turn(currentPage - 1)} disabled={currentPage === 1}>上一页</Button>
         <span className="hint">第 {currentPage} / {pages} 页</span>
@@ -348,13 +353,14 @@ export function FoodLibrary() {
     {current && <Modal title={current.name} onClose={() => setCurrent(null)}>
       <div className="exercise-detail">
         <Thumb src={current.image} alt={current.name + '示意图'} icon={Utensils}/>
-        <p className="hint">营养参考值 · 每 100 g</p>
+        <p className="hint">{current.hasNutrition ? '营养参考值 · 每 100 g' : '营养待补 · 未找到同款或同做法的数据'}</p>
         <dl className="info-rows">{nutrients.map(([name, key, unit]) =>
           <div key={key}><dt>{name}</dt><dd>{current[key] == null ? '—' : fmt(current[key]) + ' ' + unit}</dd></div>
         )}</dl>
         {current.serving_grams > 0 && <p className="hint">参考份量：每份 {fmt(current.serving_grams)} g</p>}
+        {current.nutritionSource && <p className="hint">来源：{current.nutritionUrl ? <a href={current.nutritionUrl} target="_blank" rel="noreferrer">{current.nutritionSource}</a> : current.nutritionSource}</p>}
       </div>
-      {!user.readOnly && <footer><Button icon={Plus} onClick={() => open('meal', { food: current })}>用此食物记录饮食</Button></footer>}
+      {!user.readOnly && <footer><Button icon={Plus} onClick={() => open('meal', { food: current })}>{current.hasNutrition ? '用此食物记录饮食' : '手动填写营养并记录'}</Button></footer>}
     </Modal>}
   </>;
 }
