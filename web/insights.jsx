@@ -58,9 +58,13 @@ function IntakePlot({ days }) {
     </div>
     {entries.length > 0 ? <>
       <div className="plot-title">
-        <b>{current.logged ? (diff ? signed(current[metric]) : fmt(current[metric])) : '—'} <small>kcal</small></b>
+        <b>{current.logged && current[metric] != null ? (diff ? signed(current[metric]) : fmt(current[metric])) : '—'} <small>kcal</small></b>
         <button type="button" className="text-button" onClick={() => go('home', current.date)}>{shortDate(current.date)} · {current.logged ? '查看当天记录' : '未记录'}<ChevronRight size={15}/></button>
       </div>
+      {diff && <p className="hint">{current.diff != null
+        ? `摄入 ${fmt(current.intake)} − 估算消耗 ${fmt(current.tdee)}（日常 ${fmt(current.base)} + 净运动 ${fmt(current.burn)}）kcal`
+        : current.status === 'day-open' ? '当天还没结束，暂不计算全天热量差。'
+          : current.status === 'insufficient-meals' ? '饮食记录不足，暂不计算全天热量差。' : '缺少身体资料或该日之前的体重，暂不计算。'}</p>}
       <div className={'heat-plot' + (diff ? ' diff' : '')}>{days.map(d =>
         <button key={d.date} title={shortDate(d.date) + (d.logged && d[metric] != null ? ' · ' + fmt(d[metric]) + ' kcal' : ' · 暂无数据')}
           aria-pressed={d.date === current.date} onMouseEnter={() => setSelected(d.date)} onFocus={() => setSelected(d.date)}
@@ -114,7 +118,7 @@ export function Trends() {
           <Kpi label="本周训练" value={kpi.sessions} unit="次" note={'上周同期 ' + kpi.prevSessions + ' 次'}/>
           <Kpi label="有效组数" value={kpi.sets} unit="组" note={'上周同期 ' + kpi.prevSets + ' 组'}/>
           <Kpi label="训练容量" value={fmt(kpi.volume)} unit="吨" note={'上周同期 ' + fmt(kpi.prevVolume) + ' 吨'}/>
-          <Kpi label="日均热量差" value={macros.days && kpi.balance != null ? signed(kpi.balance) : '—'} unit="kcal" note={'本周饮食记录 ' + macros.days + ' 天'}/>
+          <Kpi label="日均热量差" value={kpi.balance != null ? signed(kpi.balance) : '—'} unit="kcal" note={'本周可估算 ' + kpi.balanceDays + ' 天'}/>
         </section>
         <div className="insight-grid">
           <WeightPlot body={body}/><IntakePlot days={days}/>
@@ -138,7 +142,7 @@ export function Trends() {
             </button>) : <p className="hint">记录训练后可查看各动作的表现。</p>}
           </section>
         </div>
-        <p className="hint">热量差为摄入减去估算消耗，缺少饮食记录的日期不计入。{energy?.source === 'adaptive' ? '自适应消耗已包含日常训练。' : '训练消耗由体重、动作代谢当量和训练时长估算。'}</p>
+        <p className="hint">每日消耗按当天或之前最近一次实测体重估算：非训练日基线加净运动消耗。热量差只统计已结束、至少记了两顿正餐的日期，仍可能受漏记影响。</p>
       </div>;
     }}</Load>
   </>;
@@ -254,7 +258,7 @@ export function Review() {
             <Kpi label="训练组数" value={total} unit="组"/>
             <Kpi label="最近体重" value={fmt(f.weight.latest?.kg)} unit="kg"/>
           </div>
-          <p>{f.days ? '日均摄入按有饮食记录的日期计算。' : '这段时间尚未记录饮食。'}{f.energy ? '估算基础代谢 ' + fmt(f.energy.bmr) + ' kcal，日常消耗 ' + fmt(f.energy.tdee) + ' kcal。' : ''}
+          <p>{f.days ? '日均摄入按有饮食记录的日期计算；热量差按可估算的 ' + f.balanceDays + ' 天计算。' : '这段时间尚未记录饮食。'}{f.energy ? '估算基础代谢 ' + fmt(f.energy.bmr) + ' kcal，非训练日基线 ' + fmt(f.energy.tdee) + ' kcal。' : ''}
             {f.weight.delta && '最近两次称重间隔 ' + f.weight.delta.days + ' 天，变化 ' + signed(f.weight.delta.diff) + ' kg。'}</p>
         </section>
         <div className="insight-grid">

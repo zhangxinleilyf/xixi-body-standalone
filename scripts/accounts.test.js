@@ -256,3 +256,41 @@ test('food library searches, paginates and serves bundled images for the signed-
   const otherRice = (await api(member, 'GET', path + '?q=' + encodeURIComponent('米饭'))).foods.find(f => f.name === '米饭');
   assert.notEqual(otherRice.id, rice.id);
 });
+
+test('calorie balance uses the historical weigh-in and net exercise, omitting open or sparsely logged days', async t => {
+  const { api, login } = await fixture(t);
+  const { cookie } = await login('body', password);
+  const day = offset => new Date(Date.parse(date) + 86400000 * offset).toISOString().slice(0, 10);
+  async function write(kind, when, key, payload) {
+    return api(cookie, 'POST', '/api/v1/' + kind, { date: when, ...payload }, 201, { 'Idempotency-Key': key });
+  }
+  await api(cookie, 'PATCH', panel + '/profile', { sex: 'male', birth_year: Number(day(-1).slice(0,4)) - 26, height_cm: 174 });
+  await write('body', day(-3), 'old-weight', { weight: 65 });
+  await write('body', date, 'new-weight', { weight: 70 });
+  for (const [offset, meals] of [[-3, ['lunch','dinner']], [-2, ['lunch']], [-1, ['lunch','dinner']], [0, ['lunch','dinner']]]) {
+    for (const meal of meals) await write('meals', day(offset), 'meal:'+offset+':'+meal, {
+      meal, items: [{ name: '测试餐', amount: 1, unit: 'serving', kcal: 800 }]
+    });
+  }
+  await write('workouts', day(-1), 'cardio', { title: '跑步', exercises: [
+    { name: '跑步', muscle: '有氧', sets: [{ weight: 0, reps: 40, note: '跑步 40 分钟' }] }
+  ] });
+  const stats = await api(cookie, 'GET', panel + '/stats');
+  const record = stats.days.find(d => d.date === day(-1));
+  assert.equal(record.weightDate, day(-3));
+  assert.equal(record.bmr, 1613);
+  assert.equal(record.base, 1935);
+  assert.equal(record.burn, 364);
+  assert.equal(record.tdee, 2299);
+  assert.equal(record.diff, -699);
+  const rest = stats.days.find(d => d.date === day(-3));
+  assert.equal(rest.burn, 0);
+  assert.equal(rest.tdee, rest.base);
+  assert.equal(stats.days.find(d => d.date === day(-2)).diff, null);
+  assert.equal(stats.days.find(d => d.date === date).status, 'day-open');
+  assert.equal(stats.days.find(d => d.date === date).diff, null);
+  const dashboard = (await api(cookie, 'GET', panel + '/day?date=' + day(-1))).day;
+  assert.equal(dashboard.balance.diff, record.diff);
+  assert.equal(dashboard.burn.minutes, 40);
+  assert.equal(dashboard.burn.estimatedDuration, false);
+});

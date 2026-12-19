@@ -65,7 +65,7 @@ function Nutrition({ day }) {
           <IconButton icon={Settings2} label="查看与设置目标" onClick={() => go('settings')}/>
         </div>
         <div className="energy-label"><Target size={16}/>每日目标 {fmt(target.kcal, 0)} kcal</div>
-        <p>{day.source === 'adaptive' ? '随近期记录自动调整' : target.added ? '已含训练回补 ' + target.added + ' kcal' : '按基础营养目标计算'}</p>
+        <p>{target.added ? '已含训练回补 ' + target.added + ' kcal' : '按基础营养目标计算'}</p>
       </div>
     </div>
     <div className="macro-row">{nutrients.map(([key, label, color]) =>
@@ -153,6 +153,7 @@ function Meals({ day }) {
     <div className="meal-footer">
       <span>钠 <b>{fmt(day.totals.sodium_mg)}</b> mg</span><span>糖 <b>{fmt(day.totals.sugar_g)}</b> g</span>
       {day.balance && day.count > 0 && <span>估算热量差 <b>{day.balance.diff > 0 ? '+' : ''}{fmt(day.balance.diff)}</b> kcal</span>}
+      {!day.balance && day.count > 0 && day.expenditure?.status === 'day-open' && <span>全天热量差暂不计算</span>}
     </div>
   </section>;
 }
@@ -197,7 +198,7 @@ function SessionSummary({ day }) {
     <div className="row">
       <div className="tile"><Dumbbell size={22}/></div>
       <div className="grow"><b>{day.burn?.sets ? day.burn.sets + ' 组训练' : '暂无训练记录'}</b>
-        <small>{day.burn?.sets ? '约 ' + day.burn.minutes + ' 分钟' + (day.burn.kcal != null ? ' · 约 ' + day.burn.kcal + ' kcal' : '') : '记录动作、重量和次数'}</small>
+        <small>{day.burn?.sets ? '约 ' + day.burn.minutes + ' 分钟' + (day.burn.estimatedDuration ? '（含估算）' : '') + (day.burn.kcal != null ? ' · 净消耗约 ' + day.burn.kcal + ' kcal' : '') : '记录动作、重量和次数'}</small>
       </div>
       {!user.readOnly && <IconButton icon={Plus} label="添加训练" onClick={() => open('training')}/>}
     </div>

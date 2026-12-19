@@ -52,7 +52,7 @@ export function Settings() {
             性别: sexNames[p?.sex], 出生年份: p?.birth_year, 身高: p?.height_cm && p.height_cm + ' cm',
             当前目标: goals[p?.goal], 目标体重: p?.target_weight && p.target_weight + ' kg'
           }}/>
-          {energy && <p className="hint">估算基础代谢 {fmt(energy.bmr)} kcal · 每日消耗 {fmt(energy.tdee)} kcal</p>}
+          {energy && <p className="hint">估算基础代谢 {fmt(energy.bmr)} kcal · 非训练日消耗基线 {fmt(energy.tdee)} kcal</p>}
         </section>
         <section className="card">
           <div className="card-head">
@@ -60,8 +60,7 @@ export function Settings() {
             {!user.readOnly && <Button kind="soft" icon={PencilLine} onClick={() => open('target', { target })}>编辑目标</Button>}
           </div>
           <InfoRows rows={Object.fromEntries(Object.entries(targets).map(([key, label]) => [label, fmt(target[key]) + (key === 'kcal' ? ' kcal' : ' g')]))}/>
-          <p className="hint">{energy?.source === 'adaptive' ? '当前处于自适应模式。概览使用近期摄入与体重变化估算目标，基础目标仅在记录不足时启用。' :
-            '概览会在基础目标上加回部分训练消耗。近期饮食和体重记录充足后，将沿用原有的自适应计算。'}</p>
+          <p className="hint">营养目标和实际消耗分开显示。概览可在已保存的基础目标上加回部分净训练消耗。</p>
         </section>
       </div>}</Load>
     </div>
@@ -195,7 +194,7 @@ export function AccountDialog() {
       <div className="columns-2">{Object.entries(targets).map(([key, label]) =>
         <NumberField key={key} name={key} label={label} unit={key === 'kcal' ? 'kcal' : 'g'} min={key === 'kcal' ? 1 : 0}
           max={key === 'kcal' ? 30000 : 5000} required defaultValue={target[key]}/>)}</div>
-      <p className="hint">基础目标用于非自适应模式，概览显示的数值可能包含训练回补。</p>
+      <p className="hint">概览显示的目标可能包含训练回补，估算消耗不以目标为依据。</p>
     </FormModal>;
     case 'profile': return <FormModal title="编辑身体资料" onSave={async fields => {
       const data = { sex: fields.sex || null, goal: fields.goal || null };
