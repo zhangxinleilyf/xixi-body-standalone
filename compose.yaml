@@ -5,18 +5,23 @@ services:
     init: true
     environment:
       BODY_PASSWORD: ${BODY_PASSWORD:?Set BODY_PASSWORD in .env}
+      BODY_LOCAL_VIEW_HOST: ${BODY_LOCAL_VIEW_HOST:-}
+      BODY_SECURE_COOKIE: ${BODY_SECURE_COOKIE:-false}
       DSH_HOME: /runtime
+      BODY_LIBRARY_IMAGE_DIR: /library-local
       TZ: Asia/Shanghai
     ports:
       - "127.0.0.1:${BODY_PORT:-8732}:8732"
     volumes:
       - ./runtime:/runtime
-      - ./runtime/img:/app/data/img:ro
+      - ./runtime/img:/library-local:ro
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8732/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 15s
+      interval: 10s
+      start_period: 5s
+      start_interval: 2s
       timeout: 4s
       retries: 4

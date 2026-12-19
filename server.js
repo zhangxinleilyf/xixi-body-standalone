@@ -1,65 +1,136 @@
 import http from 'node:http';
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createHandler, sameOrigin } from './lib/index.js';
 import { open } from './lib/db.js';
-import { addMeal, logWorkout, logBody, seedFoods, seedExercises } from './lib/repo.js';
-const password=process.env.BODY_PASSWORD??'';
-if(password.length<24 || password==='replace-with-a-long-random-password') throw Error('Set a random BODY_PASSWORD of at least 24 characters.');
-const hash=s=>createHash('sha256').update(s).digest();
-const expected=[hash('Basic '+Buffer.from('body:'+password).toString('base64')),hash('Bearer '+password)];
-const auth=req=>expected.some(v=>timingSafeEqual(v,hash(req.headers.authorization??'')));
-const send=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
-const routes={
- '/api/v1/meals': x=>addMeal('master',{...x,source:'standalone',sessionId:'standalone:'+x.key}),
- '/api/v1/workouts': x=>logWorkout('master',x),
- '/api/v1/body': x=>logBody('master',x.date,x)
-};
-const str=(x,max=120)=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
-const num=(x,lo,hi)=>typeof x==='number'&&Number.isFinite(x)&&x>=lo&&x<=hi;
-const optional=(x,lo,hi)=>x==null||num(x,lo,hi);
-const list=(x,limit)=>Array.isArray(x)&&x.length>=1&&x.length<=limit;
-const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
-const note=x=>x==null||typeof x==='string'&&x.length<=1000;
-function validate(path,x){
- if(!object(x)||typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||Number.isNaN(Date.parse(x.date))||new Date(x.date).toISOString().slice(0,10)!==x.date||!note(x.note))return false;
- if(path.endsWith('/meals'))return ['breakfast','lunch','dinner','snack'].includes(x.meal)&&list(x.items,30)&&x.items.every(i=>object(i)&&str(i.name)&&num(i.amount,.01,15000)&&['g','ml','serving'].includes(i.unit)&&['kcal','protein','carbs','fat','sodium_mg','sugar_g','grams'].every(k=>optional(i[k],0,30000)));
- if(path.endsWith('/workouts'))return str(x.title)&&list(x.exercises,30)&&x.exercises.every(e=>object(e)&&str(e.name)&&list(e.sets,100)&&e.sets.every(s=>object(s)&&num(s.weight,0,2000)&&Number.isInteger(s.reps)&&num(s.reps,0,5000)&&optional(s.rpe,0,10)&&note(s.note)));
- return [x.weight,x.body_fat,x.waist].some(v=>v!=null)&&optional(x.weight,20,500)&&optional(x.body_fat,0,90)&&optional(x.waist,20,350);
+import { seedFoods, seedExercises } from './lib/repo.js';
+import { HttpError, readObject, send } from './lib/http.js';
+import { accounts } from './lib/accounts.js';
+import { records } from './lib/records.js';
+
+const db = open();
+const users = await accounts(db, process.env.BODY_PASSWORD);
+const saveRecord = records(db);
+const panel = createHandler();
+seedFoods();
+seedExercises();
+
+const files = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+  ['/sprint.webp', ['sprint.webp', 'image/webp']],
+  ['/mark.svg', ['mark.svg', 'image/svg+xml']]
+]);
+const localViewHost = process.env.BODY_LOCAL_VIEW_HOST ?? '';
+function localBrowserView(req) {
+  return /^127\.0\.0\.1:[0-9]{1,5}$/.test(localViewHost) && req.headers.host === localViewHost
+    && !req.headers.authorization && !req.headers.forwarded && !req.headers['x-forwarded-for']
+    && !req.headers['x-forwarded-host'] && req.headers['sec-fetch-site'] === 'same-origin';
 }
-const db=open();
-db.exec('CREATE TABLE IF NOT EXISTS standalone_request (key TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT)');
-seedFoods();seedExercises();
-const panel=createHandler();
-const get=db.prepare('SELECT digest,result FROM standalone_request WHERE key=?');
-const begin=db.prepare('INSERT INTO standalone_request(key,digest) VALUES(?,?)');
-const finish=db.prepare('UPDATE standalone_request SET result=? WHERE key=?');
-async function json(req){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>65536)throw Error('Request too large');chunks.push(c);} return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
-const pages=new Map([['/',['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']]]);
-const server=http.createServer(async(req,res)=>{
- res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');
- try{
- const path=new URL(req.url,'http://localhost').pathname;
- if(path==='/healthz'&&req.method==='GET'){db.prepare('SELECT 1').get();return send(res,200,{ok:true});}
- if(!auth(req)){res.setHeader('WWW-Authenticate','Basic realm="Body Record", charset="UTF-8"');return send(res,401,{ok:false,error:'需要登录'});}
- if(!sameOrigin(req))return send(res,403,{ok:false,error:'只允许同源请求'});
- if(req.method==='GET'&&pages.has(path)){const [file,type]=pages.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});return res.end(readFileSync(new URL('./web/'+file,import.meta.url)));}
- if(path.startsWith('/api/plugins/xixi-body/'))return await panel(req,res);
- if(!Object.hasOwn(routes,path))return send(res,404,{ok:false,error:'未找到'});
- if(req.method!=='POST')return send(res,405,{ok:false,error:'请用 POST'});
- if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))return send(res,415,{ok:false,error:'请发送 JSON'});
- const key=req.headers['idempotency-key'];
- if(!str(key,128)||!/^[-:\w.]+$/.test(key))return send(res,400,{ok:false,error:'需要有效的 Idempotency-Key'});
- let data;try{data=await json(req);}catch{return send(res,400,{ok:false,error:'JSON 无效或太大'});}
- if(!validate(path,data))return send(res,422,{ok:false,error:'请检查日期、记录内容和单位'});
- const digest=hash(path+'\n'+JSON.stringify(data)).toString('hex');
- const old=get.get(key);
- if(old){if(old.digest!==digest||!old.result)return send(res,409,{ok:false,error:'记录内容冲突或上次结果未知；先核对，不要直接重试'});return send(res,200,JSON.parse(old.result));}
- // 保留 pending：即使写入成功后进程中断，也不会误重放一整组训练。
- begin.run(key,digest);
- const result={ok:true,kind:path.split('/').at(-1),date:data.date,result:routes[path]({...data,key})};
- finish.run(JSON.stringify(result),key);
- return send(res,201,result);
- }catch{if(!res.headersSent)send(res,500,{ok:false,error:'暂时无法处理；如已尝试写入，请先核对记录'});else res.end();}
+
+const cookieName = 'xixi_session';
+function sessionCookie(req, res, token = '', seconds = 0) {
+  let cookie = cookieName + '=' + token + '; Path=/; HttpOnly; SameSite=Strict';
+  if (seconds !== null) cookie += '; Max-Age=' + seconds;
+  if (req.socket.encrypted || process.env.BODY_SECURE_COOKIE === 'true') cookie += '; Secure';
+  res.setHeader('Set-Cookie', cookie);
+}
+
+async function credentials(req, header) {
+  const address = req.socket.remoteAddress;
+  if (header.startsWith('Bearer ')) return users.verify(address, 'body', header.slice(7));
+  if (header.startsWith('Basic ')) {
+    const auth = Buffer.from(header.slice(6), 'base64').toString('utf8');
+    const separator = auth.indexOf(':');
+    if (separator > 0) return users.verify(address, auth.slice(0, separator), auth.slice(separator + 1));
+  }
+  throw new HttpError(401, '需要有效的认证信息');
+}
+
+async function handle(req, res) {
+  const { pathname: path } = new URL(req.url, 'http://localhost');
+  const get = req.method === 'GET';
+  const post = req.method === 'POST';
+  if (path === '/healthz' && get) {
+    db.prepare('SELECT 1').get();
+    return send(res, 200, { ok: true });
+  }
+  if (get && files.has(path)) {
+    const [file, type] = files.get(path);
+    const content = readFileSync(new URL('./web/' + file, import.meta.url));
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': file.endsWith('.webp') ? 'private, max-age=86400' : 'no-cache' });
+    return res.end(content);
+  }
+  if (!sameOrigin(req)) throw new HttpError(403, '只允许同源请求');
+  const token = req.headers.cookie?.split(/;\s*/).find(pair => pair.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+  const canReadOnly = localBrowserView(req);
+  const address = req.socket.remoteAddress;
+  if (path === '/api/auth/login' && post) {
+    const data = await readObject(req, 4096);
+    const readOnly = data.readOnly === true;
+    if (readOnly && !canReadOnly) throw new HttpError(403, '只读模式仅限配置的本机地址');
+    const user = await users.verify(address, data.username, data.password);
+    const remember = data.remember === true;
+    const session = users.start(user, remember, readOnly);
+    users.logout(token);
+    sessionCookie(req, res, session.token, remember ? session.lifetime / 1000 : null);
+    return send(res, 200, { ok: true, user: session.user });
+  }
+  if (path === '/api/auth/logout' && post) {
+    await readObject(req, 4096);
+    users.logout(token);
+    sessionCookie(req, res);
+    return send(res, 200, { ok: true });
+  }
+  const isAccount = path.startsWith('/api/auth/') || path === '/api/users' || path.startsWith('/api/users/');
+  // 在解析请求后重新获取账号，避免慢请求在停用、重置密码之后继续写入。
+  const data = get ? null : await readObject(req, isAccount ? 4096 : 65536);
+  const header = req.headers.authorization;
+  const user = !isAccount && header ? await credentials(req, header) : users.lookup(token);
+  if (path === '/api/auth/session' && get) {
+    return send(res, 200, { ok: true, user: user ? users.publicUser(user) : null, canReadOnly });
+  }
+  if (!user) throw new HttpError(401, '请先登录');
+  if (req.headers['x-body-user'] && req.headers['x-body-user'] !== user.username) {
+    throw new HttpError(401, '当前账号已切换，请刷新页面');
+  }
+  if (user.read_only && !get) throw new HttpError(403, '只读模式下无法修改数据');
+  if (path === '/api/auth/password' && post) {
+    await users.changePassword(token, address, data);
+    sessionCookie(req, res);
+    return send(res, 200, { ok: true });
+  }
+  if (path === '/api/auth/profile' && req.method === 'PATCH') {
+    return send(res, 200, { ok: true, user: users.rename(user, data.displayName) });
+  }
+  if (path === '/api/users' || path.startsWith('/api/users/')) {
+    users.requireAdmin(token);
+    if (path === '/api/users' && get) return send(res, 200, { ok: true, users: users.list() });
+    if (path === '/api/users' && post) return send(res, 201, { ok: true, user: await users.create(token, data) });
+    const match = path.match(/^\/api\/users\/([a-z0-9._-]+)$/);
+    if (match && req.method === 'PATCH') {
+      await users.edit(token, match[1], data);
+      return send(res, 200, { ok: true });
+    }
+    throw new HttpError(405, '不支持这个操作');
+  }
+  if (path.startsWith('/api/plugins/xixi-body/')) return panel(req, res, user.owner_id, data);
+  if (path.startsWith('/api/v1/')) return saveRecord(req, res, path, user.owner_id, data);
+  throw new HttpError(404, '未找到接口');
+}
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
+  try {
+    await handle(req, res);
+  } catch (error) {
+    if (res.headersSent) return res.end();
+    if (error instanceof HttpError) return send(res, error.status, { ok: false, error: error.message });
+    console.error('Request failed', error.code ?? error.name);
+    send(res, 500, { ok: false, error: '暂时无法处理，如已尝试写入，请先核对记录' });
+  }
 });
-server.listen(Number(process.env.PORT??8732),process.env.HOST??'127.0.0.1');
+server.listen(Number(process.env.PORT ?? 8732), process.env.HOST ?? '127.0.0.1');

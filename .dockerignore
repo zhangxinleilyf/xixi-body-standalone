@@ -4,6 +4,9 @@ runtime
 .git
 node_modules
 web/app.js
+web/app.css
+.omx
+lib/client.js
 *.db
 *.db-*
 *.sqlite*

@@ -1,0 +1,113 @@
+.frame { width: min(1200px, calc(100% - 80px)); margin-inline: auto; }
+.topbar { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+.bar-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 80px; }
+.bar-inner a, .mobile-nav a, .more-menu a { display: flex; align-items: center; color: inherit; text-decoration: none; }
+.bar-inner .brand { gap: 7px; }
+.desktop-nav { display: flex; align-items: center; gap: 4px; }
+.desktop-nav a, .account-menu a, .account-menu button, .more-menu a {
+  display: flex; align-items: center; gap: 8px; color: #5a6863; border-radius: 11px; padding: 11px 14px; font-size: 14px;
+  font-weight: 600; white-space: nowrap; min-height: 44px;
+}
+.desktop-nav a:hover, .account-menu a:hover, .account-menu button:hover, .more-menu a:hover { background: var(--paper); color: var(--green); }
+.desktop-nav a[aria-current], .more-menu a[aria-current] { color: var(--green); background: #e4f1e8; font-weight: 750; }
+.account, .account-trigger { display: flex; align-items: center; gap: 9px; position: relative; }
+.account-trigger { min-height: 46px; color: var(--ink); font-size: 14px; font-weight: 700; }
+.account-trigger:hover { color: var(--green); }
+.account-trigger svg { color: var(--muted); }
+.account-name { max-width: 94px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.avatar { flex: 0 0 auto; width: 36px; height: 36px; display: grid; place-items: center; font-size: 16px; font-weight: 800; color: #1b634e; background: #dcece1; border-radius: 50%; }
+.account-menu { position: absolute; top: calc(100% + 10px); right: 0; border: 1px solid var(--line); background: #fff;
+  box-shadow: 0 10px 32px #193e2a14; padding: 8px; border-radius: 17px; width: 224px; animation: rise .16s ease-out; }
+.account-menu > div { padding: 8px 14px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.account-menu small, .quick-list small { display: block; margin-top: 2px; }
+.account-menu button { width: 100%; }
+.mobile-nav { display: none; }
+.content { padding-block: 34px 64px; animation: rise .22s ease-out; }
+.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.page-header p { color: var(--muted); font-size: 14px; margin-top: 5px; }
+.page-actions { display: flex; gap: 12px; align-items: center; }
+.date-picker { display: inline-flex; align-items: center; border: 1px solid #dce4db; background: #fff; border-radius: 12px; gap: 3px; box-shadow: var(--shadow); }
+.date-picker label { display: flex; gap: 8px; align-items: center; padding-inline: 4px; font-size: 14px; font-weight: 650; position: relative; min-height: 40px; white-space: nowrap; }
+.date-picker label svg { color: var(--green); }
+.date-picker .weekday { color: var(--muted); font-weight: 500; }
+.date-picker input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; cursor: pointer; opacity: 0; }
+.date-picker input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+.date-picker label:focus-within { outline: 2px solid var(--focus); border-radius: 4px; }
+.date-picker .icon-btn { border-radius: 11px; }
+.quick-list, .more-menu { display: grid; gap: 6px; }
+.quick-list button { display: flex; align-items: center; gap: 15px; padding: 13px; text-align: left; border-radius: 15px; }
+.quick-list button:hover { background: var(--paper); }
+.quick-list button > svg { margin-left: auto; color: var(--muted); }
+.tile, .thumb { flex-shrink: 0; display: grid; place-items: center; color: var(--green); background: #e8f2e9; width: 44px; height: 44px; border-radius: 14px; object-fit: cover; }
+.tile.water { background: #e6f3fa; color: #307398; }
+.tile.meal { background: #fff0db; color: #a95817; }
+.tile.body { background: #f9ece7; color: #b45634; }
+.tag { display: inline-flex; align-items: center; gap: 5px; background: var(--soft); color: var(--green); font-size: 12px; font-weight: 650; border-radius: 8px; padding: 4px 9px; white-space: nowrap; }
+.tag.warm { color: #975019; background: #fff1df; }
+.tag.gray { color: var(--muted); background: #f1f3f1; }
+.card { min-width: 0; background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: var(--radius); padding: 23px 25px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; min-height: 30px; }
+.card-head h2, .icon-title { display: inline-flex; align-items: center; gap: 9px; }
+.card-head .link-btn, .card-head .icon-btn, .card-head .text-button { margin-block: -6px; }
+.card-head .icon-btn { margin-right: -8px; }
+.card-head h2 svg, .icon-title svg { color: var(--green); }
+.segments { border: 1px solid var(--line); background: #eaf0ea; padding: 3px; display: inline-flex; flex-shrink: 0; border-radius: 12px; }
+.segments button { padding: 7px 15px; color: var(--muted); font-size: 14px; font-weight: 600; border-radius: 9px; min-height: 34px; }
+.segments button[aria-pressed=true] { background: white; box-shadow: 0 1px 3px #24443117; color: var(--green); font-weight: 750; }
+.segments button:hover { color: var(--green); }
+.toast { position: fixed; z-index: 30; bottom: 38px; left: 50%; translate: -50% 0; background: #143b30; color: white; border-radius: 14px;
+  box-shadow: 0 5px 20px #0a241632; display: flex; align-items: center; gap: 9px; padding: 14px 21px; white-space: nowrap; animation: rise .2s ease-out; }
+.toast svg { color: #b0e9ae; }
+@media (max-width: 1210px) {
+  .frame { width: calc(100% - 52px); }
+  .desktop-nav a { font-size: 14px; padding-inline: 10px; gap: 6px; }
+  .account-name { display: none; }
+  .bar-inner { gap: 12px; }
+}
+@media (max-width: 1050px) {
+  .desktop-nav a svg { display: none; }
+  .bar-inner .brand { font-size: 21px; }
+  .bar-inner .brand img { width: 34px; }
+  .card { padding: 19px; }
+}
+@media (max-width: 840px) {
+  .frame { width: calc(100% - 36px); }
+  .desktop-nav { display: none; }
+  .bar-inner { min-height: 65px; }
+  .account-name { display: block; max-width: 92px; }
+  .content { padding-top: 23px; padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  .mobile-nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line); background: white; z-index: 9; align-items: center; }
+  .mobile-nav a, .mobile-nav button { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; width: 18%; min-height: 54px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .mobile-nav a[aria-current], .mobile-nav .current { color: var(--green); font-weight: 750; }
+  .mobile-nav a[aria-current] svg { stroke-width: 2.4; }
+  .mobile-nav .quick-btn { width: 48px; height: 48px; min-height: 48px; color: white; border-radius: 16px; background: var(--green); }
+  .toast { bottom: calc(88px + env(safe-area-inset-bottom)); font-size: 14px; }
+  .page-header { gap: 12px; margin-bottom: 18px; }
+  h1 { font-size: 26px; }
+  .header-add { display: none; }
+}
+@media (max-width: 600px) {
+  .frame { width: calc(100% - 30px); }
+  .page-header { flex-wrap: wrap; row-gap: 14px; }
+  .page-actions { gap: 7px; }
+  .page-actions:has(.date-picker) { width: 100%; }
+  .page-actions:empty { display: none; }
+  .date-picker { flex: 1; min-width: 0; justify-content: space-between; }
+  .date-picker label { font-size: 13px; gap: 6px; }
+  .page-actions .btn { padding-inline: 13px; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 17px; }
+  .card { padding: 17px; border-radius: 18px; }
+  .card-head { margin-bottom: 15px; }
+  .stack { gap: 14px; }
+  .account-trigger { gap: 6px; }
+  .account-trigger .avatar { width: 33px; height: 33px; font-size: 14px; }
+  .segments button { padding: 7px 12px; }
+}
+@media (max-width: 390px) {
+  .account-name, .date-picker .weekday { display: none; }
+  .date-picker label { padding: 0; }
+  .date-picker .icon-btn { min-width: 34px; }
+  .segments button { padding: 7px 9px; }
+}

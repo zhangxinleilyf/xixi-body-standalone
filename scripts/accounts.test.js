@@ -1,0 +1,245 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
+
+const password = 'development-only-bootstrap-password';
+const memberPassword = 'temporary-member-password';
+const panel = '/api/plugins/xixi-body';
+const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+
+async function fixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'xixi-accounts-'));
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const host = '127.0.0.1:' + socket.address().port;
+  const port = String(socket.address().port);
+  await new Promise(resolve => socket.close(resolve));
+  let server;
+  async function stop() {
+    if (server?.exitCode === null && !server.killed) {
+      server.kill();
+      await once(server, 'exit');
+    }
+  }
+  t.after(async () => {
+    await stop();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const base = 'http://' + host;
+  async function start() {
+    await stop();
+    server = spawn(process.execPath, ['server.js'], {
+      env: { ...process.env, DSH_HOME: dir, BODY_PASSWORD: password, BODY_LOCAL_VIEW_HOST: host, HOST: '127.0.0.1', PORT: port },
+      stdio: ['ignore', 'ignore', 'inherit']
+    });
+    for (let i = 0; i < 80; ++i) {
+      try { if ((await fetch(base + '/healthz')).ok) return; } catch { /* waiting for listen */ }
+      await pause(100);
+    }
+    assert.fail('Server did not start');
+  }
+  await start();
+  async function api(cookie, method, path, body, status = 200, headers = {}) {
+    const response = await fetch(base + path, {
+      method, headers: { Cookie: cookie, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body)
+    });
+    const data = await response.json();
+    assert.equal(response.status, status, method + ' ' + path + ' ' + JSON.stringify(data.error));
+    const setCookie = response.headers.get('set-cookie');
+    return { ...data, cookie: setCookie?.split(';')[0], setCookie };
+  }
+  const login = (username, password, options, status, headers) =>
+    api('', 'POST', '/api/auth/login', { username, password, ...options }, status, headers);
+  return { api, login, restart: start, dir, base };
+}
+
+test('login, isolation, scoped record keys and edit permissions', async t => {
+  const { api, login, dir } = await fixture(t);
+  const admin = await login('body', password, { remember: true });
+  assert.equal(admin.user.role, 'admin');
+  assert.match(admin.setCookie, /HttpOnly; SameSite=Strict; Max-Age=2592000/);
+  const a = admin.cookie;
+  await api(a, 'POST', '/api/users', { username: 'Alice', password: memberPassword }, 201);
+  await api(a, 'POST', '/api/users', { username: 'ALICE', password: memberPassword }, 409);
+  await api(a, 'POST', '/api/users', { username: 'bad', password: 'bad' }, 422);
+  await api(a, 'PATCH', '/api/users/body', { active: false }, 403);
+  const b = (await login('alice', memberPassword)).cookie;
+  await api(b, 'GET', '/api/users', undefined, 403);
+  await api(b, 'POST', '/api/users', { username: 'other', password: memberPassword }, 403);
+  await api(b, 'PATCH', '/api/auth/profile', { displayName: '阿梨', role: 'admin' });
+  assert.equal((await api(b, 'GET', '/api/auth/session')).user.role, 'member');
+  const list = await api(a, 'GET', '/api/users');
+  assert.equal(list.users.length, 2);
+  assert.equal(list.users[1].displayName, '阿梨');
+  assert.ok(!JSON.stringify(list).includes('password'));
+  const record = (cookie, kind, key, body, status = 201) =>
+    api(cookie, 'POST', '/api/v1/' + kind, { date, ...body }, status, { 'Idempotency-Key': key });
+  const day = cookie => api(cookie, 'GET', panel + '/day?date=' + date);
+  const food = (await api(a, 'GET', panel + '/foods?q=米饭')).foods.find(f => f.name === '米饭');
+  assert.ok((await api(b, 'GET', panel + '/foods')).foods.length > 20);
+  assert.ok((await api(b, 'GET', panel + '/exercises')).exercises.length > 20);
+  const meal = { meal: 'lunch', items: [{ foodId: food.id, name: '米饭', unit: 'g', amount: 100 }] };
+  const first = await record(a, 'meals', 'm1', meal);
+  assert.ok(first.result.day.totals.kcal > 0);
+  assert.equal((await day(b)).day.count, 0);
+  const other = await record(b, 'meals', 'm1', { ...meal, owner_id: 'master' });
+  assert.equal(other.result.day.totals.kcal, 0);
+  await record(a, 'meals', 'm1', meal, 200);
+  const entry = panel + '/entries/' + first.result.ids[0];
+  await api(b, 'DELETE', entry, {}, 404);
+  await api(b, 'PATCH', entry, { amount: 10 }, 404);
+  await api(a, 'PATCH', entry, { amount: 200 });
+  assert.equal((await day(a)).day.totals.kcal, 2 * food.kcal);
+  const w = await record(a, 'workouts', 'w', { title: '测试', exercises: [{ name: '独立动作', sets: [{ weight: 5, reps: 8 }] }] });
+  const set = panel + '/sets/' + w.result.day.workouts[0].exercises[0].sets[0].id;
+  await api(b, 'PATCH', set, { weight: 100 }, 404);
+  await api(b, 'DELETE', set, {}, 404);
+  await api(b, 'POST', panel + '/sets', { workoutId: w.result.workoutId, name: '独立动作', weight: 5, reps: 2 }, 404);
+  assert.equal((await api(b, 'GET', panel + '/exercises?q=独立动作')).exercises.length, 0);
+  await record(b, 'body', 'b1', { weight: 68.2 });
+  await record(b, 'water', 'h1', { ml: 250 });
+  await record(b, 'water', 'h1', { ml: 250 }, 200);
+  assert.equal((await day(b)).day.water, 250);
+  assert.equal((await day(a)).day.water, 0);
+  assert.equal((await day(a)).body, null);
+  assert.equal((await day(b)).body.weight, 68.2);
+  await api(b, 'POST', panel + '/assessment', { range: 'month', content: '个人复盘' }, 201);
+  assert.equal((await api(a, 'GET', panel + '/assessment')).history.length, 0);
+  await api(a, 'GET', panel + '/day', undefined, 401, { 'X-Body-User': 'alice' });
+  const db = new DatabaseSync(join(dir, 'xixi-body', 'body.db'), { readOnly: true });
+  assert.ok(db.prepare('SELECT password_hash FROM standalone_user').all().every(r => r.password_hash.startsWith('scrypt-v1:')));
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM standalone_session WHERE token_hash=?').get(a.split('=')[1]).n, 0);
+  db.close();
+});
+
+test('logout, local read-only sign-in, disabled users and credential rotation survive restart', async t => {
+  const { api, login, restart } = await fixture(t);
+  const same = { 'Sec-Fetch-Site': 'same-origin' };
+  await api('', 'GET', panel + '/day', undefined, 401, same);
+  await login('body', password, {}, 403, { Origin: 'https://outside.invalid' });
+  await login('body', password, { readOnly: true }, 403, { ...same, 'X-Forwarded-For': '127.0.0.1' });
+  const ro = await login('body', password, { readOnly: true }, 200, same);
+  assert.ok(ro.user.readOnly);
+  await api(ro.cookie, 'GET', panel + '/day');
+  await api(ro.cookie, 'PUT', panel + '/target', {}, 403);
+  await api(ro.cookie, 'GET', '/api/users', undefined, 403);
+  await api(ro.cookie, 'POST', '/api/auth/logout', {});
+  await api(ro.cookie, 'GET', panel + '/day', undefined, 401);
+  const admin = (await login('body', password)).cookie;
+  await api(admin, 'POST', '/api/users', { username: 'test', password: memberPassword }, 201);
+  const before = (await login('test', memberPassword)).cookie;
+  const edit = data => api(admin, 'PATCH', '/api/users/test', data);
+  await edit({ active: false });
+  await api(before, 'GET', panel + '/day', undefined, 401);
+  await login('test', memberPassword, {}, 401);
+  await edit({ active: true });
+  const now = (await login('test', memberPassword)).cookie;
+  await edit({ password: memberPassword + '2' });
+  await api(now, 'GET', panel + '/day', undefined, 401);
+  await login('test', memberPassword, {}, 401);
+  const changed = (await login('test', memberPassword + '2')).cookie;
+  await edit({ role: 'admin' });
+  await api(changed, 'GET', '/api/users', undefined, 401);
+  const second = (await login('test', memberPassword + '2')).cookie;
+  await api(second, 'GET', '/api/users');
+  await api(second, 'PATCH', '/api/users/body', { role: 'member' }, 403);
+  await api(admin, 'POST', '/api/auth/password', { currentPassword: password, password: password + '2' });
+  await api(admin, 'GET', panel + '/day', undefined, 401);
+  await restart();
+  await api(second, 'GET', '/api/users');
+  await login('body', password, {}, 401);
+  await api('', 'GET', panel + '/day', undefined, 401, { Authorization: 'Bearer ' + password });
+  await api('', 'GET', panel + '/day', undefined, 200, { Authorization: 'Basic ' + Buffer.from('body:' + password + '2').toString('base64') });
+  await login('body', password + '2');
+});
+
+test('read-only and expired sessions cannot write, and admin recovery revokes existing sessions', async t => {
+  const { api, login, dir } = await fixture(t);
+  const admin = (await login('body', password)).cookie;
+  await api(admin, 'POST', '/api/users', { username: 'user', displayName: {}, password: memberPassword }, 422);
+  await api(admin, 'POST', '/api/users', { username: 'user', password: memberPassword }, 201);
+  const member = (await login('user', memberPassword)).cookie;
+  const readOnly = (await login('user', memberPassword, { readOnly: true }, 200, { 'Sec-Fetch-Site': 'same-origin' })).cookie;
+  const water = { date, ml: 300 };
+  const headers = { 'Idempotency-Key': 'water' };
+  await api(readOnly, 'POST', '/api/v1/water', water, 403, headers);
+  await api(readOnly, 'PATCH', '/api/auth/profile', { displayName: 'forbidden' }, 403);
+  await api(member, 'POST', '/api/v1/water', water, 403, { ...headers, Origin: 'http://localhost:10001' });
+  await api(member, 'POST', '/api/v1/water', water, 415, { ...headers, 'Content-Type': 'text/plain' });
+  await api(member, 'POST', '/api/v1/water', water, 201, headers);
+  const db = new DatabaseSync(join(dir, 'xixi-body', 'body.db'));
+  db.exec("UPDATE standalone_session SET expires_at=1 WHERE owner_id != 'master'");
+  db.close();
+  await api(member, 'POST', '/api/v1/water', water, 401, headers);
+  const replacement = password + '-recovered';
+  const recovery = spawn(process.execPath, ['scripts/reset-admin.js', '--from-env'], {
+    env: { ...process.env, DSH_HOME: dir, BODY_PASSWORD: replacement }, stdio: 'ignore'
+  });
+  const [exitCode] = await once(recovery, 'exit');
+  assert.equal(exitCode, 0);
+  await api(admin, 'GET', panel + '/day', undefined, 401);
+  await login('body', password, {}, 401);
+  await login('body', replacement);
+  const again = (await login('user', memberPassword)).cookie;
+  assert.equal((await api(again, 'GET', panel + '/day?date=' + date)).day.water, 300);
+  for (let i = 0; i < 10; ++i) await login('user', 'incorrect-password', {}, 401);
+  await login('user', 'incorrect-password', {}, 429);
+});
+
+test('daily, history and weekly statistics agree on self-weight lifts and observed dates', async t => {
+  const { api, login } = await fixture(t);
+  const { cookie } = await login('body', password);
+  const record = (kind, key, value) => api(cookie, 'POST', '/api/v1/' + kind, { date, ...value }, 201, { 'Idempotency-Key': key });
+  const day = offset => new Date(Date.parse(date) + 86400000 * offset).toISOString().slice(0, 10);
+  await record('body', 'start', { date: day(-30), weight: 65 });
+  await record('body', 'current', { weight: 60, body_fat: 20 });
+  await record('body', 'future', { date: day(1), weight: 64 });
+  await record('workouts', 'bw', {
+    title: '测试训练', exercises: [{ name: '负重训练测试', equipment: '自重', sets: [{ weight: 10, reps: 10, rpe: 8 }] }]
+  });
+  const work = (await api(cookie, 'GET', panel + '/workout?date=' + date)).workout;
+  const stats = await api(cookie, 'GET', panel + '/stats');
+  const history = await api(cookie, 'GET', panel + '/history?month=' + date.slice(0, 7));
+  assert.equal(work.volume, 0.7);
+  assert.equal(stats.kpi.volume, work.volume);
+  assert.equal(history.days.find(d => d.date === date).volume, work.volume);
+  assert.deepEqual(stats.body.map(b => b.date), [date]);
+  assert.deepEqual(stats.weight.points, [{ date, kg: 60 }]);
+  const set = work.workouts[0].exercises[0].sets[0];
+  const updated = await api(cookie, 'PATCH', panel + '/sets/' + set.id, { rpe: null });
+  assert.equal(updated.day.workouts[0].exercises[0].sets[0].rpe, null);
+  await api(cookie, 'GET', panel + '/day?date=2026-02-30', undefined, 422);
+});
+
+test('food library searches, paginates and serves bundled images for the signed-in account', async t => {
+  const { api, login, base } = await fixture(t);
+  const path = panel + '/food-library';
+  await api('', 'GET', path, undefined, 401);
+  const { cookie } = await login('body', password);
+  const first = await api(cookie, 'GET', path);
+  const second = await api(cookie, 'GET', path + '?page=2');
+  assert.equal(first.foods.length, 24);
+  assert.equal(second.page, 2);
+  assert.ok(first.total > first.foods.length);
+  assert.ok(first.foods.every(a => !second.foods.some(b => a.id === b.id)));
+  const rice = (await api(cookie, 'GET', path + '?q=' + encodeURIComponent('米饭'))).foods.find(f => f.name === '米饭');
+  assert.ok(rice.protein >= 0 && rice.kcal > 0);
+  assert.equal(rice.image, '/ui/img/food/' + encodeURIComponent('米饭.jpg'));
+  const photo = await fetch(base + panel + rice.image, { headers: { Cookie: cookie } });
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual([...new Uint8Array(await photo.arrayBuffer()).slice(0, 2)], [255, 216]);
+  await api(cookie, 'GET', path + '?page=0', undefined, 422);
+  assert.equal((await api(cookie, 'GET', path + '?q=%25')).total, 0);
+  await api(cookie, 'POST', '/api/users', { username: 'foodtest', password: memberPassword }, 201);
+  const member = (await login('foodtest', memberPassword)).cookie;
+  assert.ok(!(await api(member, 'GET', path)).foods.some(f => f.id === rice.id));
+});

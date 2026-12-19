@@ -1,13 +1,78 @@
-import React from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-const root = createRoot(document.getElementById('root'));
-globalThis.__ModuleLoader__ = {
-  load({ factory }) {
-    const host = { effect(fn) { const run = fn(); for (const register of run()) register(); }, slots: {
-      inject(name, cb) { return cb; },
-      register({ name }, view) { return () => { if (name === 'main') root.render(view()); }; }
-    }};
-    factory(name => { if (name === 'react') return React; throw Error('Unexpected dependency'); }).apply(host);
+import { RotateCw } from 'lucide-react';
+import { request, setApiUser } from './api';
+import { Button, Brand } from './ui';
+import Login from './login';
+import Dashboard from './dashboard';
+import './styles.css';
+import './shell.css';
+import './journal.css';
+import './record.css';
+import './settings.css';
+import './insights.css';
+
+class Boundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? <Reconnect/> : this.props.children;
   }
-};
-await import('../lib/client.js');
+}
+
+function Reconnect() {
+  return <main className="empty" style={{ minHeight: '100dvh' }}>
+    <Brand/><p>身体记录暂时无法打开，请检查本机服务。</p>
+    <Button icon={RotateCw} onClick={() => location.reload()}>重新加载</Button>
+  </main>;
+}
+
+const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('xixi-body-account') : null;
+
+function App() {
+  const [session, setSession] = useState(null);
+  const [notice, setNotice] = useState('');
+  const refreshId = useRef(0);
+  function setUser(user, note = '', broadcast = true) {
+    // 登录、退出或改名后，忽略此前启动的会话检查。
+    refreshId.current++;
+    setApiUser(user);
+    setSession(previous => ({ ...previous, user }));
+    setNotice(note);
+    if (broadcast) channel?.postMessage('changed');
+    window.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    async function refresh() {
+      const id = ++refreshId.current;
+      try {
+        const result = await request('/api/auth/session');
+        if (id !== refreshId.current) return;
+        setApiUser(result.user);
+        setSession(result);
+      } catch {
+        if (id === refreshId.current) setSession(old => old || { error: true });
+      }
+    }
+    function expired() { setUser(null, '登录已失效，请重新登录', false); }
+    function visible() { if (!document.hidden) refresh(); }
+    refresh();
+    window.addEventListener('session-ended', expired);
+    document.addEventListener('visibilitychange', visible);
+    channel?.addEventListener('message', refresh);
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    return () => {
+      refreshId.current++;
+      clearInterval(timer);
+      window.removeEventListener('session-ended', expired);
+      document.removeEventListener('visibilitychange', visible);
+      channel?.removeEventListener('message', refresh);
+    };
+  }, []);
+  if (!session) return <div className="login-loading" role="status" aria-label="正在读取登录状态"><Brand/></div>;
+  if (session.error) return <Reconnect/>;
+  if (!session.user) return <Login onLogin={setUser} canReadOnly={session.canReadOnly} notice={notice}/>;
+  return <Dashboard key={session.user.username + session.user.readOnly} user={session.user} setUser={setUser}/>;
+}
+
+createRoot(document.getElementById('root')).render(<Boundary><App/></Boundary>);

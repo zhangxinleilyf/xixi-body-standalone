@@ -1,1 +1,25 @@
-{"name":"xixi-body-standalone","version":"0.1.0","private":true,"license":"MIT","type":"module","engines":{"node":">=24"},"scripts":{"build":"esbuild web/main.js --bundle --format=esm --minify --outfile=web/app.js","start":"node server.js","test":"node --test scripts/smoke.test.js"},"dependencies":{"react":"19.2.4","react-dom":"19.2.4"},"devDependencies":{"esbuild":"0.27.3"}}
+{
+  "name": "xixi-body-standalone",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "esbuild web/main.js --bundle --format=esm --jsx=automatic --loader:.js=jsx --loader:.woff2=dataurl --minify --outfile=web/app.js",
+    "start": "node server.js",
+    "pretest": "npm run build",
+    "test": "node --test scripts/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "5.3.2",
+    "lucide-react": "1.94.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.3"
+  }
+}

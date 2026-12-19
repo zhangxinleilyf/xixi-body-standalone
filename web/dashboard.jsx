@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
+  ClipboardList, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
+  LogOut, Plus, Scale, Settings2, UsersRound, Utensils, BookOpen
+} from 'lucide-react';
+import { AppContext, today, shift, shortDate, request, useApp } from './api';
+import { Brand, Modal, FormModal } from './ui';
+import { Overview, Training } from './journal';
+import { Trends, History, Review, Library, FoodLibrary } from './insights';
+import { Settings, Users, AccountDialog } from './settings';
+import { RecordDialog } from './record';
+
+const pages = {
+  home: ['每日概览', LayoutGrid, Overview],
+  training: ['训练日志', Dumbbell, Training],
+  trends: ['数据趋势', ChartNoAxesCombined, Trends],
+  history: ['历史记录', CalendarDays, History],
+  review: ['周期评估', ClipboardList, Review],
+  library: ['动作库', BookOpen, Library],
+  foods: ['食物库', Utensils, FoodLibrary],
+  settings: ['个人设置', Settings2, Settings],
+  users: ['用户管理', UsersRound, Users]
+};
+const mainNav = ['home', 'training', 'trends', 'history', 'review', 'library', 'foods'];
+const quick = [
+  ['meal', '饮食', '记录食物和份量', Utensils],
+  ['training', '训练', '添加动作和训练组', Dumbbell],
+  ['water', '饮水', '增加或调整饮水量', Droplets],
+  ['body', '身体指标', '记录体重、体脂和腰围', Scale]
+];
+
+function readRoute() {
+  const [name, date] = location.hash.slice(1).split('/');
+  const valid = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && shift(date, 0) === date;
+  return { page: Object.hasOwn(pages, name) ? name : 'home', date: valid ? date : today() };
+}
+
+function NavItem({ id, short }) {
+  const { page, date, close } = useApp();
+  const [label, Icon] = pages[id];
+  return <a href={'#' + id + '/' + date} aria-current={page === id ? 'page' : undefined} onClick={close}>
+    <Icon size={short ? 22 : 18}/>{short || label}
+  </a>;
+}
+
+function Navigation() {
+  const { user, page, open, close, canManage } = useApp();
+  const ref = useRef(null);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (!menu) return;
+    function outside(e) { if (!ref.current?.contains(e.target)) setMenu(false); }
+    function key(e) { if (e.key === 'Escape') { setMenu(false); ref.current.querySelector('button').focus(); } }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', key);
+    };
+  }, [menu]);
+  return <>
+    <header className="topbar">
+      <div className="frame bar-inner">
+        <a href="#home" aria-label="Xixi Body 身体记录首页" onClick={close}><Brand/></a>
+        <nav className="desktop-nav" aria-label="主导航">{mainNav.map(id => <NavItem key={id} id={id}/>)}</nav>
+        <div className="account" ref={ref}>
+          {user.readOnly && <span className="tag"><Eye size={14}/>只读</span>}
+          <button className="account-trigger" aria-label="账号菜单" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            <span className="avatar">{[...user.displayName][0]?.toUpperCase()}</span>
+            <span className="account-name">{user.displayName}</span><ChevronDown size={15}/>
+          </button>
+          {menu && <nav className="account-menu" aria-label="账号操作" onClick={() => setMenu(false)}>
+            <div><strong>{user.displayName}</strong><small>@{user.username} · {user.role === 'admin' ? '管理员' : '成员'}</small></div>
+            <NavItem id="settings"/>
+            {canManage && <NavItem id="users"/>}
+            <button onClick={() => open('logout')}><LogOut size={18}/>退出登录</button>
+          </nav>}
+        </div>
+      </div>
+    </header>
+    <nav className="mobile-nav" aria-label="移动端导航">
+      <NavItem id="home" short="概览"/><NavItem id="training" short="训练"/>
+      {!user.readOnly && <button className="quick-btn" aria-label="添加记录" onClick={() => open('quick')}><Plus size={26}/></button>}
+      <NavItem id="trends" short="趋势"/>
+      <button className={!['home','training','trends'].includes(page) ? 'current' : ''} onClick={() => open('more')}><Ellipsis size={22}/>更多</button>
+    </nav>
+  </>;
+}
+
+function Overlay() {
+  const { modal, close, open, date, canManage, setUser, done } = useApp();
+  if (!modal) return null;
+  if (modal.type === 'more') return <Modal title="更多功能" onClose={close}>
+    <nav className="more-menu">{['history', 'review', 'library', 'foods', 'settings', ...(canManage ? ['users'] : [])].map(id => <NavItem id={id} key={id}/>)}</nav>
+  </Modal>;
+  if (modal.type === 'quick') return <Modal title={'添加记录 · ' + shortDate(date)} onClose={close}>
+    <div className="quick-list">{quick.map(([type, label, detail, Icon]) =>
+      <button type="button" key={type} onClick={() => open(type)}>
+        <span className={'tile ' + type}><Icon size={22}/></span><span><b>{label}</b><small>{detail}</small></span>
+        <ArrowRight size={17}/>
+      </button>)}</div>
+  </Modal>;
+  if (modal.type === 'logout') return <FormModal title="退出登录" submit="确认退出" onSave={async () => {
+    await request('/api/auth/logout', { method: 'POST', data: {} });
+    history.replaceState(null, '', location.pathname);
+    setUser(null);
+  }}><p>退出后，需要重新登录才能查看你的记录。</p></FormModal>;
+  if (modal.type === 'confirm') return <FormModal title={modal.title} danger submit={modal.submit || '确认删除'}
+    onSave={async () => { await modal.action(); done(modal.success || '记录已删除'); }}>
+    <p>{modal.text}</p>
+  </FormModal>;
+  if (['meal','training','set','body','water'].includes(modal.type)) return <RecordDialog/>;
+  return <AccountDialog/>;
+}
+
+export default function Dashboard({ user, setUser }) {
+  const [route, setRoute] = useState(readRoute);
+  const [revision, setRevision] = useState(0);
+  const [modal, setModal] = useState(null);
+  const [toast, setToast] = useState('');
+  const canManage = user.role === 'admin' && !user.readOnly;
+  const page = route.page === 'users' && !canManage ? 'home' : route.page;
+  const View = pages[page][2];
+  function close() { setModal(null); }
+  function open(type, props = {}) { setModal({ ...props, type }); }
+  function go(name, date = route.date) { close(); location.hash = name + '/' + date; }
+  function done(message = '记录已保存') {
+    close();
+    setRevision(value => value + 1);
+    setToast({ message });
+  }
+  useEffect(() => {
+    function change() {
+      const next = readRoute();
+      setRoute(next);
+      close();
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', change);
+    return () => window.removeEventListener('hashchange', change);
+  }, []);
+  useEffect(() => {
+    document.title = pages[page][0] + ' · Xixi Body 身体记录';
+    return () => { document.title = '身体记录 · Xixi Body'; };
+  }, [page]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 2500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  return <AppContext.Provider value={{ user, page, date: route.date, canManage, setUser, go, modal, open, close, done, revision }}>
+    <Navigation/>
+    <main className="frame content" key={page}><View/></main>
+    <Overlay key={modal?.type}/>
+    {toast && <div className="toast" role="status"><CheckCircle2 size={19}/>{toast.message}</div>}
+  </AppContext.Provider>;
+}

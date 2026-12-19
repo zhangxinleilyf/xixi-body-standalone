@@ -4,6 +4,7 @@
 !/.env.example
 /node_modules/
 /web/app.js
+/web/app.css
 *.db
 *.db-*
 *.sqlite*
