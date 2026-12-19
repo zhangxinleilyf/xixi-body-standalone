@@ -144,7 +144,6 @@ export function Trends() {
           <Kpi label="训练容量" value={fmt(kpi.volume)} unit="吨" note={'上周同期 ' + fmt(kpi.prevVolume) + ' 吨'}/>
           <Kpi label="日均热量差" value={kpi.balance != null ? signed(kpi.balance) : '—'} unit="kcal" note={'本周可估算 ' + kpi.balanceDays + ' 天'}/>
         </section>
-        <PhysiqueCard data={physique}/>
         <div className="insight-grid">
           <WeightPlot body={body}/><IntakePlot days={days}/>
           <section className="card">
@@ -168,6 +167,7 @@ export function Trends() {
           </section>
         </div>
         <p className="hint">每日消耗按当天或之前最近一次实测体重估算：非训练日基线加净运动消耗。热量差只统计已结束、至少记了两顿正餐的日期，仍可能受漏记影响。</p>
+        <PhysiqueCard data={physique}/>
       </div>;
     }}</Load>
   </>;
