@@ -31,7 +31,11 @@ const files = new Map([
   ['/trail.webp', ['trail.webp', 'image/webp']],
   ['/strength.webp', ['strength.webp', 'image/webp']],
   ['/cycle.webp', ['cycle.webp', 'image/webp']],
-  ['/mark.svg', ['mark.svg', 'image/svg+xml']]
+  ['/mark.svg', ['mark.svg', 'image/svg+xml']],
+  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/apple-touch-icon.png', ['apple-touch-icon.png', 'image/png']],
+  ['/app-icon-192.png', ['app-icon-192.png', 'image/png']],
+  ['/app-icon-512.png', ['app-icon-512.png', 'image/png']]
 ]);
 const localViewHost = process.env.BODY_LOCAL_VIEW_HOST ?? '';
 function localBrowserView(req) {

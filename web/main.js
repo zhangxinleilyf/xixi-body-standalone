@@ -46,10 +46,10 @@ function App() {
     window.scrollTo(0, 0);
   }
   useEffect(() => {
-    async function refresh() {
+    async function refresh(activity = false) {
       const id = ++refreshId.current;
       try {
-        const result = await request('/api/auth/session');
+        const result = await request('/api/auth/session' + (activity === true ? '?activity=1' : ''));
         if (id !== refreshId.current) return;
         setApiUser(result.user);
         setSession(result);
@@ -58,9 +58,9 @@ function App() {
       }
     }
     function expired() { setUser(null, '登录已失效，请重新登录', false); }
-    function visible() { if (!document.hidden) refresh(); }
+    function visible() { if (!document.hidden) refresh(true); }
     function pairingChanged() { setPairing(pairingFromUrl(location.href)); }
-    refresh();
+    refresh(true);
     window.addEventListener('session-ended', expired);
     window.addEventListener('hashchange', pairingChanged);
     document.addEventListener('visibilitychange', visible);
@@ -77,7 +77,7 @@ function App() {
   }, []);
   if (!session) return <div className="empty login-loading" role="status" aria-label="正在读取登录状态"><Brand/></div>;
   if (session.error) return <Reconnect/>;
-  if (!session.user) return <Login onLogin={setUser} canReadOnly={session.canReadOnly} captchaRequired={session.captchaRequired} canRemember={session.canRemember} phoneAuthEnabled={session.phoneAuthEnabled} notice={notice}/>;
+  if (!session.user) return <Login onLogin={setUser} canReadOnly={session.canReadOnly} captchaRequired={session.captchaRequired} totpRequired={session.totpRequired} canRemember={session.canRemember} phoneAuthEnabled={session.phoneAuthEnabled} notice={notice}/>;
   if (pairing) return <AgentPairing key={session.user.username + session.user.readOnly} pairing={pairing} user={session.user} onSignOut={() => setUser(null)}/>;
   return <Dashboard key={session.user.username + session.user.readOnly} user={session.user} setUser={setUser}/>;
 }

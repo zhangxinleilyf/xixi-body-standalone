@@ -243,6 +243,18 @@ CREATE TABLE IF NOT EXISTS oauth_pairing (
   expires_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS oauth_pairing_expiry ON oauth_pairing(expires_at);
+CREATE TABLE IF NOT EXISTS standalone_totp (
+  owner_id TEXT PRIMARY KEY REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+  secret_cipher TEXT NOT NULL,
+  last_step BIGINT NOT NULL DEFAULT -1
+);
+
+CREATE TABLE IF NOT EXISTS standalone_totp_activation (
+  owner_id TEXT PRIMARY KEY REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL,
+  secret_cipher TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS standalone_phone_identity (
   phone TEXT PRIMARY KEY,

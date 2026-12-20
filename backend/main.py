@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from anyio.to_thread import current_default_thread_limiter
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -20,6 +21,10 @@ ASSETS = {
     "app.css": "text/css",
     "mark.svg": "image/svg+xml",
     "mark.png": "image/png",
+    "manifest.webmanifest": "application/manifest+json",
+    "apple-touch-icon.png": "image/png",
+    "app-icon-192.png": "image/png",
+    "app-icon-512.png": "image/png",
     **{f"{name}.webp": "image/webp" for name in ("trail", "climb", "strength", "coast", "cycle", "stretch")},
 }
 LOG = logging.getLogger(__name__)
@@ -48,6 +53,8 @@ def configured_origin():
 @asynccontextmanager
 async def lifespan(app):
     app.state.public_origin = configured_origin()
+    if thread_limit := os.getenv("BODY_THREAD_LIMIT"):
+        current_default_thread_limiter().total_tokens = int(thread_limit)
     db.init_db()
     auth.bootstrap()
     yield
@@ -75,7 +82,9 @@ async def validation_error(request, error):
 
 
 def reject_request(request):
-    path, method, headers = request.url.path, request.method, request.headers
+    path, method, headers = request.scope["path"], request.method, request.headers
+    if not path.startswith("/") or any(ord(char) < 32 or ord(char) == 127 for char in path):
+        return error_response(400, "无效请求路径")
     if path == "/healthz":
         return None
     origin = request.app.state.public_origin
@@ -92,7 +101,7 @@ def reject_request(request):
         ):
             return error_response(403, "公网模式只接受配置域名的 HTTPS 同源请求")
         oauth_token = method == "POST" and path == "/oauth/token"
-        if path == "/mcp" or ("authorization" in headers and not (agent_mcp or oauth_token)):
+        if path.rstrip("/") == "/mcp" or ("authorization" in headers and not (agent_mcp or oauth_token)):
             return error_response(404, "未找到接口")
     if path.startswith("/api/") or path == "/mcp" or agent_mcp:
         try:
@@ -107,6 +116,7 @@ def reject_request(request):
 
 
 def response_headers(response, request):
+    auth.refresh_renewed_cookie(request, response)
     response.headers.update(SECURITY_HEADERS)
     if request.app.state.public_origin and request.url.path != "/healthz":
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -118,7 +128,7 @@ def response_headers(response, request):
 @app.middleware("http")
 async def request_contract(request: Request, call_next):
     response = reject_request(request)
-    path = request.url.path
+    path = request.scope["path"]
     if response is None and path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
         limit = 4096 if path.startswith("/api/auth/") or path.startswith("/api/users") else 65536
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()

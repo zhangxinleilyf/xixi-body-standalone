@@ -58,6 +58,8 @@ class SmsProvider:
 
 @lru_cache(maxsize=1)
 def sms_provider():
+    if auth.totp.enabled():
+        return None
     names = ("ACCESS_KEY_ID", "ACCESS_KEY_SECRET", "SIGN_NAME", "TEMPLATE_CODE")
     required = [os.getenv("BODY_SMS_" + suffix, "").strip() for suffix in names]
     scheme = os.getenv("BODY_SMS_SCHEME_NAME", "").strip() or None

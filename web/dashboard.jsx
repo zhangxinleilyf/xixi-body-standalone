@@ -29,9 +29,9 @@ const pages = {
 };
 const mainNav = ['home', 'training', 'trends', 'history', 'review', 'library', 'foods'];
 const photos = {
-  home: { male: '/trail.webp?v=river-run', female: '/coast.webp' },
-  training: { male: '/strength.webp', female: '/climb.webp' },
-  review: { male: '/cycle.webp', female: '/stretch.webp' }
+  home: { male: 'trail.webp?v=river-run', female: 'coast.webp' },
+  training: { male: 'strength.webp', female: 'climb.webp' },
+  review: { male: 'cycle.webp', female: 'stretch.webp' }
 };
 
 function pagePhoto(page, sex, date) {

@@ -1,6 +1,9 @@
-fastapi==0.116.1
+fastapi==0.168.3
+starlette==1.11.2
 uvicorn==0.35.0
-psycopg[binary]==3.2.9
+psycopg[binary]==3.2.13
+pyotp==2.12.5
+cryptography==51.0.1
+qrcode==8.3.1
 alibabacloud-dypnsapi20170525==2.0.0
-qrcode==8.2
 Pillow==13.0.0
