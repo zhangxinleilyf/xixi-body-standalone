@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { API, useAction, useApp } from './api';
+import brand from './brand.svg';
 
 export function Brand() {
-  return <span className="brand"><img src="/mark.svg" width="43" height="38" alt=""/><span>Xixi Body</span></span>;
+  return <img className="brand" src={brand} width="499" height="100" alt="Loop Body"/>;
 }
 
 export function IconButton({ label, icon: Icon, size = 18, className = '', ...props }) {

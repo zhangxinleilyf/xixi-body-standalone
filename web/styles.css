@@ -105,14 +105,12 @@ input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(-
 .spinner { animation: spin .9s infinite linear; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 23px; letter-spacing: -.06em; font-weight: 800; color: #144d3b; white-space: nowrap; }
-.brand img { width: 39px; height: auto; }
+.brand { height: 31px; width: auto; }
 .login { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 52% 48%; padding: 20px; background: #fdfdf9; }
 .landscape { position: relative; isolation: isolate; overflow: hidden; border-radius: 26px; background: #e9e6cd; min-height: 610px; }
 .trail { position: absolute; inset: 0; height: 100%; width: 100%; object-fit: cover; object-position: 50% 56%; z-index: -1; }
 .art-title { position: absolute; left: 7.4%; top: 6.3%; color: #133e32; display: flex; align-items: center; gap: 18px; }
-.art-title .brand { font-size: 27px; }
-.art-title .brand img { width: 46px; }
+.art-title .brand { height: 36px; filter: brightness(0) invert(1); }
 .art-copy { border-left: 1px solid #164c3f55; font-size: 17px; line-height: 1.2; font-weight: 700; letter-spacing: .08em; padding-left: 18px; }
 .login-panel { display: grid; place-items: center; padding: 52px clamp(28px, 5vw, 110px); }
 .login-form { width: 100%; max-width: 390px; animation: rise .32s ease-out; }
@@ -176,8 +174,7 @@ dialog:has(form) { scroll-padding-block: 84px 91px; }
   .trail { object-position: center 72%; }
   .art-title { display: none; }
   .mobile-brand { display: flex; margin-bottom: 18px; }
-  .mobile-brand .brand { font-size: 20px; gap: 6px; }
-  .mobile-brand .brand img { width: 33px; }
+  .mobile-brand .brand { height: 29px; }
   .login-panel { flex: 1; padding: 26px 26px max(26px, env(safe-area-inset-bottom)); }
   .login-form { max-width: 440px; }
   .login-form h1 { font-size: 30px; margin-bottom: 7px; }

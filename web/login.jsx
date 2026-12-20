@@ -24,7 +24,7 @@ export default function Login({ onLogin, canReadOnly, notice }) {
     });
   }
   return <main className="login">
-    <section className="sprint-visual" aria-label="Xixi Body 身体记录">
+    <section className="sprint-visual" aria-label="Loop Body 身体记录">
       <img className="sprinter" src="/sprint.webp" fetchPriority="high" alt="青色粒子勾勒出冲刺的跑者，光轨在身后延伸"/>
       <div className="art-title">
         <Brand/>
@@ -34,7 +34,7 @@ export default function Login({ onLogin, canReadOnly, notice }) {
     <section className="login-panel">
       <div className="login-form">
         <h1>欢迎回来<span aria-hidden="true"/></h1>
-        <p>登录后，继续记录你的饮食、训练和身体变化。</p>
+        <p>登录 Loop Body，继续记录饮食和训练</p>
         <form onSubmit={submit}>
           <Field label="用户名">
             <span className="input-box"><UserRound size={19}/>

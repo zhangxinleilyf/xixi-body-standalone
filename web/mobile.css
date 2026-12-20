@@ -4,8 +4,7 @@
 @media (max-width: 600px) {
   .frame { width: calc(100% - 28px); }
   .bar-inner { min-height: 56px; }
-  .bar-inner .brand { font-size: 20px; }
-  .bar-inner .brand img { width: 30px; }
+  .bar-inner .brand { height: 25px; }
   .topbar { padding-top: env(safe-area-inset-top); }
   .content { padding-top: 15px; }
   .page-header { margin-bottom: 13px; row-gap: 10px; }

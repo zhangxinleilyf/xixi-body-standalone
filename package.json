@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "esbuild web/main.js --bundle --format=esm --jsx=automatic --loader:.js=jsx --loader:.woff2=dataurl --minify --outfile=web/app.js",
+    "build": "esbuild web/main.js --bundle --format=esm --jsx=automatic --loader:.js=jsx --loader:.svg=dataurl --loader:.woff2=dataurl --minify --outfile=web/app.js",
     "start": "node server.js",
     "pretest": "npm run build",
     "test": "node --test scripts/*.test.js"

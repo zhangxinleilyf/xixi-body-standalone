@@ -2,7 +2,6 @@
 .topbar { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
 .bar-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 80px; }
 .bar-inner a, .mobile-nav a, .more-menu a { display: flex; align-items: center; color: inherit; text-decoration: none; }
-.bar-inner .brand { gap: 7px; }
 .desktop-nav { display: flex; align-items: center; gap: 4px; }
 .desktop-nav a, .account-menu a, .account-menu button, .more-menu a {
   display: flex; align-items: center; gap: 8px; color: #5a6863; border-radius: 11px; padding: 11px 14px; font-size: 14px;
@@ -66,8 +65,8 @@
 }
 @media (max-width: 1050px) {
   .desktop-nav a svg { display: none; }
-  .bar-inner .brand { font-size: 21px; }
-  .bar-inner .brand img { width: 34px; }
+  .bar-inner { gap: 6px; }
+  .bar-inner .brand { height: 27px; }
   .card { padding: 19px; }
 }
 @media (max-width: 840px) {

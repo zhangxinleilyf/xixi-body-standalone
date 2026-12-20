@@ -63,7 +63,7 @@ function Navigation() {
   return <>
     <header className="topbar">
       <div className="frame bar-inner">
-        <a href="#home" aria-label="Xixi Body 身体记录首页" onClick={close}><Brand/></a>
+        <a href="#home" aria-label="Loop Body 身体记录首页" onClick={close}><Brand/></a>
         <nav className="desktop-nav" aria-label="主导航">{mainNav.map(id => <NavItem key={id} id={id}/>)}</nav>
         <div className="account" ref={ref}>
           {user.readOnly && <span className="tag"><Eye size={14}/>只读</span>}
@@ -150,8 +150,8 @@ export default function Dashboard({ user, setUser }) {
     return () => window.removeEventListener('hashchange', change);
   }, []);
   useEffect(() => {
-    document.title = pages[page][0] + ' · Xixi Body 身体记录';
-    return () => { document.title = '身体记录 · Xixi Body'; };
+    document.title = pages[page][0] + ' · Loop Body 身体记录';
+    return () => { document.title = '身体记录 · Loop Body'; };
   }, [page]);
   useEffect(() => {
     if (!toast) return;
