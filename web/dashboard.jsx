@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
   ClipboardList, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
-  LogOut, Plus, Scale, Settings2, UsersRound, Utensils, BookOpen
+  LogOut, Moon, Plus, Scale, Settings2, Sun, UsersRound, Utensils, BookOpen
 } from 'lucide-react';
 import { AppContext, today, shift, shortDate, request, useApp, mealNames } from './api';
-import { Brand, Modal, FormModal } from './ui';
+import { Brand, IconButton, Modal, FormModal } from './ui';
+import { useTheme } from './theme';
 import { Overview, Training } from './journal';
 import { Trends, History, Review, Library, FoodLibrary } from './insights';
 import { Settings, Users, AccountDialog } from './settings';
@@ -46,13 +47,14 @@ function NavItem({ id, short }) {
 }
 
 function Navigation() {
-  const { user, page, open, close, canManage } = useApp();
+  const { user, page, open, close, canManage, theme } = useApp();
+  const isDark = theme.active === 'dark';
   const ref = useRef(null);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
     if (!menu) return;
     function outside(e) { if (!ref.current?.contains(e.target)) setMenu(false); }
-    function key(e) { if (e.key === 'Escape') { setMenu(false); ref.current.querySelector('button').focus(); } }
+    function key(e) { if (e.key === 'Escape') { setMenu(false); ref.current.querySelector('.account-trigger').focus(); } }
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', key);
     return () => {
@@ -67,12 +69,15 @@ function Navigation() {
         <nav className="desktop-nav" aria-label="主导航">{mainNav.map(id => <NavItem key={id} id={id}/>)}</nav>
         <div className="account" ref={ref}>
           {user.readOnly && <span className="tag"><Eye size={14}/>只读</span>}
+          <IconButton className="theme-toggle" size={20} icon={isDark ? Sun : Moon}
+            label={isDark ? '切换到浅色模式' : '切换到深色模式'}
+            onClick={() => { setMenu(false); theme.selectMode(isDark ? 'light' : 'dark'); }}/>
           <button className="account-trigger" aria-label="账号菜单" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             <span className="avatar">{[...user.displayName][0]?.toUpperCase()}</span>
             <span className="account-name">{user.displayName}</span><ChevronDown size={15}/>
           </button>
           {menu && <nav className="account-menu" aria-label="账号操作" onClick={() => setMenu(false)}>
-            <div><strong>{user.displayName}</strong><small>@{user.username} · {user.role === 'admin' ? '管理员' : '成员'}</small></div>
+            <div><strong>{user.displayName}</strong><small>{user.role === 'admin' ? '管理员' : '成员'}</small></div>
             <NavItem id="settings"/>
             {canManage && <NavItem id="users"/>}
             <button onClick={() => open('logout')}><LogOut size={18}/>退出登录</button>
@@ -124,6 +129,7 @@ function Overlay() {
 }
 
 export default function Dashboard({ user, setUser }) {
+  const theme = useTheme(user.username);
   const [route, setRoute] = useState(readRoute);
   const [revision, setRevision] = useState(0);
   const [modal, setModal] = useState(null);
@@ -139,6 +145,18 @@ export default function Dashboard({ user, setUser }) {
     setRevision(value => value + 1);
     setToast({ message });
   }
+  useEffect(() => {
+    if (user.readOnly || user.role !== 'member') return;
+    const controller = new AbortController();
+    request('/profile', { signal: controller.signal }).then(({ profile, weight_kg }) => {
+      if (!controller.signal.aborted && !profile) {
+        setModal(current => current ?? { type: 'profile', onboarding: true, weight: weight_kg });
+      }
+    }).catch(error => {
+      if (!controller.signal.aborted) setToast({ message: error.message });
+    });
+    return () => controller.abort();
+  }, [user.username, user.role, user.readOnly]);
   useEffect(() => {
     function change() {
       const next = readRoute();
@@ -158,7 +176,7 @@ export default function Dashboard({ user, setUser }) {
     const timer = setTimeout(() => setToast(''), 2500);
     return () => clearTimeout(timer);
   }, [toast]);
-  return <AppContext.Provider value={{ user, page, date: route.date, canManage, setUser, go, modal, open, close, done, revision }}>
+  return <AppContext.Provider value={{ user, theme, page, date: route.date, canManage, setUser, go, modal, open, close, done, revision }}>
     <Navigation/>
     <main className="frame content" key={page}><View/></main>
     <Overlay key={modal?.type}/>

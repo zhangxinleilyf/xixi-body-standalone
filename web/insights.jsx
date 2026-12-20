@@ -4,7 +4,7 @@ import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useD
 import { Button, Empty, Field, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
 import { Kpi } from './journal';
 
-const colors = ['#398568','#e69c52','#7eabc1','#ce7359','#98b765','#9b89ad','#b5936f','#738f99'];
+const colors = ['var(--accent)','#87c3e5','#ffcb70','#84d3b0','#b6a5ed','#ec93a4','#ded5aa','#91a0ad'];
 const signed = value => (value > 0 ? '+' : '') + fmt(value);
 
 function WeightPlot({ body }) {
@@ -33,8 +33,8 @@ function WeightPlot({ body }) {
         </div>
         <div className="plot">
           <svg preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
-            {[16, 50, 84].map(i => <line key={i} x1="0" x2="100" y1={i} y2={i} stroke="#dee6df" strokeDasharray="4 5" vectorEffect="non-scaling-stroke"/>)}
-            <polyline points={pts.map(p => x(p) + ',' + y(p)).join(' ')} stroke="#307d60" strokeWidth="2.5" fill="none" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+            {[16, 50, 84].map(i => <line key={i} x1="0" x2="100" y1={i} y2={i} stroke="var(--line)" strokeDasharray="4 5" vectorEffect="non-scaling-stroke"/>)}
+            <polyline points={pts.map(p => x(p) + ',' + y(p)).join(' ')} stroke="var(--accent)" strokeWidth="2.5" fill="none" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
           </svg>
           {pts.map(p => <button key={p.date} style={{ left: x(p) + '%', top: y(p) + '%' }} aria-label={shortDate(p.date) + ' ' + p[metric] + unit}
             aria-pressed={current === p} onClick={() => setSelected(p.date)} onMouseEnter={() => setSelected(p.date)} onFocus={() => setSelected(p.date)}/>)}
@@ -70,7 +70,7 @@ function IntakePlot({ days }) {
           aria-pressed={d.date === current.date} onMouseEnter={() => setSelected(d.date)} onFocus={() => setSelected(d.date)}
           onClick={() => go('home', d.date)}>
           <span><i style={{ height: pct(Math.abs(d[metric]), peak) * (diff ? .48 : .96) + '%',
-            top: diff && d[metric] < 0 ? '50%' : 'auto', bottom: diff ? '50%' : '0', background: diff && d[metric] > 0 ? '#e3904a' : '' }}/></span>
+            top: diff && d[metric] < 0 ? '50%' : 'auto', bottom: diff ? '50%' : '0', background: diff && d[metric] > 0 ? 'var(--accent)' : '' }}/></span>
           <small>{Number(d.date.slice(-2))}</small>
         </button>)}</div>
     </> : <Empty icon={Utensils} title={diff ? '还没有可计算的热量差' : '近期没有饮食记录'}
@@ -291,6 +291,7 @@ export function Review() {
       const total = parts.reduce((n, [, count]) => n + count, 0);
       return <div className="stack">
         <section className="card review-main">
+          <img src="/cycle.webp" alt=""/>
           <div className="card-head"><h2>{shortDate(f.from)} 至 {shortDate(f.to)}</h2><small>{f.days} 天饮食记录</small></div>
           <div className="columns-4 kpis">
             <Kpi label="日均摄入" value={f.days ? fmt(f.intake, 0) : '—'} unit="kcal"/>

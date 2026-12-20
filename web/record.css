@@ -1,6 +1,6 @@
 .lookup { position: relative; }
-.suggestions { position: absolute; z-index: 3; top: calc(100% + 6px); left: 0; right: 0; max-height: min(28dvh, 242px); overflow: auto; background: white;
-  padding: 5px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px #142f2924; overscroll-behavior: contain; }
+.suggestions { position: absolute; z-index: 3; top: calc(100% + 6px); left: 0; right: 0; max-height: min(28dvh, 242px); overflow: auto; background: var(--raised);
+  padding: 5px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px #0005; overscroll-behavior: contain; }
 .suggestions button { width: 100%; text-align: left; display: flex; align-items: center; gap: 11px; padding: 8px 11px; border-radius: 10px; font-size: 14px; }
 .suggestions button:hover, .suggestions button[aria-selected=true] { background: var(--soft); }
 .suggestions button small { margin-left: auto; white-space: nowrap; }
@@ -11,14 +11,14 @@
 .macro-form p { margin: 2px 0 13px; }
 .macro-form .columns-2 { gap: 10px 14px; }
 .macro-form .field { gap: 4px; }
-.macro-form .field-label { color: #4d6257; font-size: 13px; }
+.macro-form .field-label { color: var(--muted); font-size: 13px; }
 .macro-form .input-box { min-height: 40px; }
 .macro-form input[type=number] { min-height: 38px; }
 .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .presets button, .chips button { display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px;
   color: var(--muted); border: 1px solid var(--line); border-radius: 11px; min-height: 42px; }
-.presets button:hover, .chips button:hover { color: var(--green); border-color: var(--green); }
-.presets button[aria-pressed=true], .chips button[aria-pressed=true] { color: var(--green); background: var(--soft); border-color: #a9cbb3; }
+.presets button:hover, .chips button:hover { color: var(--link); border-color: var(--link); }
+.presets button[aria-pressed=true], .chips button[aria-pressed=true] { color: var(--link); background: var(--soft); border-color: var(--accent); }
 .workout-sets { display: flex; flex-direction: column; gap: 12px; }
 .set-fields { display: flex; align-items: flex-end; gap: 10px; }
 .set-fields > span { min-width: 24px; height: 46px; display: grid; place-items: center; color: var(--muted); font-size: 14px; }

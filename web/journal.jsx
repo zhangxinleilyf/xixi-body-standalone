@@ -26,9 +26,9 @@ function DateBar() {
 }
 
 const nutrients = [
-  ['carbs', '碳水化合物', '#f6b765'],
-  ['protein', '蛋白质', '#a4dfb1'],
-  ['fat', '脂肪', '#9dcdf5']
+  ['carbs', '碳水化合物', 'var(--carbs)'],
+  ['protein', '蛋白质', 'var(--protein)'],
+  ['fat', '脂肪', 'var(--fat)']
 ];
 const mealIcons = { breakfast: Sunrise, lunch: Sun, dinner: MoonStar, snack: CupSoda };
 
@@ -37,8 +37,8 @@ function EnergyRing({ day }) {
   const progress = pct(totals.kcal, target.kcal);
   return <div className="ring">
     <svg viewBox="0 0 190 190" aria-hidden="true">
-      <circle cx="95" cy="95" r="84" fill="none" stroke="#ffffff1f" strokeWidth="12"/>
-      {progress > 0 && <circle cx="95" cy="95" r="84" fill="none" stroke={day.remaining < 0 ? '#ffb770' : '#c3eca0'}
+      <circle cx="95" cy="95" r="84" fill="none" stroke="var(--gauge)" strokeWidth="12"/>
+      {progress > 0 && <circle cx="95" cy="95" r="84" fill="none" stroke={day.remaining < 0 ? 'var(--danger)' : 'var(--accent)'}
         pathLength="100" strokeDasharray={progress + ' 100'} strokeLinecap="round" strokeWidth="12" transform="rotate(-90 95 95)"/>}
     </svg>
     <div><Flame size={22}/><span>已摄入</span><strong>{fmt(totals.kcal, 0)}</strong><span>kcal</span></div>
@@ -49,12 +49,7 @@ function Nutrition({ day }) {
   const { go } = useApp();
   const { totals, target, remaining } = day;
   return <section className="nutrition" aria-label="热量及营养目标">
-    <div className="contours" aria-hidden="true">
-      <svg width="350" height="260" viewBox="0 0 350 260">
-        {Array.from({ length: 18 }, (_, i) => <path key={i} fill="none" stroke="currentColor" strokeWidth="1.15"
-          transform={'translate(' + (i * 9) + ' ' + (-i * 6) + ')'} d="M50 -45 C77 42 145 23 169 93 S173 196 259 199 S345 253 408 264"/>)}
-      </svg>
-    </div>
+    <img className="runner" src="/trail.webp?v=river-run" alt=""/>
     <div className="energy-main">
       <EnergyRing day={day}/>
       <div className="energy-info">
@@ -87,7 +82,7 @@ function Water({ day }) {
     <div className="water-glass" aria-hidden="true">
       <svg width="67" height="75" viewBox="0 0 67 75" fill="none">
         <defs><clipPath id="glass"><path d="M9 10h49l-5 51q-.4 5-6 5H20q-6 0-6.5-5Z"/></clipPath></defs>
-        <path d="M6 7h55l-5 54q-.6 8-9 8H20q-8 0-9-8Z" stroke="#78aebe" strokeWidth="2.5" fill="#ffffffbb" strokeLinejoin="round"/>
+        <path d="M6 7h55l-5 54q-.6 8-9 8H20q-8 0-9-8Z" stroke="#78aebe" strokeWidth="2.5" fill="#75c6e218" strokeLinejoin="round"/>
         <g clipPath="url(#glass)">
           <g transform={'translate(0 ' + (70 - level * .62) + ')'}>
             <path d="M2 0Q15 -8 33 0T65 0V78H2Z" fill="#75c6e2"/>
@@ -112,9 +107,9 @@ function Weight({ body, weighIns }) {
       <small>{last ? shortDate(last.date) + (prev ? ' · 较上次 ' + (delta > 0 ? '+' : '') + delta + ' kg' : ' · 首次记录') : '暂无称重记录'}</small>
     </div>
     <div className="scale-art" aria-hidden="true">
-      <svg width="68" height="68" viewBox="0 0 68 68" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" fill="#fffaf4">
+      <svg width="68" height="68" viewBox="0 0 68 68" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" fill="#ffae721c">
         <rect width="59" height="58" rx="13" x="4.5" y="5"/>
-        <path d="M19 19Q34 8 49 19L43 30H25Z" fill="#f9ecdc" strokeLinejoin="round"/>
+        <path d="M19 19Q34 8 49 19L43 30H25Z" fill="#ffbf8238" strokeLinejoin="round"/>
         <path d="m34 28 4-9M19 42v7m30-7v7"/>
         <path d="M13 39v14m42-14v14" opacity=".4"/>
       </svg>
@@ -282,11 +277,12 @@ export function Training() {
   return <>
     <Heading title="训练日志"><DateBar/></Heading>
     <Load state={state}>{({ workout: day }) => <div className="stack">
-      <div className="card columns-4 kpis">
+      <div className="card columns-4 kpis training-summary">
         <Kpi label="训练次数" value={day.workouts.length} unit="次"/>
         <Kpi label="有效组数" value={day.sets} unit="组"/>
         <Kpi label="训练容量" value={fmt(day.volume * 1000)} unit="kg"/>
         <Kpi label="估算消耗" value={fmt(day.burn?.kcal)} unit="kcal"/>
+        <img src="/strength.webp" alt=""/>
       </div>
       {day.workouts.length === 0 && <div className="card"><Empty icon={Dumbbell} title="这一天还没有训练记录"
         note="从动作库选一个动作，或直接输入动作名称。"

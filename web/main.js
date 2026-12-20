@@ -70,9 +70,9 @@ function App() {
       channel?.removeEventListener('message', refresh);
     };
   }, []);
-  if (!session) return <div className="login-loading" role="status" aria-label="正在读取登录状态"><Brand/></div>;
+  if (!session) return <div className="empty login-loading" role="status" aria-label="正在读取登录状态"><Brand/></div>;
   if (session.error) return <Reconnect/>;
-  if (!session.user) return <Login onLogin={setUser} canReadOnly={session.canReadOnly} notice={notice}/>;
+  if (!session.user) return <Login onLogin={setUser} canReadOnly={session.canReadOnly} captchaRequired={session.captchaRequired} canRemember={session.canRemember} phoneAuthEnabled={session.phoneAuthEnabled} notice={notice}/>;
   return <Dashboard key={session.user.username + session.user.readOnly} user={session.user} setUser={setUser}/>;
 }
 

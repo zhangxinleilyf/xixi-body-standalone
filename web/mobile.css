@@ -11,7 +11,7 @@
   .page-actions { flex-wrap: wrap; }
   .date-picker .icon-btn { min-width: 44px; min-height: 44px; }
   .date-picker label { gap: 4px; }
-  .mobile-nav { background: #fffffff5; padding-inline: max(8px, env(safe-area-inset-left)); }
+  .mobile-nav { padding-inline: max(8px, env(safe-area-inset-left)); }
   .mobile-nav a, .mobile-nav button { border-radius: 13px; }
   .mobile-nav a[aria-current], .mobile-nav .current { background: var(--soft); }
   .mobile-nav .quick-btn { flex: 0 0 48px; }
@@ -24,16 +24,16 @@
   .mobile-log-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .mobile-log-grid button {
     min-height: 70px; display: grid; justify-items: center; align-content: center; gap: 4px;
-    padding: 6px 3px; color: var(--green); background: #fff; border: 1px solid var(--line);
+    padding: 6px 3px; color: var(--link); background: var(--surface); border: 1px solid var(--line);
     border-radius: 14px; font-size: 13px; box-shadow: var(--shadow);
   }
   .mobile-log-grid button span { display: grid; place-items: center; width: 29px; height: 27px; color: inherit; }
-  .mobile-log-grid .mobile-log-primary { background: var(--green); border-color: var(--green); color: white; }
+  .mobile-log-grid .mobile-log-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .mobile-log-grid button:active { filter: brightness(.94); }
   .mobile-meal-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .mobile-meal-choices button {
     min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); color: var(--green); background: var(--soft);
+    padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); color: var(--link); background: var(--soft);
   }
 
   .meal-head { gap: 6px; }

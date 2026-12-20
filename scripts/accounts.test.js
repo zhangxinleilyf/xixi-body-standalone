@@ -14,7 +14,7 @@ const memberPassword = 'temporary-member-password';
 const panel = '/api/plugins/xixi-body';
 const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
 
-async function fixture(t) {
+async function fixture(t, preload = './scripts/fixtures/captcha-code.js') {
   const dir = await mkdtemp(join(tmpdir(), 'xixi-accounts-'));
   const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
@@ -35,7 +35,7 @@ async function fixture(t) {
   const base = 'http://' + host;
   async function start() {
     await stop();
-    server = spawn(process.execPath, ['server.js'], {
+    server = spawn(process.execPath, ['--import', preload, 'server.js'], {
       env: { ...process.env, DSH_HOME: dir, BODY_PASSWORD: password, BODY_LOCAL_VIEW_HOST: host, HOST: '127.0.0.1', PORT: port },
       stdio: ['ignore', 'ignore', 'inherit']
     });
@@ -56,13 +56,204 @@ async function fixture(t) {
     const setCookie = response.headers.get('set-cookie');
     return { ...data, cookie: setCookie?.split(';')[0], setCookie };
   }
-  const login = (username, password, options, status, headers) =>
-    api('', 'POST', '/api/auth/login', { username, password, ...options }, status, headers);
+  const login = async (username, password, options, status, headers) => {
+    const { id } = await api('', 'GET', '/api/auth/captcha');
+    return api('', 'POST', '/api/auth/login', {
+      username, password, captchaId: id, captchaAnswer: '0856', ...options
+    }, status, headers);
+  };
   return { api, login, restart: start, dir, base };
 }
 
+test('an existing account can bind a phone and sign in to the same account', async t => {
+  const { api, login, restart } = await fixture(t, './scripts/fixtures/phone-sms.js');
+  const phone = '13800138001';
+  const { cookie, user } = await login('body', password);
+  assert.equal((await api(cookie, 'GET', '/api/auth/phone/binding')).bound, false);
+  const { id } = await api('', 'GET', '/api/auth/captcha');
+  const data = { phone, purpose: 'bind', captchaId: id, captchaAnswer: '0856' };
+  await api('', 'POST', '/api/auth/phone/send', data, 403);
+  const { challengeId } = await api(cookie, 'POST', '/api/auth/phone/send', data);
+  const bind = { phone, challengeId, code: '012345' };
+  await api('', 'POST', '/api/auth/phone/bind', bind, 403);
+  await api(cookie, 'POST', '/api/auth/phone/bind', bind);
+  assert.equal((await api(cookie, 'GET', '/api/auth/phone/binding')).bound, true);
+  await restart();
+  const picture = await api('', 'GET', '/api/auth/captcha');
+  const sms = await api('', 'POST', '/api/auth/phone/send', { ...data, purpose: 'login', captchaId: picture.id });
+  const signedIn = await api('', 'POST', '/api/auth/phone/login', { ...bind, challengeId: sms.challengeId });
+  assert.equal(signedIn.user.username, user.username);
+  await restart();
+  const newPhone = '13800138002';
+  async function replaceCode(purpose, target) {
+    const picture = await api('', 'GET', '/api/auth/captcha');
+    return api(signedIn.cookie, 'POST', '/api/auth/phone/send', {
+      ...data, purpose, phone: target, captchaId: picture.id
+    });
+  }
+  const old = await replaceCode('replace-old', phone);
+  const next = await replaceCode('replace-new', newPhone);
+  const replaced = await api(signedIn.cookie, 'POST', '/api/auth/phone/replace', {
+    phone: newPhone, challengeId: next.challengeId, code: bind.code,
+    oldPhone: phone, oldChallengeId: old.challengeId, oldCode: bind.code
+  });
+  assert.equal(replaced.maskedPhone, '138****8002');
+  await restart();
+  const newPicture = await api('', 'GET', '/api/auth/captcha');
+  const newSms = await api('', 'POST', '/api/auth/phone/send', {
+    ...data, phone: newPhone, purpose: 'login', captchaId: newPicture.id
+  });
+  assert.equal((await api('', 'POST', '/api/auth/phone/login', {
+    ...bind, phone: newPhone, challengeId: newSms.challengeId
+  })).user.username, user.username);
+});
+
+test('phone registration creates a private member account and allows SMS login after restart', async t => {
+  const { api, login, restart, dir } = await fixture(t, './scripts/fixtures/phone-sms.js');
+  const phone = '13800138000';
+  async function issue(purpose) {
+    const { id } = await api('', 'GET', '/api/auth/captcha');
+    return api('', 'POST', '/api/auth/phone/send', {
+      phone, purpose, captchaId: id, captchaAnswer: '0856'
+    });
+  }
+  assert.equal((await api('', 'GET', '/api/auth/session')).phoneAuthEnabled, true);
+  const { challengeId } = await issue('register');
+  const registration = { phone, challengeId, code: '012345', displayName: '测试成员', password: 'Test1234' };
+  await api('', 'POST', '/api/auth/phone/register', { ...registration, password: 'Test123' }, 422);
+  const registered = await api('', 'POST', '/api/auth/phone/register', registration);
+  assert.equal(registered.user.role, 'member');
+  assert.equal(registered.user.displayName, registration.displayName);
+  assert.equal((await login(phone, registration.password)).user.username, registered.user.username);
+  assert.ok(!JSON.stringify(registered.user).includes(phone));
+  await api('', 'POST', '/api/auth/phone/register', registration, 422);
+  await api(registered.cookie, 'GET', '/api/users', undefined, 403);
+  await restart();
+  const next = await issue('login');
+  const signedIn = await api('', 'POST', '/api/auth/phone/login', {
+    phone: '+86' + phone, challengeId: next.challengeId, code: '012345'
+  });
+  assert.equal(signedIn.user.username, registered.user.username);
+  assert.equal((await api(signedIn.cookie, 'GET', '/api/auth/session')).user.username, registered.user.username);
+  const admin = await login('body', password);
+  const path = '/api/users/' + registered.user.username;
+  await api(signedIn.cookie, 'DELETE', path, {}, 403);
+  await api(admin.cookie, 'DELETE', '/api/users/body', {}, 403);
+  await api(admin.cookie, 'DELETE', path, {});
+  assert.equal((await api(signedIn.cookie, 'GET', '/api/auth/session')).user, null);
+  const db = new DatabaseSync(join(dir, 'xixi-body', 'body.db'));
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS n FROM standalone_phone_identity').get().n, 0);
+  } finally { db.close(); }
+});
+
+test('phone password reset requires the bound phone and revokes existing sessions', async t => {
+  const { api, login, restart } = await fixture(t, './scripts/fixtures/phone-sms.js');
+  const phone = '13800138005';
+  async function issue(number, purpose) {
+    const { id } = await api('', 'GET', '/api/auth/captcha');
+    return api('', 'POST', '/api/auth/phone/send', { phone: number, purpose, captchaId: id, captchaAnswer: '0856' });
+  }
+  const registration = await issue(phone, 'register');
+  const { user, cookie } = await api('', 'POST', '/api/auth/phone/register', {
+    phone, challengeId: registration.challengeId, code: '012345', displayName: '密码重置测试', password: memberPassword
+  });
+  const otherSession = (await login(phone, memberPassword)).cookie;
+  const resetPath = '/api/auth/phone/reset';
+  const data = { phone, challengeId: registration.challengeId, code: '012345', password: 'Reset123' };
+  await api('', 'POST', resetPath, data, 422);
+  await restart();
+  const unknownPhone = '13800138006';
+  const unknown = await issue(unknownPhone, 'reset');
+  await api('', 'POST', resetPath, { ...data, phone: unknownPhone, challengeId: unknown.challengeId }, 422);
+  const challenge = await issue(phone, 'reset');
+  data.challengeId = challenge.challengeId;
+  await api('', 'POST', '/api/auth/phone/login', data, 422);
+  await api('', 'POST', resetPath, { ...data, phone: unknownPhone }, 422);
+  await api('', 'POST', resetPath, { ...data, code: '111111' }, 422);
+  await api('', 'POST', resetPath, { ...data, password: 'Reset12' }, 422);
+  const reset = await api('', 'POST', resetPath, data);
+  assert.equal(reset.cookie, undefined);
+  await api('', 'POST', resetPath, data, 422);
+  for (const oldCookie of [cookie, otherSession]) {
+    assert.equal((await api(oldCookie, 'GET', '/api/auth/session')).user, null);
+  }
+  await login(phone, memberPassword, {}, 401);
+  assert.equal((await login(phone, data.password)).user.username, user.username);
+  const admin = (await login('body', password)).cookie;
+  await api(admin, 'PATCH', '/api/users/' + user.username, { active: false });
+  assert.equal((await login(phone, memberPassword, {}, 401)).error, '用户名或密码不正确');
+  assert.equal((await login(phone, data.password, {}, 403)).error, '账号已停用，请联系管理员');
+});
+
+test('nutrition targets recalculate from profile and weight unless protected', async t => {
+  const { api, login, restart } = await fixture(t);
+  const { cookie } = await login('body', password);
+  const profile = panel + '/profile';
+  const target = panel + '/target';
+  const getTarget = async () => (await api(cookie, 'GET', profile)).target;
+  const updateWeight = (weight, key) =>
+    api(cookie, 'POST', '/api/v1/body', { date, weight }, 201, { 'Idempotency-Key': key });
+
+  await api(cookie, 'PATCH', profile, {
+    sex: 'male', birth_year: Number(date.slice(0, 4)) - 30, height_cm: 175, goal: 'maintain'
+  });
+  const incomplete = await api(cookie, 'GET', profile);
+  assert.equal(incomplete.weight_kg, null);
+  assert.equal(incomplete.target.kcal, 1800);
+  await api(cookie, 'PATCH', profile, { weight_kg: 75 });
+  const initial = await getTarget();
+  assert.equal(initial.protected, false);
+  assert.notEqual(initial.kcal, 1800);
+  await api(cookie, 'PATCH', profile, { goal: 'cut' });
+  const adjusted = await getTarget();
+  assert.ok(adjusted.kcal < initial.kcal);
+  assert.notEqual(adjusted.carbs, initial.carbs);
+  assert.notEqual(adjusted.protein, initial.protein);
+
+  const manual = { kcal: 2100, carbs: 240, protein: 150, fat: 60, protected: true, workoutRefill: false };
+  await api(cookie, 'PUT', target, manual);
+  await api(cookie, 'PATCH', profile, { weight_kg: 80, goal: 'maintain' });
+  await updateWeight(83, 'nutrition-weight-protected');
+  await restart();
+  assert.deepEqual(await getTarget(), manual);
+
+  await api(cookie, 'PUT', target, { protected: false });
+  const resumed = await getTarget();
+  assert.equal(resumed.protected, false);
+  assert.equal(resumed.workoutRefill, false);
+  assert.notEqual(resumed.kcal, manual.kcal);
+  await updateWeight(86, 'nutrition-weight-auto');
+  const recalculated = await getTarget();
+  for (const key of ['kcal', 'carbs', 'protein', 'fat']) assert.notEqual(recalculated[key], resumed[key]);
+  await api(cookie, 'POST', '/api/v1/workouts', {
+    date, title: '训练回补测试',
+    exercises: [{ name: '跑步', muscle: '有氧', sets: [{ weight: 0, reps: 30, note: '30 分钟' }] }]
+  }, 201, { 'Idempotency-Key': 'nutrition-training' });
+  const getDay = async () => (await api(cookie, 'GET', panel + '/day?date=' + date)).day;
+  const withoutRefill = await getDay();
+  assert.ok(withoutRefill.burn.kcal > 0);
+  assert.equal(withoutRefill.target.added, 0);
+  assert.equal(withoutRefill.target.kcal, recalculated.kcal);
+  await api(cookie, 'PUT', target, { workoutRefill: true });
+  assert.deepEqual(await getTarget(), { ...recalculated, workoutRefill: true });
+  const withRefill = await getDay();
+  const added = Math.min(Math.round(withoutRefill.burn.kcal * 0.5), 400);
+  assert.deepEqual(withRefill.burn, withoutRefill.burn);
+  assert.deepEqual(withRefill.balance, withoutRefill.balance);
+  assert.equal(withRefill.target.added, added);
+  assert.equal(withRefill.target.kcal, recalculated.kcal + added);
+  assert.equal(withRefill.target.carbs, Math.round((recalculated.carbs + added / 4) * 10) / 10);
+  assert.equal(withRefill.target.protein, recalculated.protein);
+  assert.equal(withRefill.target.fat, recalculated.fat);
+});
+
 test('login, isolation, scoped record keys and edit permissions', async t => {
   const { api, login, dir } = await fixture(t);
+  const session = await api('', 'GET', '/api/auth/session');
+  assert.equal(session.captchaRequired, true);
+  assert.equal(session.canRemember, true);
+  await api('', 'POST', '/api/auth/login', { username: 'body', password }, 422);
   const admin = await login('body', password, { remember: true });
   assert.equal(admin.user.role, 'admin');
   assert.match(admin.setCookie, /HttpOnly; SameSite=Strict; Max-Age=2592000/);
@@ -139,7 +330,7 @@ test('logout, local read-only sign-in, disabled users and credential rotation su
   const edit = data => api(admin, 'PATCH', '/api/users/test', data);
   await edit({ active: false });
   await api(before, 'GET', panel + '/day', undefined, 401);
-  await login('test', memberPassword, {}, 401);
+  assert.equal((await login('test', memberPassword, {}, 403)).error, '账号已停用，请联系管理员');
   await edit({ active: true });
   const now = (await login('test', memberPassword)).cookie;
   await edit({ password: memberPassword + '2' });
@@ -162,7 +353,7 @@ test('logout, local read-only sign-in, disabled users and credential rotation su
 });
 
 test('read-only and expired sessions cannot write, and admin recovery revokes existing sessions', async t => {
-  const { api, login, dir } = await fixture(t);
+  const { api, login, dir, restart } = await fixture(t);
   const admin = (await login('body', password)).cookie;
   await api(admin, 'POST', '/api/users', { username: 'user', displayName: {}, password: memberPassword }, 422);
   await api(admin, 'POST', '/api/users', { username: 'user', password: memberPassword }, 201);
@@ -190,6 +381,8 @@ test('read-only and expired sessions cannot write, and admin recovery revokes ex
   await login('body', replacement);
   const again = (await login('user', memberPassword)).cookie;
   assert.equal((await api(again, 'GET', panel + '/day?date=' + date)).day.water, 300);
+  // Start with a fresh CAPTCHA budget to exercise the separate password limit.
+  await restart();
   for (let i = 0; i < 10; ++i) await login('user', 'incorrect-password', {}, 401);
   await login('user', 'incorrect-password', {}, 429);
 });

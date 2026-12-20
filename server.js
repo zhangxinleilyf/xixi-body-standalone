@@ -7,10 +7,18 @@ import { HttpError, readObject, send } from './lib/http.js';
 import { accounts } from './lib/accounts.js';
 import { records } from './lib/records.js';
 import { mealTemplates } from './lib/meal-templates.js';
+import { bodyMcp } from './lib/body-mcp.js';
+import { createLoginGuard, publicOrigin, requirePublicRequest } from './lib/login-guard.js';
+import { createPhoneSms } from './lib/phone-sms.js';
+import { createPhoneAuth, normalizePhone } from './lib/phone-auth.js';
 
+const publicSite = process.env.BODY_PUBLIC_MODE === 'true' ? publicOrigin(process.env.BODY_PUBLIC_ORIGIN) : null;
+const loginGuard = createLoginGuard();
 const db = open();
-const users = await accounts(db, process.env.BODY_PASSWORD);
+const users = await accounts(db, process.env.BODY_PASSWORD, { hardened: Boolean(publicSite) });
+const phoneAuth = createPhoneAuth(createPhoneSms(), loginGuard, users);
 const saveRecord = records(db);
+const handleMcp = bodyMcp(saveRecord, process.env.BODY_MCP_TOKEN);
 const handleMealTemplates = mealTemplates(db);
 const panel = createHandler();
 seedFoods();
@@ -20,7 +28,9 @@ const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/app.css', ['app.css', 'text/css; charset=utf-8']],
-  ['/sprint.webp', ['sprint.webp', 'image/webp']],
+  ['/trail.webp', ['trail.webp', 'image/webp']],
+  ['/strength.webp', ['strength.webp', 'image/webp']],
+  ['/cycle.webp', ['cycle.webp', 'image/webp']],
   ['/mark.svg', ['mark.svg', 'image/svg+xml']]
 ]);
 const localViewHost = process.env.BODY_LOCAL_VIEW_HOST ?? '';
@@ -30,11 +40,11 @@ function localBrowserView(req) {
     && !req.headers['x-forwarded-host'] && req.headers['sec-fetch-site'] === 'same-origin';
 }
 
-const cookieName = 'xixi_session';
+const cookieName = publicSite ? '__Host-xixi_session' : 'xixi_session';
 function sessionCookie(req, res, token = '', seconds = 0) {
   let cookie = cookieName + '=' + token + '; Path=/; HttpOnly; SameSite=Strict';
   if (seconds !== null) cookie += '; Max-Age=' + seconds;
-  if (req.socket.encrypted || process.env.BODY_SECURE_COOKIE === 'true') cookie += '; Secure';
+  if (publicSite || req.socket.encrypted || process.env.BODY_SECURE_COOKIE === 'true') cookie += '; Secure';
   res.setHeader('Set-Cookie', cookie);
 }
 
@@ -57,6 +67,11 @@ async function handle(req, res) {
     db.prepare('SELECT 1').get();
     return send(res, 200, { ok: true });
   }
+  if (publicSite) {
+    requirePublicRequest(req, publicSite);
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    if (path === '/mcp' || req.headers.authorization) throw new HttpError(404, '未找到接口');
+  }
   if (get && files.has(path)) {
     const [file, type] = files.get(path);
     const content = readFileSync(new URL('./web/' + file, import.meta.url));
@@ -64,15 +79,68 @@ async function handle(req, res) {
     return res.end(content);
   }
   if (!sameOrigin(req)) throw new HttpError(403, '只允许同源请求');
+  if (path === '/mcp') return handleMcp(req, res);
   const token = req.headers.cookie?.split(/;\s*/).find(pair => pair.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
-  const canReadOnly = localBrowserView(req);
+  const canReadOnly = !publicSite && localBrowserView(req);
   const address = req.socket.remoteAddress;
+  if (path === '/api/auth/captcha' && get) {
+    return send(res, 200, { ok: true, ...loginGuard.issue(address) });
+  }
+  if (path === '/api/auth/phone/binding' && get) {
+    const user = users.lookup(token);
+    if (!user) throw new HttpError(401, '请先登录');
+    const maskedPhone = users.maskedPhone(user.owner_id);
+    return send(res, 200, { ok: true, enabled: Boolean(phoneAuth), bound: Boolean(maskedPhone), maskedPhone });
+  }
+  if (path.startsWith('/api/auth/phone/') && post) {
+    const action = path.slice('/api/auth/phone/'.length);
+    if (!phoneAuth || !['send', 'register', 'login', 'reset', 'bind', 'replace'].includes(action)) throw new HttpError(404, '手机号认证未启用或接口不存在');
+    const data = await readObject(req, 4096);
+    const purpose = action === 'send' ? data.purpose : action;
+    if (['bind', 'replace', 'replace-old', 'replace-new'].includes(purpose)) {
+      const user = users.lookup(token);
+      if (!user || user.read_only || (req.headers['x-body-user'] && req.headers['x-body-user'] !== user.username)) {
+        throw new HttpError(403, '当前会话无法绑定手机号');
+      }
+      const owner = user.owner_id;
+      const bound = users.hasPhone(owner);
+      if (purpose === 'bind' && bound) throw new HttpError(409, '当前账号已绑定手机号');
+      if (purpose !== 'bind' && !bound) throw new HttpError(409, '当前账号尚未绑定手机号');
+      if (action === 'send') {
+        const phone = normalizePhone(data.phone);
+        if (purpose === 'replace-old' && !users.ownsPhone(owner, phone)) throw new HttpError(422, '请输入当前绑定的手机号');
+        if (purpose === 'replace-new' && users.ownsPhone(owner, phone)) throw new HttpError(422, '新手机号须与当前号码不同');
+        return send(res, 200, { ok: true, ...await phoneAuth.issue(address, data, owner) });
+      }
+      if (action === 'replace') {
+        const oldPhone = normalizePhone(data.oldPhone);
+        if (!users.ownsPhone(owner, oldPhone)) throw new HttpError(422, '请输入当前绑定的手机号');
+        await phoneAuth.complete(address, 'replace-old', {
+          phone: oldPhone, challengeId: data.oldChallengeId, code: data.oldCode
+        }, owner, true);
+        const phone = await phoneAuth.complete(address, 'replace-new', data, owner);
+        users.replacePhone(token, owner, oldPhone, phone);
+      } else {
+        const phone = await phoneAuth.complete(address, 'bind', data, owner);
+        users.bindPhone(token, owner, phone);
+      }
+      return send(res, 200, { ok: true, bound: true, maskedPhone: users.maskedPhone(owner) });
+    }
+    if (action === 'send') return send(res, 200, { ok: true, ...await phoneAuth.issue(address, data) });
+    const user = await phoneAuth.complete(address, action, data);
+    if (action === 'reset') return send(res, 200, { ok: true });
+    const session = users.start(user, false, false);
+    users.logout(token);
+    sessionCookie(req, res, session.token, null);
+    return send(res, 200, { ok: true, user: session.user });
+  }
   if (path === '/api/auth/login' && post) {
     const data = await readObject(req, 4096);
     const readOnly = data.readOnly === true;
     if (readOnly && !canReadOnly) throw new HttpError(403, '只读模式仅限配置的本机地址');
+    loginGuard.verify(address, data.captchaId, data.captchaAnswer);
     const user = await users.verify(address, data.username, data.password);
-    const remember = data.remember === true;
+    const remember = !publicSite && data.remember === true;
     const session = users.start(user, remember, readOnly);
     users.logout(token);
     sessionCookie(req, res, session.token, remember ? session.lifetime / 1000 : null);
@@ -90,7 +158,10 @@ async function handle(req, res) {
   const header = req.headers.authorization;
   const user = !isAccount && header ? await credentials(req, header) : users.lookup(token);
   if (path === '/api/auth/session' && get) {
-    return send(res, 200, { ok: true, user: user ? users.publicUser(user) : null, canReadOnly });
+    return send(res, 200, {
+      ok: true, user: user ? users.publicUser(user) : null, canReadOnly,
+      captchaRequired: true, canRemember: !publicSite, phoneAuthEnabled: Boolean(phoneAuth)
+    });
   }
   if (!user) throw new HttpError(401, '请先登录');
   if (req.headers['x-body-user'] && req.headers['x-body-user'] !== user.username) {
@@ -110,6 +181,10 @@ async function handle(req, res) {
     if (path === '/api/users' && get) return send(res, 200, { ok: true, users: users.list() });
     if (path === '/api/users' && post) return send(res, 201, { ok: true, user: await users.create(token, data) });
     const match = path.match(/^\/api\/users\/([a-z0-9._-]+)$/);
+    if (match && req.method === 'DELETE') {
+      users.removeMember(token, match[1]);
+      return send(res, 200, { ok: true });
+    }
     if (match && req.method === 'PATCH') {
       await users.edit(token, match[1], data);
       return send(res, 200, { ok: true });

@@ -38,7 +38,11 @@ export async function request(path, { method = 'GET', data, signal, key } = {}) 
   if (response.status === 401 && !['/api/auth/login', '/api/auth/password'].includes(path)) {
     window.dispatchEvent(new Event('session-ended'));
   }
-  if (!response.ok || !result?.ok) throw new Error(result?.error || '操作失败，请重试');
+  if (!response.ok || !result?.ok) {
+    const error = new Error(result?.error || '操作失败，请重试');
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 

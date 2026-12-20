@@ -1,0 +1,44 @@
+.login-captcha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 36%);
+  align-items: end;
+  gap: 8px;
+}
+.login-form .login-captcha .input-box,
+.login-captcha-image { height: 52px; min-height: 52px; }
+.login-captcha-image {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #b9c6d2;
+  border-radius: 10px;
+  background: #f4f6f8;
+  color: #33465b;
+}
+.login-captcha-image:hover:not(:disabled) { border-color: #f3ac83; }
+.login-captcha-image:disabled { opacity: 1; }
+.login-captcha[data-locked] .input-box,
+.login-captcha[data-locked] .login-captcha-image { opacity: .5; }
+.login-captcha-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.login-captcha-image span, .login-captcha-error { font-size: .78rem; }
+.login-captcha-error { grid-column: 1 / -1; color: var(--muted); }
+.login-alternative {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  margin-top: 8px;
+}
+.login-alternative .text-button, .login-account-link .text-button { min-height: 44px; padding-inline: 4px; }
+.login-form .login-account-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.login-alternative + .login-account-link { border-top: 1px solid #ffffff25; }
+.login-sms { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.login-sms .text-button { min-height: 46px; padding-inline: 6px; }
