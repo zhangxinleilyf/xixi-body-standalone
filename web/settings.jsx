@@ -11,6 +11,13 @@ const goals = { cut: '减脂', maintain: '维持', bulk: '增肌' };
 const sexNames = { male: '男', female: '女' };
 const roles = { admin: '管理员', member: '普通成员' };
 const targets = { kcal: '每日热量', carbs: '碳水化合物', protein: '蛋白质', fat: '脂肪' };
+const macroLabels = { carbs: targets.carbs, protein: targets.protein, fat: targets.fat };
+const activities = { sedentary: '主要久坐', light: '日常走动较多', active: '日常走动或体力劳动较多' };
+const defaultGoalOffsets = { cut: 10, maintain: 0, bulk: 10 };
+const goalPercent = (key, offsets) => {
+  const value = offsets[key] * (key === 'cut' ? -1 : 1);
+  return (value > 0 ? '+' : value < 0 ? '−' : '') + fmt(Math.abs(value), 1) + '%';
+};
 const roleText = user => user.readOnly ? '只读模式' : roles[user.role];
 const avatar = name => [...name][0].toUpperCase();
 const timestamp = ms => ms ? new Date(ms).toLocaleString('zh-CN', {
@@ -140,10 +147,10 @@ export function Settings() {
             {!user.readOnly && <Button kind="soft" icon={PencilLine} onClick={() => open('profile', { profile: p, weight: weight_kg, target })}>编辑资料</Button>}
           </div>
           <InfoRows rows={{
-            性别: sexNames[p?.sex], 出生年份: p?.birth_year, 身高: p?.height_cm && p.height_cm + ' cm',
+            性别: sexNames[p?.sex], 出生日期: p?.birth_date || (p?.birth_year ? p.birth_year + ' 年（年龄估算）' : null), 日常活动: activities[p?.activity], 身高: p?.height_cm && p.height_cm + ' cm',
             当前体重: weight_kg && weight_kg + ' kg', 当前目标: goals[p?.goal], 目标体重: p?.target_weight && p.target_weight + ' kg'
           }}/>
-          {energy && <p className="hint">估算基础代谢 {fmt(energy.bmr)} kcal · 非训练日消耗基线 {fmt(energy.tdee)} kcal</p>}
+          {energy && <p className="hint">估算基础代谢 {fmt(energy.bmr)} kcal · 非训练日消耗基线 {fmt(energy.tdee)} kcal{energy.activityAssumed ? ' · 暂按久坐估算' : ''}</p>}
         </section>
         <NutritionTarget target={target} profile={p} weight={weight_kg}/>
       </div>}</Load>
@@ -152,51 +159,46 @@ export function Settings() {
 }
 
 function NutritionTarget({ target, profile, weight }) {
-  const { user, done, open } = useApp();
+  const { user, open } = useApp();
   const [help, setHelp] = useState(false);
-  const { run, pending, error } = useAction();
-  const refill = target.workoutRefill !== false;
-  const missing = [
-    !profile?.sex && '性别',
-    !profile?.birth_year && '出生年份',
-    !profile?.height_cm && '身高',
-    !weight && '当前体重'
-  ].filter(Boolean);
+  const refill = target.workoutRefill === false ? 0 : (target.refillFraction ?? .5);
+  const protectedTarget = target.protected;
+  const offsets = target.goalOffsets ?? defaultGoalOffsets;
   return <section className="card">
     <div className="card-head">
       <div className="nutrition-heading">
         <h2><Target size={20}/>基础营养目标</h2>
-        <IconButton label="查看营养目标计算公式" icon={CircleHelp} size={17}
+        <IconButton label="查看营养目标计算公式及依据" icon={CircleHelp} size={17}
           aria-expanded={help} aria-controls="nutrition-formulas" onClick={() => setHelp(value => !value)}/>
       </div>
       {!user.readOnly && <Button kind="soft" icon={PencilLine} onClick={() => open('target', { target })}>编辑目标</Button>}
     </div>
-    <InfoRows rows={Object.fromEntries(Object.entries(targets).map(([key, label]) => [label, fmt(target[key]) + (key === 'kcal' ? ' kcal' : ' g')]))}/>
-    <p className="hint">{target.protected ? '手动保护已开启。要让目标随资料更新，请在「编辑目标」中切回自动计算。'
-      : missing.length ? '当前显示默认目标。请在「编辑资料」中补填' + missing.join('、') + '以自动计算。'
-      : '自动计算已开启，目标随性别、出生年份、身高、当前体重和目标方向更新。'}</p>
+    <InfoRows rows={Object.fromEntries(Object.entries(targets).map(([key, label]) => [
+      label, target[key] == null ? '未计算' : fmt(target[key]) + (key === 'kcal' ? ' kcal' : ' g') +
+        (target.ratios && key !== 'kcal' ? ' · ' + fmt(target.ratios[key], 2) + ' g/kg' : '')
+    ]))}/>
+    <p className="hint">{target.mode === 'ratio' ? '自定义倍数：用记录日期当天或之前最近的体重换算；倍数不随体重改变。'
+      : protectedTarget ? '固定目标已锁定，不随身体资料或训练变化。'
+      : target.kcal == null ? '暂不生成目标。请确认已成年、补全身体资料和体重；自动模式不适用时可自行设置。'
+      : '日常自动模式：这里显示未回补的基础值。完成并记录训练后，饮食页自动回补。'}</p>
     <div className="nutrition-refill">
-      <div><b>训练热量回补</b><small>开启后，当日热量和碳水目标会随训练消耗增加。</small></div>
-      <button type="button" className="nutrition-switch" role="switch" aria-label="训练热量回补" aria-checked={refill}
-        disabled={user.readOnly || pending} onClick={() => run(async () => {
-          await request('/target', { method: 'PUT', data: { workoutRefill: !refill } });
-          done(refill ? '训练回补已关闭' : '训练回补已开启');
-        })}><span/></button>
+      <div><b>自动目标热量比例</b><small>{Object.keys(goals).map(key => goals[key] + ' ' + goalPercent(key, offsets)).join(' · ')}
+        {protectedTarget ? '（自定义目标下暂不生效）' : ''}</small></div>
+      {!user.readOnly && <Button kind="soft" onClick={() => open('goal-offsets', { target })}>调整比例</Button>}
     </div>
-    <Message error={error}/>
+    <div className="nutrition-refill">
+      <div><b>训练热量回补</b><small>{'当前比例 ' + fmt(refill * 100, 1) + '%' +
+        (protectedTarget ? '（自定义目标下暂不生效）' : ' · 按当天实际训练自动计算')}</small></div>
+      {!user.readOnly && <Button kind="soft" onClick={() => open('nutrition-refill', { target })}>调整回补比例</Button>}
+    </div>
     <div className="nutrition-formulas" id="nutrition-formulas" hidden={!help}>
-      <h3>基础营养目标</h3>
+      <h3>公式和依据</h3>
       <ul>
-        <li>年龄 = 计算日期所在年份 − 出生年份。基础代谢（kcal）= 10 × 体重（kg）+ 6.25 × 身高（cm）− 5 × 年龄 + 性别常数（男性 +5，女性 −161）。</li>
-        <li>非训练日消耗 = 基础代谢 × 1.2 后取整。热量目标 = 非训练日消耗 × 目标系数（减脂 0.8、维持 1、增肌 1.1，未选目标时按维持计算）。</li>
-        <li>蛋白质（g）= 体重 × 2.0（减脂）或 1.6（维持、增肌）。脂肪（g）= 体重 × 0.8。</li>
-        <li>碳水（g）=（热量目标 − 蛋白质 × 4 − 脂肪 × 9）÷ 4。先将热量、蛋白质和脂肪四舍五入到整数，再计算并取整碳水。</li>
-        <li>资料不足或公式算不出有效结果时，显示默认目标（1,800 kcal、碳水 200 g、蛋白质 90 g、脂肪 60 g）。开启手动保护后，基础目标使用保存的数值。</li>
-      </ul>
-      <h3>训练热量回补</h3>
-      <ul>
-        <li>净训练消耗（kcal）= 各有效组的 max（MET − 1，0）× 分钟数之和，再乘以 3.5 × 体重 ÷ 200。MET 是动作的代谢当量，减 1 是为了扣除静息消耗。有效组排除热身组，采用记录的训练时长，时长缺失时按每组 3 分钟估算。</li>
-        <li>回补热量 = 净训练消耗 × 50%，四舍五入后最多 400 kcal。回补碳水（g）= 回补热量 ÷ 4，蛋白质和脂肪沿用基础目标。</li>
+        <li><b>研究公式：</b><a href="https://pubmed.ncbi.nlm.nih.gov/2305711/" target="_blank" rel="noopener noreferrer">Mifflin–St Jeor</a> 估算静息消耗：10 × 体重 + 6.25 × 身高 − 5 × 周岁 + 性别常数（男性 +5，女性 −161）。仅有出生年份时年龄为估算。</li>
+        <li><b>系统默认：</b>静息消耗 × 非训练活动档（1.2／1.35／1.5）= 非训练日维持消耗估计。以它为基准，系统默认减脂 −10%、维持 0%、增肌 +10%；可在「调整比例」中修改。默认值不是生理标准。</li>
+        <li><b>蛋白质：</b><a href="https://pubmed.ncbi.nlm.nih.gov/28642676/" target="_blank" rel="noopener noreferrer">ISSN 指南</a>给多数运动者的参考为 1.4–2.0 g/kg。系统默认减脂 2.0、维持和增肌 1.8 g/kg；<a href="https://pubmed.ncbi.nlm.nih.gov/26817506/" target="_blank" rel="noopener noreferrer">减脂期研究</a>支持在热量不足时适当提高蛋白。</li>
+        <li><b>脂肪与碳水：</b><a href="https://pubmed.ncbi.nlm.nih.gov/26891166/" target="_blank" rel="noopener noreferrer">ACSM 联合指南</a>常见脂肪参考为总热量 20%–35%；25% 是系统默认。碳水 =（热量 − 蛋白质 × 4 − 脂肪 × 9）÷ 4，是预算推导值；高训练量时应按实际需求复核。</li>
+        <li><b>训练回补：</b>当日实际训练净消耗 × 回补比例，默认 50%，加给碳水。没有可靠训练时长或自定义目标锁定时不自动回补。50% 是产品策略，不是指南定值。</li>
       </ul>
     </div>
   </section>;
@@ -303,7 +305,7 @@ function PasswordForm({ account }) {
 }
 
 export function AccountDialog() {
-  const { modal, done, user, setUser } = useApp();
+  const { modal, done, user, setUser, setProfileSex } = useApp();
   const { account, profile, target } = modal;
   switch (modal.type) {
     case 'create':
@@ -330,23 +332,30 @@ export function AccountDialog() {
       done('昵称已更新');
     }}><Field label="昵称"><input name="displayName" data-focus defaultValue={user.displayName} required maxLength={32}/></Field></FormModal>;
     case 'target': return <TargetDialog target={target} done={done}/>;
+    case 'nutrition-refill': return <RefillDialog target={target} done={done}/>;
+    case 'goal-offsets': return <GoalOffsetsDialog target={target} done={done}/>;
     case 'profile': return <FormModal title={modal.onboarding ? '填写基础资料' : '编辑身体资料'} onSave={async fields => {
-      const data = { sex: fields.sex || null, goal: fields.goal || null };
+      const data = { sex: fields.sex || null, goal: fields.goal || null, activity: fields.activity || null, birth_date: fields.birth_date || null };
       for (const key of ['birth_year', 'height_cm', 'target_weight']) data[key] = toNumber(fields[key]) ?? null;
       const weight = toNumber(fields.weight_kg);
       if (weight != null && weight !== modal.weight) data.weight_kg = weight;
-      await request('/profile', { method: 'PATCH', data });
+      const saved = await request('/profile', { method: 'PATCH', data });
+      setProfileSex(saved.profile?.sex ?? null);
       done('身体资料已更新');
     }}>
-      {modal.onboarding && <p className="hint">用这些资料估算每日消耗并生成基础营养目标。目标体重可以稍后补充。</p>}
+      {modal.onboarding && <p className="hint">性别和目标体重可稍后补充。选择性别后才能估算每日消耗并生成基础营养目标。</p>}
       {!modal.onboarding && <p className="hint">{target?.protected
         ? '营养目标已开启手动保护。要按身体资料计算，请在「编辑目标」中切回自动计算。'
         : '营养目标使用当前体重计算，目标体重用于记录你的计划。'}</p>}
       <div className="columns-2">
-        <Field label="性别"><select name="sex" required={modal.onboarding} defaultValue={profile?.sex || ''}>
+        <Field label="性别"><select name="sex" defaultValue={profile?.sex || ''}>
           <option value="">未设置</option><option value="male">男</option><option value="female">女</option>
         </select></Field>
-        <NumberField label="出生年份" name="birth_year" min={1900} max={new Date().getFullYear()} step={1} defaultValue={profile?.birth_year} required={modal.onboarding}/>
+        <NumberField label="出生年份" name="birth_year" min={1900} max={new Date().getFullYear()} step={1} defaultValue={profile?.birth_year}/>
+        <Field label="完整出生日期（用于计算周岁）"><input type="date" name="birth_date" min="1900-01-01" defaultValue={profile?.birth_date || ''} required={modal.onboarding}/></Field>
+        <Field label="非训练日常活动"><select name="activity" defaultValue={profile?.activity || ''}>
+          <option value="">未设置（暂按久坐估算）</option>{Object.entries(activities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select></Field>
         <NumberField label="身高" name="height_cm" min={50} max={280} unit="cm" defaultValue={profile?.height_cm} required={modal.onboarding}/>
         <NumberField label="当前体重" name="weight_kg" min={20} max={500} step="any" unit="kg" defaultValue={modal.weight} required={modal.onboarding || (!target?.protected && !modal.weight)}/>
         <NumberField label="目标体重" name="target_weight" min={20} max={500} unit="kg" defaultValue={profile?.target_weight}/>
@@ -360,24 +369,98 @@ export function AccountDialog() {
 }
 
 function TargetDialog({ target, done }) {
-  const [mode, setMode] = useState(target.protected ? 'manual' : 'auto');
-  return <FormModal title="编辑基础营养目标" onSave={async fields => {
-    const data = { protected: mode === 'manual' };
-    if (data.protected) {
-      for (const key of Object.keys(targets)) data[key] = Number(fields[key]);
+  const weight = target.weight;
+  const [mode, setMode] = useState(target.mode || 'auto');
+  const [grams, setGrams] = useState(() => Object.fromEntries(Object.keys(macroLabels).map(key => [
+    key, target[key] == null ? '' : String(Number(target[key].toFixed(1)))
+  ])));
+  const [ratios, setRatios] = useState(() => target.ratios ?? Object.fromEntries(
+    Object.keys(macroLabels).map(key => [key, weight && target[key] != null ? Math.round(target[key] / weight * 100) / 100 : ''])
+  ));
+  const valid = weight > 0 && Object.values(ratios).every(value => value !== '' && Number.isFinite(Number(value)));
+  const kcal = valid ? weight * (4 * Number(ratios.carbs) + 4 * Number(ratios.protein) + 9 * Number(ratios.fat)) : null;
+  const normalizedGrams = Object.fromEntries(Object.keys(macroLabels).map(key => [
+    key, grams[key] === '' ? null : Number(Number(grams[key]).toFixed(1))
+  ]));
+  const fixedKcal = Object.values(normalizedGrams).every(value => value != null && Number.isFinite(value))
+    ? 4 * normalizedGrams.carbs + 4 * normalizedGrams.protein + 9 * normalizedGrams.fat : null;
+  return <FormModal title="编辑基础营养目标" onSave={async () => {
+    const data = { protected: mode !== 'auto' };
+    if (mode === 'ratio') {
+      if (!valid || kcal <= 0) throw new Error('请先记录体重，并填写有效倍数');
+      data.ratios = Object.fromEntries(Object.keys(macroLabels).map(key => [key, Number(ratios[key])]));
+    } else if (mode === 'fixed') {
+      if (fixedKcal == null || fixedKcal < 1 || fixedKcal > 30000) throw new Error('请填写有效的碳水、蛋白质和脂肪克数');
+      Object.assign(data, normalizedGrams);
     }
     await request('/target', { method: 'PUT', data });
-    done(data.protected ? '基础营养目标已保存并保护' : '已开启自动计算');
+    done(mode === 'ratio' ? '已保存体重倍数' : mode === 'fixed' ? '固定目标已保存' : '已开启日常自动计算');
   }}>
     <Field label="目标设置方式"><select value={mode} onChange={event => setMode(event.target.value)}>
-      <option value="manual">手动设置并保护</option>
-      <option value="auto">按身体资料自动计算</option>
+      <option value="auto">日常自动计算</option>
+      <option value="ratio">自定义：按体重倍数</option>
+      <option value="fixed">自定义：固定克数</option>
     </select></Field>
-    <div className="columns-2 nutrition-target-fields" hidden={mode === 'auto'}>{Object.entries(targets).map(([key, label]) =>
-      <NumberField key={key} name={key} label={label} unit={key === 'kcal' ? 'kcal' : 'g'} min={key === 'kcal' ? 1 : 0}
-        max={key === 'kcal' ? 30000 : 5000} required={mode === 'manual'} disabled={mode === 'auto'} defaultValue={target[key]}/>)}</div>
-    <p className="hint">{mode === 'manual'
-      ? '保存后，修改身体资料或记录体重时，系统会保留这组目标。'
-      : '保存后，系统会根据身体资料和当前体重重新计算目标。'}</p>
+    {mode === 'ratio' && <>
+      <p className="hint">{weight ? '当前体重 ' + fmt(weight) + ' kg。填每公斤的克数，系统自动换算。' : '还没有体重记录，请先在身体资料中补填。'}</p>
+      <div className="columns-2 nutrition-target-fields">{Object.entries(macroLabels).map(([key, label]) => {
+        const value = ratios[key];
+        return <NumberField key={key} label={label} unit="g/kg" min={0} max={key === 'carbs' ? 30 : 10} step="any" required
+          name={key} value={value} onChange={event => setRatios({ ...ratios, [key]: event.target.value })}
+          hint={weight && value !== '' ? '换算为 ' + fmt(weight * Number(value)) + ' g／天' : undefined}/>;
+      })}</div>
+      <p className="hint" aria-live="polite">每日热量 {kcal == null ? '待计算' : fmt(kcal) + ' kcal'}。体重变化时会重算克数，倍数保持不变。</p>
+    </>}
+    {mode === 'fixed' && <>
+      <div className="columns-2 nutrition-target-fields">
+        <Field label="每日热量（自动计算）">
+          <span className="input-box">
+            <input type="text" readOnly value={fixedKcal == null ? '' : fmt(fixedKcal)} placeholder="待计算" aria-live="polite"/>
+            <span className="suffix">kcal</span>
+          </span>
+        </Field>
+        {Object.entries(macroLabels).map(([key, label]) =>
+          <NumberField key={key} name={key} label={label} unit="g" min={0} max={5000} step="0.1" required value={grams[key]}
+            onChange={event => setGrams({ ...grams, [key]: event.target.value })}
+            onBlur={() => { if (normalizedGrams[key] != null) setGrams(previous => ({ ...previous, [key]: String(normalizedGrams[key]) })); }}/>)}
+      </div>
+      <p className="hint">热量随克数实时更新：碳水 × 4 + 蛋白质 × 4 + 脂肪 × 9。已有固定目标只在重新保存后更新。</p>
+    </>}
+    <p className="hint">{mode === 'auto' ? '自动模式按身体资料和目标计算，训练后按当天记录回补，不启用碳循环。' : '自定义目标不叠加训练回补。'}</p>
+  </FormModal>;
+}
+
+function RefillDialog({ target, done }) {
+  return <FormModal title="调整训练回补比例" submit="保存比例" onSave={async fields => {
+    const refillFraction = Number(fields.refillPercent) / 100;
+    await request('/target', { method: 'PUT', data: { refillFraction, workoutRefill: refillFraction > 0 } });
+    done('训练回补比例已保存');
+  }}>
+    <p className="hint">按当天记录的训练净消耗计算，不用填训练计划。默认 50%，填 0 即关闭。只改变饮食目标，不改变消耗估算。</p>
+    <NumberField label="回补比例" name="refillPercent" unit="%" min={0} max={100} step="0.1" required
+      defaultValue={target.workoutRefill === false ? 0 : Number(((target.refillFraction ?? .5) * 100).toFixed(1))}/>
+  </FormModal>;
+}
+
+function GoalOffsetsDialog({ target, done }) {
+  const offsets = target.goalOffsets ?? defaultGoalOffsets;
+  const [values, setValues] = useState({ cut: offsets.cut, maintain: Math.abs(offsets.maintain), bulk: offsets.bulk });
+  const [direction, setDirection] = useState(offsets.maintain < 0 ? 'below' : 'above');
+  const reset = () => { setValues(defaultGoalOffsets); setDirection('above'); };
+  return <FormModal title="调整自动目标热量比例" submit="保存比例" onSave={async () => {
+    await request('/target', { method: 'PUT', data: { goalOffsets: {
+      cut: Number(values.cut), maintain: Number(values.maintain) * (direction === 'below' ? -1 : 1), bulk: Number(values.bulk)
+    } } });
+    done('自动目标热量比例已更新');
+  }}>
+    <p className="hint">以预计维持消耗为基准，分别调整三个档位。输入范围 0–30%，30% 是设置上限，不是建议。保存只影响当前账号，不更改已锁定的自定义目标。</p>
+    <div className="columns-2">{Object.entries({cut: '减脂 · 减少', maintain: '维持 · 调整', bulk: '增肌 · 增加'}).map(([key,label]) =>
+      <NumberField key={key} label={label} unit="%" name={key} min={0} max={30} step="0.1" required value={values[key]}
+        onChange={event => setValues({ ...values, [key]: event.target.value })}/>)}
+      <Field label="维持档调整方向"><select value={direction} onChange={event => setDirection(event.target.value)} disabled={Number(values.maintain) === 0}>
+        <option value="above">高于预计维持消耗</option><option value="below">低于预计维持消耗</option>
+      </select></Field>
+    </div>
+    <Button type="button" kind="soft" onClick={reset}>恢复默认</Button>
   </FormModal>;
 }

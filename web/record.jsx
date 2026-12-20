@@ -212,7 +212,7 @@ function TrainingForm() {
     const title = fields.title.trim() || '日常训练';
     const exercise = selected ?? exercises.data?.exercises.find(ex => ex.name === name.trim());
     await record('workouts', {
-      date: when, title,
+      date: when, title, durationMinutes: toNumber(fields.durationMinutes),
       exercises: [{
         name: name.trim(), muscle: exercise?.muscle || fields.muscle || '', equipment: exercise?.equipment || fields.equipment || '',
         sets: sets.map((_, i) => readSet(fields, i))
@@ -225,6 +225,8 @@ function TrainingForm() {
     <div className="columns-2">
       <RecordDate value={when} onChange={setWhen}/>
       <Field label="训练名称"><input name="title" maxLength={120} defaultValue={modal.title || '日常训练'} placeholder="例如，上肢训练"/></Field>
+      <NumberField label="本次训练实际总时长" name="durationMinutes" min={1} max={600} step="1" unit="分钟"
+        hint="选填。同名训练会合并，这里填整场时长，不用每组重复填写。"/>
     </div>
     <Lookup records={exercises.data?.exercises} value={name} selected={selected} onChange={v => { setName(v); setSelected(null); }}
       onPick={item => { setSelected(item); setName(item.name); }}/>

@@ -1,0 +1,175 @@
+from contextlib import asynccontextmanager
+import json
+import logging
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException
+
+from . import api, auth, db, mcp, phone
+
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+ASSETS = {
+    "index.html": "text/html",
+    "app.js": "text/javascript",
+    "app.css": "text/css",
+    "mark.svg": "image/svg+xml",
+    **{f"{name}.webp": "image/webp" for name in ("trail", "climb", "strength", "coast", "cycle", "stretch")},
+}
+LOG = logging.getLogger(__name__)
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
+        "form-action 'self'; object-src 'none'"
+    ),
+}
+
+
+def configured_origin():
+    if os.getenv("BODY_PUBLIC_MODE") != "true":
+        return None
+    value = os.getenv("BODY_PUBLIC_ORIGIN", "")
+    origin = urlsplit(value)
+    if origin.scheme != "https" or not origin.hostname or origin.username or value != f"https://{origin.netloc}":
+        raise RuntimeError("BODY_PUBLIC_ORIGIN 必须是完整 HTTPS 源，不含路径及结尾斜杠")
+    return origin
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.public_origin = configured_origin()
+    db.init_db()
+    auth.bootstrap()
+    yield
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def error_response(status, message):
+    return JSONResponse({"ok": False, "error": message}, status_code=status)
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request, error):
+    defaults = {"Not Found": "未找到接口", "Method Not Allowed": "不支持这个操作"}
+    return error_response(error.status_code, defaults.get(error.detail, error.detail))
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, error):
+    return error_response(422, "请检查请求参数")
+
+
+def reject_request(request):
+    path, method, headers = request.url.path, request.method, request.headers
+    if path == "/healthz":
+        return None
+    origin = request.app.state.public_origin
+    incoming_origin = headers.get("origin")
+    safe_method = method in {"GET", "HEAD"}
+    if origin:
+        expected = f"https://{origin.netloc}"
+        if (
+            headers.get("host") != origin.netloc
+            or (request.url.scheme != "https" and headers.get("x-forwarded-proto") != "https")
+            or (incoming_origin != expected and (not safe_method or incoming_origin is not None))
+        ):
+            return error_response(403, "公网模式只接受配置域名的 HTTPS 同源请求")
+        if path == "/mcp" or "authorization" in headers:
+            return error_response(404, "未找到接口")
+    if path.startswith("/api/") or path == "/mcp":
+        try:
+            supplied = urlsplit(incoming_origin) if incoming_origin else None
+        except ValueError:
+            return error_response(403, "只允许同源请求")
+        if headers.get("sec-fetch-site") not in {None, "same-origin", "none"} or (
+            supplied and (supplied.scheme not in {"http", "https"} or supplied.netloc != headers.get("host"))
+        ):
+            return error_response(403, "只允许同源请求")
+    return None
+
+
+def response_headers(response, request):
+    response.headers.update(SECURITY_HEADERS)
+    if request.app.state.public_origin and request.url.path != "/healthz":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.middleware("http")
+async def request_contract(request: Request, call_next):
+    response = reject_request(request)
+    path = request.url.path
+    if response is None and path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
+        limit = 4096 if path.startswith("/api/auth/") or path.startswith("/api/users") else 65536
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        content_length = request.headers.get("content-length", "")
+        if media_type != "application/json":
+            response = error_response(415, "请发送 JSON")
+        elif content_length.isdecimal() and int(content_length) > limit:
+            response = error_response(413, "请求内容太大")
+        else:
+            # Starlette caches this body for the downstream route.
+            raw = await request.body()
+            if len(raw) > limit:
+                response = error_response(413, "请求内容太大")
+            else:
+                try:
+                    if not isinstance(json.loads(raw), dict):
+                        raise ValueError
+                except (UnicodeDecodeError, ValueError):
+                    response = error_response(400, "需要有效的 JSON 对象")
+    if response is None:
+        try:
+            response = await call_next(request)
+        except Exception:
+            LOG.exception("Request failed: %s %s", request.method, path)
+            response = error_response(500, "暂时无法处理，如已尝试写入，请先核对记录")
+    return response_headers(response, request)
+
+
+@app.get("/healthz")
+def health():
+    with db.connection() as conn:
+        conn.execute("SELECT 1")
+    return {"ok": True}
+
+
+def _asset(name):
+    path = WEB / name
+    if not path.is_file():
+        raise HTTPException(404, "未找到接口")
+    return FileResponse(
+        path,
+        media_type=ASSETS[name],
+        headers={"Cache-Control": "private, max-age=86400" if name.endswith(".webp") else "no-cache"},
+    )
+
+
+@app.get("/")
+def index():
+    return _asset("index.html")
+
+
+app.include_router(auth.router)
+app.include_router(api.router)
+app.include_router(mcp.router)
+
+
+@app.get("/{asset}")
+def static_asset(asset: str):
+    if asset not in ASSETS:
+        raise HTTPException(404, "未找到接口")
+    return _asset(asset)

@@ -3,8 +3,15 @@ services:
   body:
     build: .
     init: true
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
       BODY_PASSWORD: ${BODY_PASSWORD:?Set BODY_PASSWORD in .env}
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-loop_body}
+      POSTGRES_USER: ${POSTGRES_USER:-loop_body}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       BODY_LOCAL_VIEW_HOST: ${BODY_LOCAL_VIEW_HOST:-}
       BODY_SECURE_COOKIE: ${BODY_SECURE_COOKIE:-false}
       BODY_MCP_TOKEN: ${BODY_MCP_TOKEN:-}
@@ -22,15 +29,33 @@ services:
     ports:
       - "127.0.0.1:${BODY_PORT:-8732}:8732"
     volumes:
-      - ./runtime:/runtime
+      - ./runtime:/runtime:ro
       - ./runtime/img:/library-local:ro
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8732/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8732/healthz', timeout=3).close()"]
       interval: 10s
       start_period: 5s
       start_interval: 2s
       timeout: 4s
       retries: 4
+  db:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-loop_body}
+      POSTGRES_USER: ${POSTGRES_USER:-loop_body}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TZ: Asia/Shanghai
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

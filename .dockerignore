@@ -11,3 +11,6 @@ lib/client.js
 *.db-*
 *.sqlite*
 *.zip
+__pycache__
+.pytest_cache
+.venv

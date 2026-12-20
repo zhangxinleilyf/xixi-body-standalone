@@ -1,0 +1,336 @@
+"""FastAPI endpoints used by the existing React dashboard."""
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import re
+from unicodedata import normalize
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+from . import assessment, fitness, records, repo
+from .auth import require_user
+from .db import connection
+from .energy_targets import macro_kcal
+
+router = APIRouter()
+PANEL = "/api/plugins/xixi-body"
+DATA = Path(__file__).resolve().parents[1] / "data"
+FOOD_REFERENCE = json.loads((DATA / "food-reference.json").read_text(encoding="utf-8"))["foods"]
+
+
+def file_index(subdir=""):
+    result = {}
+    roots = [DATA / "img"]
+    if root := os.getenv("BODY_LIBRARY_IMAGE_DIR"):
+        roots.append(Path(root))
+    for root in roots:
+        directory = root / subdir
+        if directory.is_dir():
+            for file in directory.iterdir():
+                if file.is_file() and file.suffix.lower() == ".jpg":
+                    result[normalize("NFC", file.name)] = file
+    return result
+
+
+IMAGES = file_index()
+FOOD_IMAGES = file_index("food")
+STEMS = {name[:-4]: path for name, path in FOOD_IMAGES.items()}
+
+
+def image_url(path, food=False):
+    return ("/ui/img/food/" if food else "/ui/img/") + quote(path.name, safe="") if path else None
+
+
+def exercise_image(name):
+    file = IMAGES.get(normalize("NFC", name) + ".jpg")
+    if not file and re.match(r"跑步机坡走\s*[（(]", name):
+        file = IMAGES.get("跑步机坡走.jpg")
+    return image_url(file)
+
+
+@lru_cache(maxsize=2048)
+def food_image(name):
+    raw = normalize("NFC", name or "")
+    clean = re.sub(r"[（(][^）)]*[）)]", "", raw)
+    clean = re.sub(r"^(瑞幸|星巴克|麦当劳|肯德基|必胜客)", "", clean)
+    clean = re.sub(r"超大杯|大杯|中杯|小杯|无糖|不加糖|加冰|去冰|[\s·,，、]", "", clean)
+    clean = re.sub(r"[丁片丝块份杯碗个根张]$", "", clean)
+    hit = STEMS.get(raw) or STEMS.get(clean)
+    if not hit and re.search(r"蛋白粉|蛋白棒|蛋白饮|增肌粉", clean):
+        return None
+    if not hit and clean in ("卤蛋", "咸蛋", "蒸蛋", "炖蛋", "茶叶蛋", "水煮蛋"):
+        hit = STEMS.get("鸡蛋")
+    if not hit:
+        for size in range(min(6, len(clean)), 1, -1):
+            substrings = {clean[start:start + size] for start in range(len(clean) - size + 1)}
+            matches = [stem for stem in STEMS if any(part in stem for part in substrings)]
+            if matches:
+                hit = STEMS[min(matches, key=len)]
+                break
+    return image_url(hit, True)
+
+
+def food_key(name):
+    return normalize("NFKC", name).strip().lower()
+
+
+def food_catalog(owner, term, page, filter_name):
+    rows = {
+        food_key(food["name"]): {**food, "nutritionSource": "系统原有参考值"}
+        for food in repo.search_foods(owner, "", -1)
+    }
+    for name, values in FOOD_REFERENCE.items():
+        rows.setdefault(food_key(name), {"name": name, **values})
+    for name, file in STEMS.items():
+        rows.setdefault(food_key(name), {"name": name})["image"] = image_url(file, True)
+    query = food_key(term)
+    matches = []
+    for key, row in rows.items():
+        if any(query in food_key(value) for value in (row["name"], row.get("alias")) if value):
+            matches.append({
+                **row, "catalogKey": key,
+                "hasNutrition": all(isinstance(row.get(field), (int, float))
+                                    for field in ("kcal", "protein", "carbs", "fat")),
+            })
+    counts = {
+        "all": len(matches),
+        "pending": sum(not row["hasNutrition"] for row in matches),
+        "noImage": sum(not row.get("image") for row in matches),
+    }
+    results = [
+        row for row in matches if filter_name == "all"
+        or (not row["hasNutrition"] if filter_name == "pending" else not row.get("image"))
+    ]
+    results.sort(key=lambda row: row["name"].encode("gb18030"))
+    total = len(results)
+    pages = max(1, (total + 23) // 24)
+    page = min(page, pages)
+    return {"foods": results[(page - 1) * 24:page * 24], "page": page,
+            "pages": pages, "total": total, "counts": counts}
+
+
+def bounded_int(value, fallback, lo, hi):
+    match = re.match(r"^\s*[+-]?\d+", value or "")
+    parsed = int(match.group()) if match else fallback
+    return min(hi, max(lo, parsed or fallback))
+
+
+def reply(result, status=200):
+    return JSONResponse(result, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+def change_result(result):
+    return reply(result, 200 if result.get("ok") else 404)
+
+
+def panel_date(request):
+    value = request.query_params.get("date") or repo.local_date()
+    if not records.valid_date(value):
+        raise HTTPException(422, "无效日期")
+    return value
+
+
+def panel_reads(endpoint, owner, date, query):
+    if endpoint == "day":
+        day = repo.day_summary(owner, date)
+        for meal in day["meals"].values():
+            for item in meal["items"]:
+                item["image"] = food_image(item["food_name"])
+        return {"day": day, **repo.body_at(owner, date), "recent": repo.daily_series(owner, 7, date)}
+    if endpoint == "workout":
+        day = repo.workout_day(owner, date)
+        for training in day["workouts"]:
+            for exercise in training["exercises"]:
+                exercise["image"] = exercise_image(exercise["name"])
+        return {"workout": day}
+    if endpoint == "week":
+        return {"week": repo.week_summary(owner, date)}
+    if endpoint == "history":
+        month = query.get("month") or repo.local_date()[:7]
+        if not records.valid_date(month + "-01"):
+            raise HTTPException(422, "无效月份")
+        return {"month": month, "days": repo.history(owner, month)}
+    if endpoint == "weight":
+        return {"weight": repo.weight_series(owner, bounded_int(query.get("days"), 30, 1, 3650))}
+    if endpoint == "exercises":
+        return {"exercises": [{**row, "image": exercise_image(row["name"])}
+                              for row in repo.list_exercises(owner, query.get("q", ""))]}
+    if endpoint == "foods":
+        return {"foods": [{**row, "image": food_image(row["name"])}
+                          for row in repo.search_foods(owner, query.get("q", ""), 50)]}
+    if endpoint == "food-library":
+        term, page, filter_name = query.get("q", "").strip(), query.get("page", "1"), query.get("filter", "all")
+        if len(term) > 120 or not re.fullmatch(r"[1-9][0-9]{0,5}", page) or filter_name not in ("all", "pending", "noImage"):
+            raise HTTPException(422, "请检查搜索词、筛选条件或页码")
+        return food_catalog(owner, term, int(page), filter_name)
+    if endpoint == "profile":
+        weight = repo.latest_weight(owner)
+        return {"profile": repo.get_profile(owner), "weight_kg": weight["weight_kg"] if weight else None,
+                "target": repo.get_target(owner), "energy": repo.energy(owner)}
+    if endpoint == "stats":
+        weeks = bounded_int(query.get("weeks"), 8, 2, 52)
+        today = repo.local_date()
+        return {
+            "kpi": repo.week_kpi(owner, date), "parts": repo.part_volume(owner, date, weeks),
+            "progress": repo.exercise_progress(owner, weeks), "weight": repo.weight_series(owner, 30),
+            "energy": repo.energy(owner), "profile": repo.get_profile(owner), "target": repo.get_target(owner),
+            "days": repo.daily_series(owner, 14), "macros": repo.week_macros(owner),
+            "body": repo.body_series(owner, 30), "physique": fitness.physique_trend(owner),
+            "meals": repo.meal_split(owner, repo.week_range(today)["from"], today),
+        }
+    if endpoint == "assessment":
+        period = "month" if query.get("range") == "month" else "week"
+        facts = assessment.assessment_facts(owner, period)
+        return {"facts": facts, "text": assessment.facts_text(facts), "saved": assessment.latest_assessment(owner),
+                "history": assessment.assessment_history(owner)}
+    if endpoint == "health":
+        with connection() as conn:
+            counts = {name: conn.execute(f"SELECT count(*) AS n FROM {table} WHERE owner_id=%s",
+                                         (owner,)).fetchone()["n"]
+                      for name, table in (("meals", "meal_entry"), ("workouts", "workout"),
+                                          ("exercises", "exercise"), ("foods", "food"))}
+            return {"db": True, "schema": 1, **counts}
+    raise HTTPException(404, "未知接口")
+
+
+@router.get(PANEL + "/ui/img/{name:path}")
+def panel_image(name: str, user=Depends(require_user)):
+    parts = name.split("/")
+    if len(parts) == 1:
+        file = IMAGES.get(normalize("NFC", parts[0]))
+    elif len(parts) == 2 and parts[0] == "food":
+        file = FOOD_IMAGES.get(normalize("NFC", parts[1]))
+    else:
+        file = None
+    if not file or not file.is_file():
+        raise HTTPException(404, "没有这张图")
+    return FileResponse(file, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get(PANEL + "/{endpoint}")
+def panel_get(request: Request, endpoint: str, user=Depends(require_user)):
+    return reply({"ok": True, **panel_reads(endpoint, user["owner_id"], panel_date(request), request.query_params)})
+
+
+def target_update(owner, body):
+    fields = ("kcal", "protein", "carbs", "fat")
+    protect, refill = body.get("protected"), body.get("workoutRefill")
+    fraction, ratios, offsets = (body.get(key) for key in ("refillFraction", "ratios", "goalOffsets"))
+    manual = protect is True or any(key in body for key in fields)
+    values = {key: body.get(key) for key in fields}
+    invalid = ("protected" in body and type(protect) is not bool
+        or "workoutRefill" in body and type(refill) is not bool
+        or "refillFraction" in body and not records.number(fraction, 0, 1)
+        or "goalOffsets" in body and (not isinstance(offsets, dict) or set(offsets) != {"cut", "maintain", "bulk"}
+            or not all(records.number(offsets[key], -30 if key == "maintain" else 0, 30) for key in offsets))
+        or "weeklyPlan" in body)
+    if "ratios" in body:
+        invalid = invalid or (protect is False or any(key in body for key in fields)
+            or not isinstance(ratios, dict) or set(ratios) != set(fields[1:])
+            or not all(records.number(ratios[key], 0, 30 if key == "carbs" else 10) for key in fields[1:])
+            or not any(ratios.values()))
+        if not invalid and not repo.latest_weight(owner):
+            raise HTTPException(422, "请先记录体重，再用克／公斤设置目标")
+    elif protect is not False and manual:
+        invalid = invalid or any(not records.number(values[key], 0, 5000) for key in fields[1:])
+        if not invalid:
+            original_kcal = values["kcal"]
+            values = {key: repo.round1(values[key]) for key in fields[1:]}
+            kcal = repo.round1(macro_kcal(values))
+            if "kcal" in body and (not records.number(original_kcal, 1, 30000) or abs(original_kcal - kcal) > .05):
+                raise HTTPException(422, "热量与碳水、蛋白质和脂肪不一致。请只提交三项克数，热量由系统计算。")
+            invalid = not records.number(kcal, 1, 30000)
+            values["kcal"] = kcal
+    if invalid or all(option is None for option in (protect, refill, fraction, ratios, offsets)) and not manual:
+        raise HTTPException(422, "请填写有效的热量、营养目标或回补比例")
+    repo.update_target(owner, {"manual": values if manual else None, "protect": protect, "workoutRefill": refill,
+                               "ratios": ratios, "refillFraction": fraction, "goalOffsets": offsets})
+    return {"target": repo.get_target(owner)}
+
+
+def profile_update(owner, body):
+    for field, choices in (("sex", ("female", "male")), ("goal", ("cut", "maintain", "bulk")),
+                           ("activity", ("sedentary", "light", "active"))):
+        if body.get(field) is not None and body[field] not in choices:
+            raise HTTPException(422, "请检查个人资料")
+    if body.get("birth_year") is not None and type(body["birth_year"]) is not int:
+        raise HTTPException(422, "请检查个人资料")
+    birthday = body.get("birth_date")
+    if birthday is not None and (not records.valid_date(birthday) or not "1900-01-01" <= birthday <= repo.local_date()):
+        raise HTTPException(422, "请检查出生日期")
+    ranges = (("birth_year", 1900, int(repo.local_date()[:4])),
+              ("height_cm", 50, 280), ("target_weight", 20, 500), ("weight_kg", 20, 500))
+    if not all(records.optional(body.get(key), lo, hi) for key, lo, hi in ranges):
+        raise HTTPException(422, "请检查个人资料")
+    patch = {key: body[key] for key in ("sex", "birth_year", "birth_date", "height_cm", "activity", "goal", "target_weight") if key in body}
+    return {"profile": repo.set_profile(owner, patch, body.get("weight_kg")), "target": repo.get_target(owner)}
+
+
+@router.api_route(PANEL + "/{endpoint:path}", methods=["POST", "PATCH", "PUT", "DELETE"])
+def panel_write(request: Request, endpoint: str, body: dict | None = None, user=Depends(require_user)):
+    body = body or {}
+    owner, method, date = user["owner_id"], request.method, panel_date(request)
+    match = re.fullmatch(r"(entries|sets)/(\d+)", endpoint)
+    if match and method in ("PATCH", "DELETE"):
+        kind, identifier = match.groups()
+        patch = {**body, "id": int(identifier), "action": "delete" if method == "DELETE" else "update"}
+        if kind == "entries":
+            if not records.valid_meal(body):
+                raise HTTPException(422, "请检查食物份量和单位")
+            return change_result(repo.fix_meal(owner, patch))
+        if not records.valid_set(body, True):
+            raise HTTPException(422, "请检查重量、次数和 RPE")
+        return change_result(repo.fix_workout_set(owner, patch))
+    if endpoint == "sets" and method == "POST":
+        if type(body.get("workoutId")) is not int or not records.text(body.get("name")) or not records.valid_set(body):
+            raise HTTPException(422, "请检查训练组信息")
+        return change_result(repo.add_set(owner, body))
+    if endpoint == "target" and method == "PUT":
+        return reply({"ok": True, **target_update(owner, body)})
+    if endpoint == "profile" and method == "PATCH":
+        return reply({"ok": True, **profile_update(owner, body)})
+    if endpoint in ("assessment", "assessment/draft") and method == "POST":
+        period = body.get("range")
+        if period not in ("week", "month"):
+            raise HTTPException(422, "请选择周或月")
+        if endpoint == "assessment/draft":
+            return reply({"ok": True, **fitness.review_draft(owner, period)})
+        if not records.text(body.get("content"), 3000):
+            raise HTTPException(422, "请输入 1 至 3000 字的复盘")
+        facts = assessment.assessment_facts(owner, period)
+        source = body.get("source")
+        identifier = assessment.save_assessment(owner, {"kind": period, "from": facts["from"], "to": facts["to"],
+                                                   "facts": facts, "content": body["content"].strip(),
+                                                   "model": source if source in ("local-ai", "local-summary") else None})
+        return reply({"ok": True, "id": identifier}, 201)
+    if endpoint == "body" and method == "DELETE":
+        return change_result(repo.delete_body(owner, date))
+    match = re.fullmatch(r"workouts/(\d+)", endpoint)
+    if match and method == "DELETE":
+        return change_result(repo.delete_workout(owner, int(match[1])))
+    raise HTTPException(405, "不支持这个操作")
+
+
+@router.get("/api/v1/meal-templates")
+def template_get(user=Depends(require_user)):
+    return reply({"ok": True, "templates": records.templates(user["owner_id"])})
+
+
+@router.post("/api/v1/meal-templates")
+def template_post(body: dict, user=Depends(require_user)):
+    return reply({"ok": True, "template": records.create_template(user["owner_id"], body)}, 201)
+
+
+@router.delete("/api/v1/meal-templates/{template_id}")
+def template_delete(template_id: int, user=Depends(require_user)):
+    records.delete_template(user["owner_id"], template_id)
+    return reply({"ok": True})
+
+
+@router.post("/api/v1/{kind}")
+def record_post(request: Request, kind: str, body: dict, user=Depends(require_user)):
+    status, result = records.record(user["owner_id"], kind, request.headers.get("idempotency-key"), body)
+    return reply(result, status)

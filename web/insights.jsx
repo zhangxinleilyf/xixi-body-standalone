@@ -277,7 +277,7 @@ function NoteForm({ range, close }) {
 }
 
 export function Review() {
-  const { user } = useApp();
+  const { user, photo } = useApp();
   const [range, setRange] = useState('week');
   const [note, setNote] = useState(false);
   const state = useData('/assessment?range=' + range);
@@ -291,7 +291,7 @@ export function Review() {
       const total = parts.reduce((n, [, count]) => n + count, 0);
       return <div className="stack">
         <section className="card review-main">
-          <img src="/cycle.webp" alt=""/>
+          {photo && <img src={photo} alt=""/>}
           <div className="card-head"><h2>{shortDate(f.from)} 至 {shortDate(f.to)}</h2><small>{f.days} 天饮食记录</small></div>
           <div className="columns-4 kpis">
             <Kpi label="日均摄入" value={f.days ? fmt(f.intake, 0) : '—'} unit="kcal"/>

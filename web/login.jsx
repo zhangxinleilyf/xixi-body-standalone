@@ -4,7 +4,10 @@ import { request, useAction, formValues } from './api';
 import { Brand, Button, Field, Modal, PasswordInput, Message } from './ui';
 import './login-guard.css';
 
-const scenes = ['/trail.webp?v=river-run', '/strength.webp', '/cycle.webp'];
+const scenes = [
+  '/trail.webp?v=river-run', '/climb.webp', '/strength.webp',
+  '/coast.webp', '/cycle.webp', '/stretch.webp'
+];
 
 function LoginHero() {
   const images = useRef([]);

@@ -25,6 +25,19 @@ const pages = {
   users: ['用户管理', UsersRound, Users]
 };
 const mainNav = ['home', 'training', 'trends', 'history', 'review', 'library', 'foods'];
+const photos = {
+  home: { male: '/trail.webp?v=river-run', female: '/coast.webp' },
+  training: { male: '/strength.webp', female: '/climb.webp' },
+  review: { male: '/cycle.webp', female: '/stretch.webp' }
+};
+
+function pagePhoto(page, sex, date) {
+  if (!photos[page] || sex === undefined) return null;
+  if (sex === 'female' || sex === 'male') return photos[page][sex];
+  // 未设置时，训练页与另外两页交错展示，按记录日期轮换。
+  const evenDay = (Date.parse(date) / 86400000) % 2 === 0;
+  return evenDay === (page === 'training') ? photos[page].female : photos[page].male;
+}
 const quick = [
   ['meal', '饮食', '记录食物和份量', Utensils],
   ['training', '训练', '添加动作和训练组', Dumbbell],
@@ -132,6 +145,7 @@ export default function Dashboard({ user, setUser }) {
   const theme = useTheme(user.username);
   const [route, setRoute] = useState(readRoute);
   const [revision, setRevision] = useState(0);
+  const [profileSex, setProfileSex] = useState();
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const canManage = user.role === 'admin' && !user.readOnly;
@@ -146,10 +160,11 @@ export default function Dashboard({ user, setUser }) {
     setToast({ message });
   }
   useEffect(() => {
-    if (user.readOnly || user.role !== 'member') return;
     const controller = new AbortController();
     request('/profile', { signal: controller.signal }).then(({ profile, weight_kg }) => {
-      if (!controller.signal.aborted && !profile) {
+      if (controller.signal.aborted) return;
+      setProfileSex(current => current === undefined ? profile?.sex ?? null : current);
+      if (!user.readOnly && user.role === 'member' && !profile) {
         setModal(current => current ?? { type: 'profile', onboarding: true, weight: weight_kg });
       }
     }).catch(error => {
@@ -176,7 +191,9 @@ export default function Dashboard({ user, setUser }) {
     const timer = setTimeout(() => setToast(''), 2500);
     return () => clearTimeout(timer);
   }, [toast]);
-  return <AppContext.Provider value={{ user, theme, page, date: route.date, canManage, setUser, go, modal, open, close, done, revision }}>
+  const photo = pagePhoto(page, profileSex, route.date);
+  return <AppContext.Provider value={{ user, theme, page, date: route.date, photo, setProfileSex,
+    canManage, setUser, go, modal, open, close, done, revision }}>
     <Navigation/>
     <main className="frame content" key={page}><View/></main>
     <Overlay key={modal?.type}/>

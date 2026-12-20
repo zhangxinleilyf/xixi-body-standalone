@@ -46,21 +46,25 @@ function EnergyRing({ day }) {
 }
 
 function Nutrition({ day }) {
-  const { go } = useApp();
+  const { go, photo } = useApp();
   const { totals, target, remaining } = day;
   return <section className="nutrition" aria-label="热量及营养目标">
-    <img className="runner" src="/trail.webp?v=river-run" alt=""/>
+    {photo && <img className="runner" src={photo} alt=""/>}
     <div className="energy-main">
       <EnergyRing day={day}/>
       <div className="energy-info">
         <div className="between">
-          <div><h2>{remaining >= 0 ? '剩余热量' : '超出目标'}</h2>
-            <strong>{fmt(Math.abs(remaining), 0)} <small>kcal</small></strong>
+          <div><h2>{remaining == null ? '尚无热量目标' : remaining >= 0 ? '剩余热量' : '超出目标'}</h2>
+            {remaining != null && <strong>{fmt(Math.abs(remaining), 0)} <small>kcal</small></strong>}
           </div>
           <IconButton icon={Settings2} label="查看与设置目标" onClick={() => go('settings')}/>
         </div>
         <div className="energy-label"><Target size={16}/>每日目标 {fmt(target.kcal, 0)} kcal</div>
-        <p>{target.added ? '已含训练回补 ' + target.added + ' kcal' : '按基础营养目标计算'}</p>
+        <p>{target.kcal == null ? '请完善身体资料或设置目标'
+          : target.protected ? '使用自定义目标'
+          : target.added ? '已含训练回补 ' + fmt(target.added) + ' kcal'
+          : target.refillStatus === 'uncertain-duration' ? '训练时长不完整，未自动回补'
+          : '按基础营养目标计算'}</p>
       </div>
     </div>
     <div className="macro-row">{nutrients.map(([key, label, color]) =>
@@ -270,7 +274,7 @@ function Exercise({ ex, workout }) {
 }
 
 export function Training() {
-  const { date, open, go, user } = useApp();
+  const { date, open, go, user, photo } = useApp();
   const state = useData('/workout?date=' + date);
   const stats = useData('/stats?weeks=2&date=' + date);
   const parts = stats.data?.parts?.at(-1)?.parts ?? {};
@@ -282,7 +286,7 @@ export function Training() {
         <Kpi label="有效组数" value={day.sets} unit="组"/>
         <Kpi label="训练容量" value={fmt(day.volume * 1000)} unit="kg"/>
         <Kpi label="估算消耗" value={fmt(day.burn?.kcal)} unit="kcal"/>
-        <img src="/strength.webp" alt=""/>
+        {photo && <img src={photo} alt=""/>}
       </div>
       {day.workouts.length === 0 && <div className="card"><Empty icon={Dumbbell} title="这一天还没有训练记录"
         note="从动作库选一个动作，或直接输入动作名称。"
