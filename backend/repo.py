@@ -49,6 +49,7 @@ def latest_weight(owner="master", date=None):
 
 @transactional
 def set_profile(owner, patch, weight=None):
+    one("SELECT owner_id FROM standalone_user WHERE owner_id=? FOR UPDATE", owner)
     keys = ("sex", "birth_year", "height_cm", "activity", "goal", "target_weight", "birth_date")
     current = {**(get_profile(owner) or {}), **patch}
     if current.get("birth_date"):
@@ -63,7 +64,8 @@ def set_profile(owner, patch, weight=None):
 
 
 def body_at(owner, date):
-    return {"body": one("""SELECT weight_kg AS weight,body_fat,waist_cm AS waist,note FROM body_metric
+    return {"body": one("""SELECT weight_kg AS weight,body_fat,waist_cm AS waist,note,
+            chest_cm AS chest,arm_cm AS arm,hip_cm AS hip,thigh_cm AS thigh FROM body_metric
             WHERE owner_id=? AND local_date=?""", owner, date),
         "weighIns": rows("""SELECT weight_kg AS weight,local_date AS date FROM body_metric
             WHERE owner_id=? AND local_date<=? AND weight_kg IS NOT NULL ORDER BY local_date DESC LIMIT 2""", owner, date)}
@@ -71,15 +73,22 @@ def body_at(owner, date):
 
 def log_body(owner, date, patch=None):
     patch = patch or {}
-    weight, fat, waist = (round1(patch[key]) if patch.get(key) is not None else None for key in ("weight", "body_fat", "waist"))
+    values = [round1(patch[key]) if patch.get(key) is not None else None
+              for key in ("weight", "body_fat", "waist", "chest", "arm", "hip", "thigh")]
     note = patch.get("note")
-    saved = one("""INSERT INTO body_metric(owner_id,local_date,weight_kg,body_fat,waist_cm,note,created_at)
-        VALUES (?,?,?,?,?,COALESCE(?,''),?) ON CONFLICT(owner_id,local_date) DO UPDATE SET
+    saved = one("""INSERT INTO body_metric(owner_id,local_date,weight_kg,body_fat,waist_cm,
+        chest_cm,arm_cm,hip_cm,thigh_cm,note,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,COALESCE(?,''),?) ON CONFLICT(owner_id,local_date) DO UPDATE SET
         weight_kg=COALESCE(excluded.weight_kg,body_metric.weight_kg),
         body_fat=COALESCE(excluded.body_fat,body_metric.body_fat),
         waist_cm=COALESCE(excluded.waist_cm,body_metric.waist_cm),
-        note=COALESCE(?,body_metric.note) RETURNING weight_kg AS weight,body_fat AS fat,waist_cm AS waist,note""",
-        owner, date, weight, fat, waist, note, now(), note)
+        chest_cm=COALESCE(excluded.chest_cm,body_metric.chest_cm),
+        arm_cm=COALESCE(excluded.arm_cm,body_metric.arm_cm),
+        hip_cm=COALESCE(excluded.hip_cm,body_metric.hip_cm),
+        thigh_cm=COALESCE(excluded.thigh_cm,body_metric.thigh_cm),
+        note=COALESCE(?,body_metric.note) RETURNING weight_kg AS weight,body_fat AS fat,waist_cm AS waist,
+        chest_cm AS chest,arm_cm AS arm,hip_cm AS hip,thigh_cm AS thigh,note""",
+        owner, date, *values, note, now(), note)
     return {"date": date, **saved}
 
 
@@ -94,7 +103,8 @@ def delete_body(owner, date):
 
 def body_series(owner, days=30):
     end = local_date()
-    return rows("""SELECT local_date AS date,weight_kg AS kg,body_fat AS fat,waist_cm AS waist FROM body_metric
+    return rows("""SELECT local_date AS date,weight_kg AS kg,body_fat AS fat,waist_cm AS waist,
+        chest_cm AS chest,arm_cm AS arm,hip_cm AS hip,thigh_cm AS thigh FROM body_metric
         WHERE owner_id=? AND local_date BETWEEN ? AND ? ORDER BY local_date""", owner, add_days(end, 1 - max(1, days)), end)
 
 

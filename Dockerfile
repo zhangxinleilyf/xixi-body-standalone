@@ -17,7 +17,7 @@ COPY --from=build /app/node_modules/@fontsource-variable/manrope/LICENSE ./licen
 COPY --from=build /app/node_modules/lucide-react/LICENSE ./licenses/lucide.txt
 COPY --from=build /app/node_modules/react/LICENSE ./licenses/react.txt
 COPY --from=build /app/node_modules/react-dom/LICENSE ./licenses/react-dom.txt
-COPY --from=build /app/web/index.html /app/web/app.js /app/web/app.css /app/web/mark.svg ./web/
+COPY --from=build /app/web/index.html /app/web/app.js /app/web/app.css /app/web/mark.svg /app/web/mark.png ./web/
 COPY --from=build /app/web/*.webp ./web/
 USER body
 EXPOSE 8732

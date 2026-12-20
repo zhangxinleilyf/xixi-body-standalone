@@ -23,7 +23,7 @@
 .account-menu > div { padding: 8px 14px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .account-menu small, .quick-list small { display: block; margin-top: 2px; }
 .account-menu button { width: 100%; }
-.mobile-nav { display: none; }
+.mobile-nav, .account .mobile-agent-scan { display: none; }
 .content { padding-block: 34px 64px; animation: rise .22s ease-out; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .page-header p { color: var(--muted); font-size: 14px; margin-top: 5px; }
@@ -79,6 +79,7 @@
 @media (max-width: 840px) {
   .frame { width: calc(100% - 36px); }
   .desktop-nav { display: none; }
+  .account .mobile-agent-scan { display: inline-grid; }
   .bar-inner { min-height: 65px; }
   .account-name { display: block; max-width: 92px; }
   .content { padding-top: 23px; padding-bottom: calc(110px + env(safe-area-inset-bottom)); }

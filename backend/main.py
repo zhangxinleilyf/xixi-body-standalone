@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
-from . import api, auth, db, mcp, phone
+from . import agent_connections, api, auth, db, mcp, oauth, oauth_pairing, phone
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -19,6 +19,7 @@ ASSETS = {
     "app.js": "text/javascript",
     "app.css": "text/css",
     "mark.svg": "image/svg+xml",
+    "mark.png": "image/png",
     **{f"{name}.webp": "image/webp" for name in ("trail", "climb", "strength", "coast", "cycle", "stretch")},
 }
 LOG = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
     "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
         "font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
         "form-action 'self'; object-src 'none'"
     ),
@@ -62,7 +63,10 @@ def error_response(status, message):
 @app.exception_handler(HTTPException)
 async def http_error(request, error):
     defaults = {"Not Found": "未找到接口", "Method Not Allowed": "不支持这个操作"}
-    return error_response(error.status_code, defaults.get(error.detail, error.detail))
+    response = error_response(error.status_code, defaults.get(error.detail, error.detail))
+    if error.headers:
+        response.headers.update(error.headers)
+    return response
 
 
 @app.exception_handler(RequestValidationError)
@@ -77,17 +81,20 @@ def reject_request(request):
     origin = request.app.state.public_origin
     incoming_origin = headers.get("origin")
     safe_method = method in {"GET", "HEAD"}
+    agent_mcp = path == "/mcp/agent"
+    oauth_client = method == "POST" and path in {"/oauth/register", "/oauth/token"}
     if origin:
         expected = f"https://{origin.netloc}"
         if (
             headers.get("host") != origin.netloc
             or (request.url.scheme != "https" and headers.get("x-forwarded-proto") != "https")
-            or (incoming_origin != expected and (not safe_method or incoming_origin is not None))
+            or (incoming_origin != expected and (incoming_origin is not None or not (safe_method or agent_mcp or oauth_client)))
         ):
             return error_response(403, "公网模式只接受配置域名的 HTTPS 同源请求")
-        if path == "/mcp" or "authorization" in headers:
+        oauth_token = method == "POST" and path == "/oauth/token"
+        if path == "/mcp" or ("authorization" in headers and not (agent_mcp or oauth_token)):
             return error_response(404, "未找到接口")
-    if path.startswith("/api/") or path == "/mcp":
+    if path.startswith("/api/") or path == "/mcp" or agent_mcp:
         try:
             supplied = urlsplit(incoming_origin) if incoming_origin else None
         except ValueError:
@@ -164,6 +171,9 @@ def index():
 
 
 app.include_router(auth.router)
+app.include_router(agent_connections.router)
+app.include_router(oauth.router)
+app.include_router(oauth_pairing.router)
 app.include_router(api.router)
 app.include_router(mcp.router)
 

@@ -20,8 +20,8 @@ export function setApiUser(user) {
   activeUser = user?.username;
 }
 
-export async function request(path, { method = 'GET', data, signal, key } = {}) {
-  const headers = {};
+export async function request(path, { method = 'GET', data, signal, key, headers: extraHeaders } = {}) {
+  const headers = { ...extraHeaders };
   if (activeUser) headers['X-Body-User'] = activeUser;
   if (data != null) headers['Content-Type'] = 'application/json';
   if (key) headers['Idempotency-Key'] = key;

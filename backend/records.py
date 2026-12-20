@@ -87,7 +87,8 @@ def valid_record(kind, data):
             for item in exercises
         )
     if kind == "body":
-        metrics = (("weight", 20, 500), ("body_fat", 0, 90), ("waist", 20, 350))
+        metrics = (("weight", 20, 500), ("body_fat", 0, 90), ("waist", 20, 350),
+                   ("chest", 20, 350), ("arm", 5, 150), ("hip", 20, 350), ("thigh", 10, 200))
         return any(data.get(key) is not None for key, _, _ in metrics) and all(
             optional(data.get(key), lo, hi) for key, lo, hi in metrics
         )

@@ -176,6 +176,16 @@ CREATE TABLE IF NOT EXISTS standalone_user (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ix_user_username ON standalone_user (lower(username));
 
+CREATE TABLE IF NOT EXISTS library_image (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('food','exercise')),
+  item_key TEXT NOT NULL,
+  jpeg BYTEA NOT NULL CHECK (octet_length(jpeg) BETWEEN 1 AND 1048576),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (owner_id, kind, item_key)
+);
+
 CREATE TABLE IF NOT EXISTS standalone_session (
   token_hash TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
@@ -183,6 +193,56 @@ CREATE TABLE IF NOT EXISTS standalone_session (
   expires_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_owner ON standalone_session(owner_id);
+
+CREATE TABLE IF NOT EXISTS agent_connection (
+  id UUID PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+  agent TEXT NOT NULL CHECK (agent IN ('codex', 'workbuddy', 'claude-code', 'antigravity', 'doubao', 'deepseek-harness')),
+  scopes TEXT[] NOT NULL CHECK (cardinality(scopes) BETWEEN 1 AND 2 AND scopes <@ ARRAY['read', 'write']),
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  revoked_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS agent_connection_owner ON agent_connection(owner_id, created_at DESC);
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid = 'agent_connection'::regclass
+      AND conname = 'agent_connection_agent_check'
+      AND pg_get_constraintdef(oid) NOT LIKE '%chatgpt%'
+  ) THEN
+    ALTER TABLE agent_connection DROP CONSTRAINT agent_connection_agent_check;
+    ALTER TABLE agent_connection ADD CONSTRAINT agent_connection_agent_check
+      CHECK (agent IN ('codex', 'workbuddy', 'claude-code', 'antigravity', 'doubao', 'deepseek-harness', 'chatgpt'));
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS oauth_client (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  redirects TEXT[] NOT NULL
+);
+
+ALTER TABLE oauth_client ADD COLUMN IF NOT EXISTS auth_method TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE oauth_client ADD COLUMN IF NOT EXISTS secret_hash TEXT;
+
+CREATE TABLE IF NOT EXISTS oauth_pairing (
+  id UUID PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES oauth_client(id) ON DELETE CASCADE,
+  redirect_uri TEXT NOT NULL,
+  state TEXT,
+  code_challenge TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  scopes TEXT[] NOT NULL,
+  scan_hash TEXT NOT NULL,
+  poll_hash TEXT NOT NULL UNIQUE,
+  code_hash TEXT UNIQUE,
+  owner_id TEXT REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+  expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oauth_pairing_expiry ON oauth_pairing(expires_at);
 
 CREATE TABLE IF NOT EXISTS standalone_phone_identity (
   phone TEXT PRIMARY KEY,
@@ -206,6 +266,10 @@ CREATE TABLE IF NOT EXISTS standalone_request (
 
 -- Additive nutrition settings; keep saved gram targets intact.
 ALTER TABLE profile ADD COLUMN IF NOT EXISTS birth_date TEXT;
+ALTER TABLE body_metric ADD COLUMN IF NOT EXISTS chest_cm DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS arm_cm DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS hip_cm DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS thigh_cm DOUBLE PRECISION;
 ALTER TABLE diet_target ADD COLUMN IF NOT EXISTS macro_ratios JSONB;
 ALTER TABLE diet_preferences ADD COLUMN IF NOT EXISTS refill_fraction DOUBLE PRECISION NOT NULL DEFAULT 0.5;
 ALTER TABLE diet_preferences ADD COLUMN IF NOT EXISTS goal_offsets JSONB NOT NULL DEFAULT '{}'::jsonb;

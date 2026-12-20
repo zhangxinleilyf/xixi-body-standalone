@@ -5,6 +5,7 @@ import { request, setApiUser } from './api';
 import { Button, Brand } from './ui';
 import Login from './login';
 import Dashboard from './dashboard';
+import { AgentPairing, pairingFromUrl } from './agent-pairing';
 import './styles.css';
 import './shell.css';
 import './journal.css';
@@ -33,6 +34,7 @@ const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('
 function App() {
   const [session, setSession] = useState(null);
   const [notice, setNotice] = useState('');
+  const [pairing, setPairing] = useState(() => pairingFromUrl(location.href));
   const refreshId = useRef(0);
   function setUser(user, note = '', broadcast = true) {
     // 登录、退出或改名后，忽略此前启动的会话检查。
@@ -57,8 +59,10 @@ function App() {
     }
     function expired() { setUser(null, '登录已失效，请重新登录', false); }
     function visible() { if (!document.hidden) refresh(); }
+    function pairingChanged() { setPairing(pairingFromUrl(location.href)); }
     refresh();
     window.addEventListener('session-ended', expired);
+    window.addEventListener('hashchange', pairingChanged);
     document.addEventListener('visibilitychange', visible);
     channel?.addEventListener('message', refresh);
     const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
@@ -66,6 +70,7 @@ function App() {
       refreshId.current++;
       clearInterval(timer);
       window.removeEventListener('session-ended', expired);
+      window.removeEventListener('hashchange', pairingChanged);
       document.removeEventListener('visibilitychange', visible);
       channel?.removeEventListener('message', refresh);
     };
@@ -73,6 +78,7 @@ function App() {
   if (!session) return <div className="empty login-loading" role="status" aria-label="正在读取登录状态"><Brand/></div>;
   if (session.error) return <Reconnect/>;
   if (!session.user) return <Login onLogin={setUser} canReadOnly={session.canReadOnly} captchaRequired={session.captchaRequired} canRemember={session.canRemember} phoneAuthEnabled={session.phoneAuthEnabled} notice={notice}/>;
+  if (pairing) return <AgentPairing key={session.user.username + session.user.readOnly} pairing={pairing} user={session.user} onSignOut={() => setUser(null)}/>;
   return <Dashboard key={session.user.username + session.user.readOnly} user={session.user} setUser={setUser}/>;
 }
 

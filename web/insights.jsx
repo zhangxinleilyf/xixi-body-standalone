@@ -7,12 +7,26 @@ import { Kpi } from './journal';
 const colors = ['var(--accent)','#87c3e5','#ffcb70','#84d3b0','#b6a5ed','#ec93a4','#ded5aa','#91a0ad'];
 const signed = value => (value > 0 ? '+' : '') + fmt(value);
 
+const girthLabels = { waist: '腰围', chest: '胸围', arm: '臂围', hip: '臀围', thigh: '大腿围' };
+function historyBody(day) {
+  const parts = Object.entries(girthLabels).filter(([key]) => day[key] != null)
+    .map(([key, label]) => label + ' ' + day[key] + ' cm');
+  if (day.fat != null) parts.unshift('体脂 ' + day.fat + '%');
+  return parts;
+}
+
+function BodySummary({ day }) {
+  const parts = historyBody(day);
+  return <small title={parts.join(' · ')}>{parts.length > 1
+    ? parts.length + ' 项身体指标' : parts[0] || '体重'}</small>;
+}
+
 function WeightPlot({ body }) {
   const { user, open } = useApp();
   const [metric, setMetric] = useState('kg');
   const [selected, setSelected] = useState(null);
-  const names = { kg: '体重', fat: '体脂', waist: '腰围' };
-  const unit = { kg: 'kg', fat: '%', waist: 'cm' }[metric];
+  const names = { kg: '体重', fat: '体脂', ...girthLabels };
+  const unit = { kg: 'kg', fat: '%' }[metric] ?? 'cm';
   const pts = body.filter(p => p[metric] != null);
   const current = pts.find(p => p.date === selected) ?? pts.at(-1);
   const min = Math.min(...pts.map(p => p[metric]));
@@ -23,7 +37,10 @@ function WeightPlot({ body }) {
   const y = p => 50 - (p[metric] - (max + min) / 2) / span * 68;
   return <section className="card">
     <div className="card-head"><h2>身体变化</h2>
-      <Segments label="指标选择" options={names} selected={metric} onChange={v => { setMetric(v); setSelected(null); }}/>
+      <select aria-label="指标选择" style={{ width: 'auto' }} value={metric}
+        onChange={event => { setMetric(event.target.value); setSelected(null); }}>
+        {Object.entries(names).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
     </div>
     {!current ? <Empty icon={Gauge} title={'近 30 天暂无' + names[metric] + '记录'}
       action={!user.readOnly && <Button kind="soft" icon={Plus} onClick={() => open('body')}>记录身体指标</Button>}/> :
@@ -193,7 +210,7 @@ function Calendar({ days, month, setMonth }) {
       {Array.from({ length: count }, (_, i) => {
         const day = month + '-' + String(i + 1).padStart(2, '0');
         const d = byDate.get(day);
-        const dots = d ? Object.keys(marks).filter(key => key === 'body' ? [d.weight, d.waist, d.fat].some(v => v != null) : d[key]) : [];
+        const dots = d ? Object.keys(marks).filter(key => key === 'body' ? d.weight != null || historyBody(d).length : d[key]) : [];
         return <button key={day} type="button" aria-current={date === day ? 'date' : undefined}
           className={day === today() ? 'is-today' : ''} onClick={() => go('home', day)} aria-label={day + ' ' + dots.map(k => marks[k]).join('、')}>
           {i + 1}<span>{dots.map(key => <i key={key} className={'dot ' + key}/>)}</span>
@@ -226,7 +243,7 @@ export function History() {
             </div>
             <div>
               <b>{d.weight != null ? fmt(d.weight) + ' kg' : '—'}</b>
-              <small>{[d.fat != null && d.fat + '%', d.waist != null && d.waist + ' cm'].filter(Boolean).join(' · ') || '体重'}</small>
+              <BodySummary day={d}/>
             </div>
           </button>
           <button className="history-workout" onClick={() => go('training', d.date)} aria-label={'查看' + d.date + '训练'}>

@@ -124,6 +124,46 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 
 ## 可选：身体记录 MCP（Streamable HTTP）
 
+### 按账号添加 AI 助手
+
+登录后打开「AI 助手 → 生成 Codex 令牌」，选择读取或新增权限。创建后复制 MCP 地址和只显示一次的令牌。客户端需要支持 Streamable HTTP 和自定义 `Authorization: Bearer <令牌>`。个人连接使用 `/mcp/agent`，令牌有效期 90 天，可在「AI 助手」中单独撤销。
+
+同一台电脑上的客户端可以使用回环地址。运行在其他设备或云端的客户端需要可达的 HTTPS 地址。公网模式允许专属令牌访问 `/mcp/agent`，仍停用下方的旧版 `/mcp`。
+
+### Codex 扫码授权（通过 ChatGPT 插件）
+
+使用 HTTPS 反向代理提供 Loop Body，按下方公网部署说明配置 `BODY_PUBLIC_MODE=true`
+和 `BODY_PUBLIC_ORIGIN`，再设置 `BODY_MCP_PUBLIC_URL=https://body.example.com/mcp/agent`，
+重建 body 容器。ChatGPT 和手机需要能访问该 HTTPS 地址，手机相机也需要网页的相机访问权限。
+
+在公网版「AI 助手」复制 MCP 服务器 URL。在 ChatGPT 插件页的「添加自定义 MCP 服务器」中填入这个完整地址，身份验证选 OAuth，
+注册方法选动态客户端注册（DCR）。默认申请读取权限，需要新增记录时申请 `read write`。
+连接时使用手机上 Loop Body 右上角的「扫一扫」扫描电脑授权页上的二维码。也可从「更多 → AI 助手」打开扫码。
+二维码自生成起 15 分钟内有效。手机确认后，授权页会自动返回 ChatGPT。连接令牌有效期为 90 天，可在手机或电脑的「AI 助手」中单独撤销。
+
+### 通过 MCP 管理身体档案与每日测量
+
+扫码授权后，读取权限可调用 `get_body_profile` 查看档案，写入权限可调用 `update_body_profile` 更新身高（height_cm）、性别（sex）、出生日期（birth_date）、活动量（activity）、目标体重（target_weight，kg）和目标（goal，cut 减脂、maintain 维持、bulk 增肌）。只提交要修改的字段，修改目标体重不会增加称重记录。
+
+`log_body_metrics` 按日期保存体重（weight，kg）、体脂率（body_fat，百分数）、腰围（waist）、胸围（chest）、臂围（arm）、臀围（hip）和大腿围（thigh）。围度单位为厘米，每天每项一个数值。重试同一请求时复用 requestId，补录其他指标时使用新 requestId。通过 `get_day` 和 `get_body_trend` 查看当日数据和趋势。
+
+### 通过 MCP 补充动作库和食物库配图
+
+沿用扫码授权。只读连接可调用 `list_missing_images`，设置 `library` 为 `exercise` 或 `food`。支持按 `query` 搜索，用 `offset`、`limit` 分页。返回清单只包含当前账号在库中缺图的条目，缺营养数据单独处理。
+
+有写入权限的助手可调用 `add_library_image`，传入 `library`、清单中的完整 `name` 和 `imageBase64`。图片由助手生成或使用已获授权的素材，客户端需要能把图片编码为 Base64 并传入工具。服务端不调用外部模型、不下载外链。只接受单帧 JPEG、PNG、WebP，原文件上限 1 MiB，每边 128–4096 像素，总计不超过 1200 万像素。服务端去除元数据，最长边缩至最多 768 像素，以 JPEG 存入当前账号的 PostgreSQL 数据。已有配图不会覆盖。
+
+补图后从第一页重新查询，刷新页面查看图片。已有插件若只显示旧工具，需要重新扫描 MCP 工具列表。示例提问为「检查动作库和食物库，列出缺图项。先给我看第一张示意图，确认后再补入库中。」
+
+### 打包带图标的 Codex 插件
+
+在仓库根目录运行 `python scripts/package-codex.py https://body.example.com --version 1.0.0`，将示例域名替换为实际的 HTTPS 源。生成的 `dist/loop-body-1.0.0.zip` 包含插件清单、MCP 配置和回环图标。插件列表与输入框在浅色和深色模式下共用黑底白标。用户通过 OAuth 扫码授权，包内不含令牌。
+
+按 [OpenAI 插件上传指南](https://developers.openai.com/plugins/deploy/submission) 在开发者控制台上传 ZIP 并测试草稿。手动添加 MCP 地址不会导入 ZIP 的品牌配置。临时域名仅用于测试，域名变化后要重新打包。公开送审前请配置稳定域名、支持页、隐私政策与服务条款，核对发布者及审核资料。
+
+### 旧版本机 MCP
+
+
 默认关闭。若要在自己电脑或 NAS 的私网启用，在部署用的 `.env` 写入
 `BODY_MCP_TOKEN`。请生成独立随机令牌（在可信机器运行下方命令，结果不要发到聊天、不要提交 Git）：
 
@@ -169,6 +209,6 @@ BODY_PUBLIC_ORIGIN=https://body.example.com
   服务端只按直连地址限速，不相信客户端自报 IP；生产边缘代理还应独立限制每访客的验证码和登录请求。
 - 公网登录用独立 `__Host-`、Secure、HttpOnly、SameSite=Strict 会话；四小时有效，不提供保持登录 30 天。
   本地免验入口与旧会话不适用于公网模式。
-- 公网模式关闭旧版 Basic/Bearer 入口及 `/mcp`；MCP 使用另设的 **私网** 入口，不对公网发布。
+- 公网模式关闭旧版 Basic/Bearer 入口和 `/mcp`。按账号授权的助手使用 `/mcp/agent`，每次请求都校验专属令牌和权限。
 - 图形验证码仅增加批量尝试成本，不是第二因素。对真实健康数据，推荐在前面再加身份白名单或 MFA（例如 Access / 支持 MFA 的反代）。
   若只给自己用，优先保留 Tailscale，不需要公网发布。

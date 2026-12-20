@@ -136,19 +136,26 @@ function MealForm() {
   </FormModal>;
 }
 
+const girths = [
+  ['waist', '腰围', 20, 350], ['chest', '胸围', 20, 350], ['arm', '臂围', 5, 150],
+  ['hip', '臀围', 20, 350], ['thigh', '大腿围', 10, 200]
+];
+
 function BodyForm({ body }) {
   const { date, done } = useApp();
   const record = useRecord();
   return <FormModal title={'身体指标 · ' + shortDate(date)} onSave={async fields => {
-    const data = { date, weight: toNumber(fields.weight), body_fat: toNumber(fields.body_fat), waist: toNumber(fields.waist), note: fields.note };
-    if ([data.weight, data.body_fat, data.waist].every(v => v == null)) throw new Error('请至少填写一项身体指标');
-    await record('body', data);
+    const keys = ['weight', 'body_fat', ...girths.map(([key]) => key)];
+    const data = Object.fromEntries(keys.map(key => [key, toNumber(fields[key])]));
+    if (Object.values(data).every(v => v == null)) throw new Error('请至少填写一项身体指标');
+    await record('body', { date, ...data, note: fields.note });
     done('身体指标已保存');
-  }} secondary={body && <Remove label="删除身体指标" path={'/body?date=' + date} text="将删除这一天的体重、体脂、腰围和备注。"/>}>
+  }} secondary={body && <Remove label="删除身体指标" path={'/body?date=' + date} text="将删除这一天的体重、体脂、全部围度和备注。"/>}>
     <NumberField label="体重" unit="kg" name="weight" min="20" max="500" defaultValue={body?.weight ?? ''} placeholder="请输入体重"/>
     <div className="columns-2">
       <NumberField label="体脂率" name="body_fat" unit="%" max="90" defaultValue={body?.body_fat ?? ''}/>
-      <NumberField label="腰围" name="waist" unit="cm" min="20" max="350" defaultValue={body?.waist ?? ''}/>
+      {girths.map(([key, label, min, max]) =>
+        <NumberField key={key} label={label} name={key} unit="cm" min={min} max={max} defaultValue={body?.[key] ?? ''}/>)}
     </div>
     <Field label="备注" hint="选填"><input name="note" maxLength={1000} defaultValue={body?.note || ''} placeholder="例如，晨起空腹"/></Field>
     <p className="hint">{body ? '每天保留一条记录，未填写的指标会保留原值。' : '每天一条记录，填写任意一项即可。'}</p>

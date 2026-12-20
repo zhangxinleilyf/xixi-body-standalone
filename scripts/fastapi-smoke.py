@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import unittest
 from datetime import datetime
 from urllib.error import HTTPError
@@ -32,6 +33,11 @@ class FastApiSmoke(unittest.TestCase):
             if "application/json" in result.headers.get("Content-Type", ""):
                 return json.loads(raw)
             return raw
+
+    def test_pairing_script(self):
+        script = self.call("/oauth/pairing.js", authenticated=False)
+        self.assertIn(b"poll();", script)
+        subprocess.run(["node", "--check"], input=script, check=True, timeout=10)
 
     def test_login_photos(self):
         for scene in ("trail", "climb", "strength", "coast", "cycle", "stretch"):

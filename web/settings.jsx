@@ -140,7 +140,8 @@ export function Settings() {
         </div>
         {!user.readOnly && <PhoneBinding/>}
       </section>
-      <Load state={state}>{({ profile: p, energy, target, weight_kg = energy?.weight }) => <div className="stack">
+      <div className="stack">
+      <Load state={state}>{({ profile: p, energy, target, weight_kg = energy?.weight }) => <>
         <section className="card">
           <div className="card-head">
             <h2><UserRoundCog size={20}/>身体资料</h2>
@@ -153,7 +154,8 @@ export function Settings() {
           {energy && <p className="hint">估算基础代谢 {fmt(energy.bmr)} kcal · 非训练日消耗基线 {fmt(energy.tdee)} kcal{energy.activityAssumed ? ' · 暂按久坐估算' : ''}</p>}
         </section>
         <NutritionTarget target={target} profile={p} weight={weight_kg}/>
-      </div>}</Load>
+      </>}</Load>
+      </div>
     </div>
   </>;
 }

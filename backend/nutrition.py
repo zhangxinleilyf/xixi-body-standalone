@@ -174,9 +174,10 @@ def history(owner, month):
         FROM workout w LEFT JOIN workout_set s ON s.workout_id=w.id AND s.is_warmup=0
         WHERE w.owner_id=? AND w.local_date BETWEEN ? AND ? GROUP BY w.local_date""", owner, start, end):
         entry(row["local_date"]).update(title=row["title"], sets=row["sets"], volume=round1(row["vol"] / 1000))
-    for row in rows("""SELECT local_date,weight_kg,body_fat,waist_cm FROM body_metric
+    for row in rows("""SELECT local_date,weight_kg,body_fat,waist_cm,chest_cm,arm_cm,hip_cm,thigh_cm FROM body_metric
         WHERE owner_id=? AND local_date BETWEEN ? AND ?""", owner, start, end):
-        entry(row["local_date"]).update(weight=row["weight_kg"], fat=row["body_fat"], waist=row["waist_cm"])
+        entry(row["local_date"]).update(weight=row["weight_kg"], fat=row["body_fat"], waist=row["waist_cm"],
+                                       chest=row["chest_cm"], arm=row["arm_cm"], hip=row["hip_cm"], thigh=row["thigh_cm"])
     for row in rows("""SELECT local_date,ml FROM water_log
         WHERE owner_id=? AND local_date BETWEEN ? AND ? AND ml>0""", owner, start, end):
         entry(row["local_date"])["water"] = row["ml"]

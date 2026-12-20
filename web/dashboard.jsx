@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
+  ArrowRight, Bot, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
   ClipboardList, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
   LogOut, Moon, Plus, Scale, Settings2, Sun, UsersRound, Utensils, BookOpen
 } from 'lucide-react';
@@ -10,6 +10,8 @@ import { useTheme } from './theme';
 import { Overview, Training } from './journal';
 import { Trends, History, Review, Library, FoodLibrary } from './insights';
 import { Settings, Users, AccountDialog } from './settings';
+import { AiConnections } from './ai-connections';
+import { AgentPairingScanner, MobilePairingCapture } from './agent-pairing';
 import { RecordDialog } from './record';
 import { MealReuseDialog, MealTemplateSaveDialog } from './meal-reuse';
 
@@ -21,6 +23,7 @@ const pages = {
   review: ['周期评估', ClipboardList, Review],
   library: ['动作库', BookOpen, Library],
   foods: ['食物库', Utensils, FoodLibrary],
+  assistants: ['AI 助手', Bot, AiConnections],
   settings: ['个人设置', Settings2, Settings],
   users: ['用户管理', UsersRound, Users]
 };
@@ -42,7 +45,7 @@ const quick = [
   ['meal', '饮食', '记录食物和份量', Utensils],
   ['training', '训练', '添加动作和训练组', Dumbbell],
   ['water', '饮水', '增加或调整饮水量', Droplets],
-  ['body', '身体指标', '记录体重、体脂和腰围', Scale]
+  ['body', '身体指标', '记录体重、体脂和身体围度', Scale]
 ];
 
 function readRoute() {
@@ -79,9 +82,13 @@ function Navigation() {
     <header className="topbar">
       <div className="frame bar-inner">
         <a href="#home" aria-label="Loop Body 身体记录首页" onClick={close}><Brand/></a>
-        <nav className="desktop-nav" aria-label="主导航">{mainNav.map(id => <NavItem key={id} id={id}/>)}</nav>
+        <nav className="desktop-nav" aria-label="主导航">
+          {mainNav.map(id => <NavItem key={id} id={id}/>)}
+          {!user.readOnly && <NavItem id="assistants"/>}
+        </nav>
         <div className="account" ref={ref}>
           {user.readOnly && <span className="tag"><Eye size={14}/>只读</span>}
+          {!user.readOnly && <MobilePairingCapture onOpen={() => setMenu(false)}/>}
           <IconButton className="theme-toggle" size={20} icon={isDark ? Sun : Moon}
             label={isDark ? '切换到浅色模式' : '切换到深色模式'}
             onClick={() => { setMenu(false); theme.selectMode(isDark ? 'light' : 'dark'); }}/>
@@ -108,10 +115,16 @@ function Navigation() {
 }
 
 function Overlay() {
-  const { modal, close, open, date, canManage, setUser, done } = useApp();
+  const { modal, close, open, date, user, canManage, setUser, done } = useApp();
   if (!modal) return null;
+  if (modal.type === 'agent-scan' && !user.readOnly) return <AgentPairingScanner onClose={close}/>;
   if (modal.type === 'more') return <Modal title="更多功能" onClose={close}>
-    <nav className="more-menu">{['history', 'review', 'library', 'foods', 'settings', ...(canManage ? ['users'] : [])].map(id => <NavItem id={id} key={id}/>)}</nav>
+    <nav className="more-menu">
+      {['history', 'review', 'library', 'foods'].map(id => <NavItem id={id} key={id}/>)}
+      {!user.readOnly && <NavItem id="assistants"/>}
+      <NavItem id="settings"/>
+      {canManage && <NavItem id="users"/>}
+    </nav>
   </Modal>;
   if (modal.type === 'quick') return <Modal title={'添加记录 · ' + shortDate(date)} onClose={close}>
     <div className="quick-list">{quick.map(([type, label, detail, Icon]) =>
@@ -149,7 +162,8 @@ export default function Dashboard({ user, setUser }) {
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const canManage = user.role === 'admin' && !user.readOnly;
-  const page = route.page === 'users' && !canManage ? 'home' : route.page;
+  const restrictedPage = (route.page === 'users' && !canManage) || (route.page === 'assistants' && user.readOnly);
+  const page = restrictedPage ? 'home' : route.page;
   const View = pages[page][2];
   function close() { setModal(null); }
   function open(type, props = {}) { setModal({ ...props, type }); }

@@ -8,7 +8,7 @@ from unicodedata import normalize
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import assessment, fitness, records, repo
 from .auth import require_user
@@ -77,7 +77,14 @@ def food_key(name):
     return normalize("NFKC", name).strip().lower()
 
 
-def food_catalog(owner, term, page, filter_name):
+def image_index(owner, kind):
+    with connection() as db:
+        rows = db.execute("SELECT item_key,id FROM library_image WHERE owner_id=%s AND kind=%s",
+                          (owner, kind)).fetchall()
+    return {row["item_key"]: f"/ui/library-image/{row['id']}" for row in rows}
+
+
+def food_rows(owner):
     rows = {
         food_key(food["name"]): {**food, "nutritionSource": "系统原有参考值"}
         for food in repo.search_foods(owner, "", -1)
@@ -86,6 +93,20 @@ def food_catalog(owner, term, page, filter_name):
         rows.setdefault(food_key(name), {"name": name, **values})
     for name, file in STEMS.items():
         rows.setdefault(food_key(name), {"name": name})["image"] = image_url(file, True)
+    for key, url in image_index(owner, "food").items():
+        if key in rows:
+            rows[key].setdefault("image", url)
+    return rows
+
+
+def exercise_rows(owner, term=""):
+    images = image_index(owner, "exercise")
+    return [{**row, "image": exercise_image(row["name"]) or images.get(row["name"])}
+            for row in repo.list_exercises(owner, term)]
+
+
+def food_catalog(owner, term, page, filter_name):
+    rows = food_rows(owner)
     query = food_key(term)
     matches = []
     for key, row in rows.items():
@@ -136,15 +157,18 @@ def panel_date(request):
 def panel_reads(endpoint, owner, date, query):
     if endpoint == "day":
         day = repo.day_summary(owner, date)
+        images = image_index(owner, "food")
         for meal in day["meals"].values():
             for item in meal["items"]:
-                item["image"] = food_image(item["food_name"])
+                name = item["food_name"]
+                item["image"] = images.get(food_key(name)) or food_image(name)
         return {"day": day, **repo.body_at(owner, date), "recent": repo.daily_series(owner, 7, date)}
     if endpoint == "workout":
         day = repo.workout_day(owner, date)
+        images = image_index(owner, "exercise")
         for training in day["workouts"]:
             for exercise in training["exercises"]:
-                exercise["image"] = exercise_image(exercise["name"])
+                exercise["image"] = exercise_image(exercise["name"]) or images.get(exercise["name"])
         return {"workout": day}
     if endpoint == "week":
         return {"week": repo.week_summary(owner, date)}
@@ -156,10 +180,10 @@ def panel_reads(endpoint, owner, date, query):
     if endpoint == "weight":
         return {"weight": repo.weight_series(owner, bounded_int(query.get("days"), 30, 1, 3650))}
     if endpoint == "exercises":
-        return {"exercises": [{**row, "image": exercise_image(row["name"])}
-                              for row in repo.list_exercises(owner, query.get("q", ""))]}
+        return {"exercises": exercise_rows(owner, query.get("q", ""))}
     if endpoint == "foods":
-        return {"foods": [{**row, "image": food_image(row["name"])}
+        images = image_index(owner, "food")
+        return {"foods": [{**row, "image": images.get(food_key(row["name"])) or food_image(row["name"])}
                           for row in repo.search_foods(owner, query.get("q", ""), 50)]}
     if endpoint == "food-library":
         term, page, filter_name = query.get("q", "").strip(), query.get("page", "1"), query.get("filter", "all")
@@ -194,6 +218,16 @@ def panel_reads(endpoint, owner, date, query):
                                           ("exercises", "exercise"), ("foods", "food"))}
             return {"db": True, "schema": 1, **counts}
     raise HTTPException(404, "未知接口")
+
+
+@router.get(PANEL + "/ui/library-image/{image_id}")
+def library_image(image_id: int, user=Depends(require_user)):
+    with connection() as db:
+        row = db.execute("SELECT jpeg FROM library_image WHERE owner_id=%s AND id=%s",
+                         (user["owner_id"], image_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "没有这张图")
+    return Response(bytes(row["jpeg"]), media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get(PANEL + "/ui/img/{name:path}")

@@ -1,15 +1,21 @@
 ﻿"""Stateless JSON MCP endpoint for the private body-log tools."""
+import base64
 import json
 import os
 import re
 from datetime import date
 from hmac import compare_digest
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from starlette.concurrency import run_in_threadpool
+
+from .agent_connections import authenticate_agent
+from .oauth import challenge
 
 router = APIRouter()
 TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]{43,128}")
@@ -76,7 +82,20 @@ class BodyMetrics(RecordInput):
     weight: Annotated[float, Field(ge=20, le=500)] | None = None
     body_fat: Annotated[float, Field(ge=0, le=90)] | None = None
     waist: Annotated[float, Field(ge=20, le=350)] | None = None
+    chest: Annotated[float, Field(ge=20, le=350)] | None = None
+    arm: Annotated[float, Field(ge=5, le=150)] | None = None
+    hip: Annotated[float, Field(ge=20, le=350)] | None = None
+    thigh: Annotated[float, Field(ge=10, le=200)] | None = None
     note: NOTE | None = None
+
+
+class ProfileUpdate(Input):
+    height_cm: Annotated[float, Field(ge=50, le=280)] | None = None
+    sex: Literal["male", "female"] | None = None
+    birth_date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+    target_weight: Annotated[float, Field(ge=20, le=500)] | None = None
+    goal: Literal["cut", "maintain", "bulk"] | None = None
+    activity: Literal["sedentary", "light", "active"] | None = None
 
 
 class Water(RecordInput):
@@ -91,27 +110,58 @@ class Trend(Input):
     days: Annotated[int, Field(ge=1, le=90)] = 30
 
 
+class MissingImages(Input):
+    library: Literal["food", "exercise"]
+    query: Annotated[str, Field(max_length=120)] = ""
+    offset: Annotated[int, Field(ge=0, le=1000000)] = 0
+    limit: Annotated[int, Field(ge=1, le=50)] = 20
+
+
+class LibraryImage(Input):
+    library: Literal["food", "exercise"]
+    name: Annotated[str, Field(min_length=1, max_length=256)]
+    imageBase64: Annotated[str, Field(min_length=4, max_length=1398104)]
+
+
 TOOLS = {
+    "list_missing_images": (MissingImages, None, "查询当前账号食物库 food 或动作库 exercise 的缺图清单。补图后从 offset=0 重新查。"),
+    "add_library_image": (LibraryImage, "image", "仅为缺图清单中的完整名称补一张图，不覆盖已有图。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
     "log_meal": (Meal, "meals", "追加用户确认吃过的食物。重试时复用 requestId。"),
     "log_workout": (Workout, "workouts", "追加已完成的训练。重量用千克，时间用 Unix 毫秒。"),
-    "log_body_metrics": (BodyMetrics, "body", "录入实测体重、体脂或腰围。"),
+    "get_body_profile": (Input, None, "查询本人的身高、性别、出生日期、活动量、训练目标和目标体重。"),
+    "update_body_profile": (ProfileUpdate, "profile", "只更新用户明确指定的档案字段。身高 cm，目标体重 kg，出生日期 YYYY-MM-DD，cut 减脂、maintain 维持、bulk 增肌。实测体重用 log_body_metrics。"),
+    "log_body_metrics": (BodyMetrics, "body", "按日期录入实测体重 kg、体脂率 %、腰围 waist、胸围 chest、臂围 arm、臀围 hip、大腿围 thigh（围度均为 cm）。同日仅更新提供的指标。"),
     "log_water": (Water, "water", "追加当日已饮用的水量，单位 ml。"),
-    "get_day": (DateInput, None, "查询指定日期的饮食、营养、训练和饮水。缺失不等于零。"),
+    "get_day": (DateInput, None, "查询指定日期的身体指标、饮食、营养、训练和饮水。缺失不等于零。"),
     "get_period_summary": (Period, None, "获取本周或本月至今的复盘依据。"),
     "get_body_trend": (Trend, None, "查询近期实测体重、腰围和现有体脂记录。"),
 }
 
 
-def tool_list():
+def server_info(origin):
+    icons = []
+    for filename, mime, size in (("mark.png", "image/png", "256x256"), ("mark.svg", "image/svg+xml", "any")):
+        if origin:
+            src = f"https://{origin.netloc}/{filename}"
+        else:
+            # A remote client cannot fetch icons from the server's loopback address.
+            data = (Path(__file__).resolve().parents[1] / "web" / filename).read_bytes()
+            src = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+        icons.append({"src": src, "mimeType": mime, "sizes": [size]})
+    return {"name": "loop-body", "title": "Loop Body", "version": "1.0.0", "icons": icons}
+
+
+def tool_list(scopes):
     return [
         {
             "name": name, "description": description, "inputSchema": model.model_json_schema(),
             "annotations": {
-                "readOnlyHint": kind is None, "destructiveHint": False,
+                "readOnlyHint": kind is None, "destructiveHint": kind == "profile",
                 "openWorldHint": False, **({"idempotentHint": True} if kind else {}),
             },
         }
         for name, (model, kind, description) in TOOLS.items()
+        if ("write" if kind else "read") in scopes
     ]
 
 
@@ -127,10 +177,22 @@ def reply_error(message):
     return {"isError": True, "content": [{"type": "text", "text": message}]}
 
 
-def tool_service(name, kind, data):
+def tool_service(owner, name, kind, data):
     from . import repo
 
-    owner = "master"
+    if name == "get_body_profile":
+        profile = repo.get_profile(owner) or {}
+        return {"profile": {key: profile.get(key) for key in (*ProfileUpdate.model_fields, "birth_year")}}
+    if name == "update_body_profile":
+        from .api import profile_update
+        if not data:
+            raise HTTPException(422, "请至少提供一项档案信息")
+        profile_update(owner, data)
+        return {"ok": True, "updated": sorted(data)}
+    if name in ("list_missing_images", "add_library_image"):
+        from . import library_images
+        action = library_images.add if kind else library_images.missing
+        return action(owner, **data)
     if kind:
         from .records import record
 
@@ -141,7 +203,8 @@ def tool_service(name, kind, data):
         return info
     if name == "get_day":
         day = data["date"]
-        return {**repo.day_summary(owner, day), "workout": repo.workout_day(owner, day)}
+        return {**repo.day_summary(owner, day), "body": repo.body_at(owner, day)["body"],
+                "workout": repo.workout_day(owner, day)}
     if name == "get_period_summary":
         from .assessment import assessment_facts
         return assessment_facts(owner, data["range"])
@@ -149,21 +212,27 @@ def tool_service(name, kind, data):
     return {"days": days, "measurements": repo.body_series(owner, days)}
 
 
-def run_tool(params):
+def run_tool(owner, scopes, params):
     args = params.get("arguments", {})
     definition = TOOLS.get(params.get("name")) if isinstance(params.get("name"), str) else None
     if not definition:
         return reply_error("未知工具")
     model, kind, _ = definition
+    if ("write" if kind else "read") not in scopes:
+        return reply_error("当前 AI 连接未获得该操作的权限")
     try:
         data = model.model_validate_json(json.dumps(args)).model_dump(mode="json", exclude_none=True)
     except (ValidationError, ValueError):
         return reply_error("工具参数无效")
     try:
-        return reply_result(tool_service(params["name"], kind, data))
+        return reply_result(tool_service(owner, params["name"], kind, data))
     except HTTPException as error:
         return reply_error(str(error.detail))
     except Exception:
+        if kind == "profile" or params["name"] == "get_body_profile":
+            return reply_error("档案操作异常，请核对个人资料")
+        if params["name"] in ("list_missing_images", "add_library_image"):
+            return reply_error("配图处理失败，请重新查询缺图清单")
         return reply_error("执行结果未知，请先查询当日记录，不要换键重试")
 
 
@@ -179,15 +248,27 @@ def rpc(request_id, result=None, error=None, status=200):
     return JSONResponse(payload, status_code=status, headers=headers)
 
 
-@router.api_route("/mcp", methods=["POST", "GET", "DELETE", "PUT", "PATCH", "HEAD", "OPTIONS"])
+MCP_METHODS = ["POST", "GET", "DELETE", "PUT", "PATCH", "HEAD", "OPTIONS"]
+
+
+@router.api_route("/mcp/agent", methods=MCP_METHODS)
+@router.api_route("/mcp", methods=MCP_METHODS)
 async def mcp(request: Request):
-    expected = os.getenv("BODY_MCP_TOKEN", "")
-    if os.getenv("BODY_PUBLIC_MODE", "").lower() == "true" or not TOKEN_FORMAT.fullmatch(expected):
-        raise HTTPException(404, "MCP 未启用")
     supplied = request.headers.get("authorization", "")
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43,128})", supplied)
-    if not match or not compare_digest(match[1], expected):
-        raise HTTPException(401, "需要身体记录 MCP 专用令牌", headers={"WWW-Authenticate": 'Bearer realm="xixi-body"'})
+    principal = None
+    if request.url.path == "/mcp/agent":
+        if match:
+            principal = await run_in_threadpool(authenticate_agent, match[1])
+    else:
+        expected = os.getenv("BODY_MCP_TOKEN", "")
+        if os.getenv("BODY_PUBLIC_MODE", "").lower() == "true" or not TOKEN_FORMAT.fullmatch(expected):
+            raise HTTPException(404, "MCP 未启用")
+        if match and compare_digest(match[1], expected):
+            principal = {"owner_id": "master", "scopes": {"read", "write"}}
+    if principal is None:
+        headers = challenge() if request.url.path == "/mcp/agent" else {"WWW-Authenticate": 'Bearer realm="xixi-body"'}
+        raise HTTPException(401, "需要有效的 AI 连接令牌", headers=headers)
     if request.method != "POST":
         return rpc(None, error=(-32000, "Method not allowed"), status=405)
     accept = request.headers.get("accept", "")
@@ -198,7 +279,7 @@ async def mcp(request: Request):
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
-        if len(body) > 65536:
+        if len(body) > (1450000 if "write" in principal["scopes"] else 65536):
             return rpc(None, error=(-32000, "Request body too large"), status=413)
     try:
         message = json.loads(body)
@@ -218,19 +299,19 @@ async def mcp(request: Request):
     params = message.get("params", {})
     if not isinstance(params, dict):
         return rpc(request_id, error=(-32602, "Invalid params"))
+    if len(body) > 65536 and (method != "tools/call" or params.get("name") != "add_library_image"):
+        return rpc(None, error=(-32000, "Request body too large"), status=413)
     if method == "initialize":
         version = params.get("protocolVersion")
         return rpc(request_id, {
             "protocolVersion": version if version in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "xixi-body", "version": "1.0.0"},
+            "serverInfo": server_info(request.app.state.public_origin),
         })
     if method == "ping":
         return rpc(request_id, {})
     if method == "tools/list":
-        return rpc(request_id, {"tools": tool_list()})
+        return rpc(request_id, {"tools": tool_list(principal["scopes"])})
     if method == "tools/call":
-        from starlette.concurrency import run_in_threadpool
-
-        return rpc(request_id, await run_in_threadpool(run_tool, params))
+        return rpc(request_id, await run_in_threadpool(run_tool, principal["owner_id"], principal["scopes"], params))
     return rpc(request_id, error=(-32601, "Method not found"))
