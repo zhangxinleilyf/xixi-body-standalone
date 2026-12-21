@@ -137,9 +137,15 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 重建 body 容器。ChatGPT 和手机需要能访问该 HTTPS 地址，手机相机也需要网页的相机访问权限。
 
 在公网版「AI 助手」复制 MCP 服务器 URL。在 ChatGPT 插件页的「添加自定义 MCP 服务器」中填入这个完整地址，身份验证选 OAuth，
-注册方法选动态客户端注册（DCR）。默认申请读取权限，需要新增记录时申请 `read write`。
+注册方法选动态客户端注册（DCR）。查询使用 `read`，完整操作使用 `read write`，并在扫码授权时核对权限。
 连接时使用手机上 Loop Body 右上角的「扫一扫」扫描电脑授权页上的二维码。也可从「更多 → AI 助手」打开扫码。
 二维码自生成起 15 分钟内有效。手机确认后，授权页会自动返回 ChatGPT。连接令牌有效期为 90 天，可在手机或电脑的「AI 助手」中单独撤销。
+
+### 反向代理子路径部署
+
+网站部署到子路径时，`BODY_PUBLIC_ORIGIN` 仍为不带路径的 HTTPS 源，`BODY_MCP_PUBLIC_URL` 则使用完整资源 URL，例如 `https://body.example.com/loop-body/mcp/agent`。OAuth issuer 自动使用 `https://body.example.com/loop-body`，并按 RFC 9728、RFC 8414 与 RFC 9207 发布资源、授权服务发现信息和 `iss` 回调。
+
+反向代理需将网站子路径去除后转给后台，并额外精确转发两个发现地址 `/.well-known/oauth-protected-resource/loop-body/mcp/agent` 和 `/.well-known/oauth-authorization-server/loop-body` 至内部 `/.well-known/oauth-protected-resource/mcp/agent`、`/.well-known/oauth-authorization-server`。旧 `/mcp` 仍关闭。仅 MCP 专用路由可根据配图功能配置不超过约 1.5 MiB 的请求体，其他接口继续使用原有请求限制。应对动态注册、OAuth 和 MCP 请求独立限流。
 
 ### 通过 MCP 管理身体档案与每日测量
 
@@ -157,7 +163,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 
 ### 打包带图标的 Codex 插件
 
-在仓库根目录运行 `python scripts/package-codex.py https://body.example.com --version 1.0.0`，将示例域名替换为实际的 HTTPS 源。生成的 `dist/loop-body-1.0.0.zip` 包含插件清单、MCP 配置和回环图标。插件列表与输入框在浅色和深色模式下共用黑底白标。用户通过 OAuth 扫码授权，包内不含令牌。
+在仓库根目录运行 `python scripts/package-codex.py https://body.example.com --version 1.0.0`，将示例域名替换为实际的 HTTPS 网站 URL（子路径部署时包含子路径）。生成的 `dist/loop-body-1.0.0.zip` 包含插件清单、MCP 配置和回环图标。插件列表与输入框在浅色和深色模式下共用黑底白标。用户通过 OAuth 扫码授权，包内不含令牌。
 
 按 [OpenAI 插件上传指南](https://developers.openai.com/plugins/deploy/submission) 在开发者控制台上传 ZIP 并测试草稿。手动添加 MCP 地址不会导入 ZIP 的品牌配置。临时域名仅用于测试，域名变化后要重新打包。公开送审前请配置稳定域名、支持页、隐私政策与服务条款，核对发布者及审核资料。
 
@@ -204,11 +210,30 @@ BODY_PUBLIC_ORIGIN=https://body.example.com
 如果代理不在同一台宿主机，使用受控的私有网络连接，严禁让外网直接访问容器。
 先在自己的反代上验证合法地址访问、错误域名和未登录请求拒绝，再开放路由。
 
-- 本地和公网的浏览器登录均须通过四位数字图形验证码，验证码两分钟有效，每次尝试即作废。
+- 默认的本地登录及未启用 TOTP 的公网登录须通过四位数字图形验证码，验证码两分钟有效，每次尝试即作废。
   验证码签发和提交有独立限速，账户密码校验也有限速。
-  服务端只按直连地址限速，不相信客户端自报 IP；生产边缘代理还应独立限制每访客的验证码和登录请求。
-- 公网登录用独立 `__Host-`、Secure、HttpOnly、SameSite=Strict 会话；四小时有效，不提供保持登录 30 天。
+  服务端默认按直连地址限速，不相信客户端自报 IP；生产边缘代理还应独立限制每访客的验证码和登录请求。仅在受信反代直接连接应用回环地址时，可启用 `BODY_TRUST_PROXY_CLIENT=true` 并由反代覆盖 `X-Loop-Body-Client`。
+- 公网登录用独立 `__Host-`、Secure、HttpOnly、SameSite=Strict 持久会话，首次有效期 30 天。剩余不超过 10 天时，前台打开或有效业务访问将有效期从本次使用重新计算 30 天；后台状态轮询不会续期。过期、退出、改密或停用后需重新验证。
   本地免验入口与旧会话不适用于公网模式。
 - 公网模式关闭旧版 Basic/Bearer 入口和 `/mcp`。按账号授权的助手使用 `/mcp/agent`，每次请求都校验专属令牌和权限。
-- 图形验证码仅增加批量尝试成本，不是第二因素。对真实健康数据，推荐在前面再加身份白名单或 MFA（例如 Access / 支持 MFA 的反代）。
-  若只给自己用，优先保留 Tailscale，不需要公网发布。
+- 图形验证码仅增加批量尝试成本。公网部署推荐启用本项目的 TOTP 双因素验证，并考虑额外身份白名单，若只给自己用可保留私网访问。
+
+### TOTP 双因素登录（可选）
+
+配置 HTTPS 公网模式后，通过可信终端生成独立的 Fernet 加密密钥，设置 `BODY_TOTP_REQUIRED=true` 和 `BODY_TOTP_KEY`。将密钥与数据库备份分别妥善保管，不要提交 Git。密钥丢失时无法解密已有 TOTP 凭据。
+
+```sh
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+重建并启动容器后，由受信本地管理员为主管理员配置或恢复动态验证码。此命令会撤销该账号的原凭据与会话，并仅在当前终端输出新的设置密钥：
+
+```sh
+docker compose exec -T body python -m backend.totp --provision-user body
+```
+
+主管理员登录后可为普通成员创建账号。系统返回有效期 24 小时的一次性激活码，管理员通过受信渠道交给成员。成员在登录页点击「首次登录 · 绑定动态验证码」，输入账号、密码和激活码，扫码或手动添加身份验证器，并使用六位动态验证码完成绑定。绑定后激活码失效，同一时间步的动态验证码不能重复验证。管理员重新签发激活码会撤销目标账号原有的 TOTP 密钥与会话。已启用 TOTP 的公网模式关闭图形验证码、短信登录和密码找回等替代认证入口。
+
+### 移动端
+
+iPhone 和 iPad 使用 Safari 将网站添加到主屏幕，并选择作为 Web App 打开。安装清单、桌面图标及应用范围随网站提供。Android 可使用 `android-client/` 中的轻量 WebView 客户端，构建方式参见其 README。移动端与网页均使用同一个 NAS 服务及账号，会话遵循相同的服务端续期策略。

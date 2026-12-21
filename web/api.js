@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
-export const API = '/api/plugins/xixi-body';
+export const API = 'api/plugins/xixi-body';
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
@@ -27,7 +27,7 @@ export async function request(path, { method = 'GET', data, signal, key, headers
   if (key) headers['Idempotency-Key'] = key;
   let response;
   try {
-    response = await fetch(path.startsWith('/api/') ? path : API + path, {
+    response = await fetch(path.startsWith('/api/') ? path.slice(1) : API + path, {
       method, credentials: 'same-origin', cache: 'no-store', signal, headers, body: JSON.stringify(data)
     });
   } catch (error) {
@@ -35,7 +35,7 @@ export async function request(path, { method = 'GET', data, signal, key, headers
     throw new Error(method === 'GET' ? '连接失败，请检查服务是否在运行' : '连接中断，请核对记录后再试');
   }
   const result = await response.json().catch(() => null);
-  if (response.status === 401 && !['/api/auth/login', '/api/auth/password'].includes(path)) {
+  if (response.status === 401 && !['/api/auth/login', '/api/auth/password', '/api/auth/totp/enroll'].includes(path)) {
     window.dispatchEvent(new Event('session-ended'));
   }
   if (!response.ok || !result?.ok) {

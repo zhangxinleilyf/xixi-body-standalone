@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def build(origin, version):
-    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?", origin):
-        raise ValueError("Expected an HTTPS origin without credentials, path or query")
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_-]+)*", origin):
+        raise ValueError("Expected an HTTPS deployment URL without credentials or query")
     if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
         raise ValueError("Use a major.minor.patch version")
     icon = (ROOT / "web/mark.png").read_bytes()
@@ -44,9 +44,12 @@ def build(origin, version):
         "authorizationUrl": origin + "/oauth/authorize",
         "tokenUrl": origin + "/oauth/token",
         "registrationUrl": origin + "/oauth/register",
+        "authorizationServerBase": origin,
+        "resource": origin + "/mcp/agent",
+        "defaultScopes": ["read", "write"],
         "client": {"mode": "dcr"},
     }
-    server = {"url": origin + "/mcp/agent", "extensions": {"com.openai": {"auth": auth}}}
+    server = {"type": "streamable-http", "url": origin + "/mcp/agent", "extensions": {"com.openai": {"auth": auth}}}
     output = ROOT / "dist" / f"loop-body-{version}.zip"
     output.parent.mkdir(exist_ok=True)
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as package:
@@ -59,7 +62,7 @@ def build(origin, version):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("origin", help="Public HTTPS origin of the Loop Body deployment")
+    parser.add_argument("origin", help="Public HTTPS base URL of the Loop Body deployment")
     parser.add_argument("--version", default="1.0.0")
     args = parser.parse_args()
     print(build(args.origin.rstrip("/"), args.version))

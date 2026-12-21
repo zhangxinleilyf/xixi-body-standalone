@@ -42,3 +42,6 @@
 .login-alternative + .login-account-link { border-top: 1px solid #ffffff25; }
 .login-sms { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
 .login-sms .text-button { min-height: 46px; padding-inline: 6px; }
+
+.totp-qr { display: flex; justify-content: center; }
+.totp-qr img { display: block; }

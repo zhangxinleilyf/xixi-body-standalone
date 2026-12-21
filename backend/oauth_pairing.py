@@ -90,7 +90,7 @@ border-radius:50%; background:#e5f3e9; color:#25643b; font-size:30px; }}
 </section>
 <p id="pair-status" role="status">等待手机确认，二维码自生成起 {PAIRING_MINUTES} 分钟内有效。</p>
 </main>
-<script src="/oauth/pairing.js" defer></script>
+<script src="./pairing.js" defer></script>
 </html>""")
 
 
@@ -101,7 +101,7 @@ const status = document.getElementById("pair-status");
 const pendingMessage = status.textContent;
 async function poll() {
   try {
-    const response = await fetch("/oauth/pairing/" + page.dataset.pairing, {
+    const response = await fetch("./pairing/" + page.dataset.pairing, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({poll_token: page.dataset.pollToken})
@@ -147,7 +147,7 @@ def poll_pairing(identifier: UUID, proof: PollProof):
         if row["code_hash"] is None:
             db.execute("UPDATE oauth_pairing SET code_hash=%s,expires_at=%s WHERE id=%s",
                        (digest(code), stamp + CODE_MS, identifier))
-    params = {"code": code}
+    params = {"code": code, "iss": row["resource"].removesuffix("/mcp/agent")}
     if row["state"] is not None:
         params["state"] = row["state"]
     target = urlsplit(row["redirect_uri"])
@@ -202,6 +202,6 @@ def exchange_code(*, code, client_id, redirect_uri, code_challenge, resource):
         if not db.execute("SELECT 1 FROM standalone_user WHERE owner_id=%s AND active=1 FOR SHARE",
                           (row["owner_id"],)).fetchone():
             return None
-        _, token = issue_connection(db, row["owner_id"], "codex", row["scopes"])
+        _, token = issue_connection(db, row["owner_id"], "codex", row["scopes"], resource=resource)
     return {"access_token": token, "token_type": "Bearer", "expires_in": LIFETIME_MS // 1000,
             "scope": " ".join(row["scopes"])}

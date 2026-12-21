@@ -1,5 +1,7 @@
 import base64
 import hashlib
+import ipaddress
+import logging
 import re
 import secrets
 import threading
@@ -11,15 +13,19 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.errors import UniqueViolation
 
 from .db import connection
+from . import totp
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 PHONE = re.compile(r"(?:\+86)?1[3-9][0-9]{9}")
 DIGITS = ['M10 2C0 2 0 28 10 28S20 2 10 2Z', 'M4 8l7-6v26m-6 0h12', 'M3 8C5-1 19 0 17 9c-1 6-9 10-14 19h15', 'M4 4c14-7 19 8 7 10 12 0 10 17-8 13', 'M13 2 2 19h17M14 8v20', 'M17 2H5L3 14c16-7 21 17 0 13', 'M16 3C4-1 1 11 3 21c2 10 15 9 15-1 0-8-10-10-15-4', 'M3 2h15C13 10 9 16 8 28', 'M10 14C-1 11 2 2 10 2s11 9 0 12C-3 18 0 28 10 28s13-10 0-14Z', 'M4 27c12 5 17-9 13-20C14-1 2 0 2 9c0 8 9 11 16 4']
 lock = threading.RLock()
-checks = threading.BoundedSemaphore(3)
+checks = threading.BoundedSemaphore(int(os.getenv("BODY_PASSWORD_CHECKS", "3")))
 challenges = {}
 budgets = {}
 failures = {}
+PUBLIC_SESSION_SECONDS = 30 * 24 * 3600
+PUBLIC_SESSION_RENEWAL_MS = 10 * 24 * 3600 * 1000
 
 
 def now():
@@ -35,7 +41,13 @@ def hardened():
 
 
 def address(request):
-    return request.client.host if request.client else "unknown"
+    client = request.client.host if request.client else "unknown"
+    if hardened() and os.getenv("BODY_TRUST_PROXY_CLIENT") == "true" and client in ("127.0.0.1", "::1"):
+        try:
+            return str(ipaddress.ip_address(request.headers.get("x-loop-body-client", "")))
+        except ValueError:
+            pass
+    return client
 
 
 def validate_password(password):
@@ -63,7 +75,7 @@ def matches(password, encoded):
 
 def public(user):
     return {"username": user["username"], "displayName": user["display_name"],
-            "role": user["role"], "readOnly": bool(user.get("read_only"))}
+            "role": user["role"], "readOnly": bool(user.get("read_only")), "totpRequired": totp.enabled()}
 
 
 def find_phone(db, phone, active_only=True):
@@ -119,23 +131,48 @@ def token(request):
 
 
 def digest(value):
-    return hashlib.sha256((("public:" if hardened() else "") + value).encode()).hexdigest()
+    prefix = "public:totp:" if totp.enabled() else "public:" if hardened() else ""
+    return hashlib.sha256((prefix + value).encode()).hexdigest()
 
 
-def optional_user(request):
+def optional_user(request, activity=False):
     value = token(request)
     if not value:
         return None
+    token_hash = digest(value)
+    query = ("SELECT u.*, s.read_only, s.expires_at AS session_expires_at FROM standalone_user u "
+             "JOIN standalone_session s USING (owner_id) WHERE u.active=1 AND s.token_hash=%s AND s.expires_at>%s")
     with connection() as db:
-        return db.execute(
-            "SELECT u.*, s.read_only FROM standalone_user u JOIN standalone_session s USING (owner_id) "
-            "WHERE u.active=1 AND s.token_hash=%s AND s.expires_at>%s", (digest(value), now())
-        ).fetchone()
+        stamp = now()
+        user = db.execute(query, (token_hash, stamp)).fetchone()
+        if not user or not hardened() or not activity or user["session_expires_at"] > stamp + PUBLIC_SESSION_RENEWAL_MS:
+            return user
+        incoming = request.headers.get("x-body-user")
+        if incoming and incoming != user["username"]:
+            return user
+        # Only a still-valid session entering the renewal window can be extended. Database time
+        # prevents a request delayed by concurrent writes from reviving an expired session.
+        renewed = db.execute("""UPDATE standalone_session s
+            SET expires_at=(EXTRACT(EPOCH FROM clock_timestamp())*1000)::bigint + %s
+            FROM standalone_user u
+            WHERE s.owner_id=u.owner_id AND u.active=1 AND s.token_hash=%s
+              AND s.expires_at>(EXTRACT(EPOCH FROM clock_timestamp())*1000)::bigint
+              AND s.expires_at<=(EXTRACT(EPOCH FROM clock_timestamp())*1000)::bigint + %s
+            RETURNING s.expires_at""",
+            (PUBLIC_SESSION_SECONDS * 1000, token_hash, PUBLIC_SESSION_RENEWAL_MS)).fetchone()
+        if renewed:
+            user["session_expires_at"] = renewed["expires_at"]
+        else:
+            # Another request may have renewed or revoked this session while this request waited.
+            user = db.execute(query, (token_hash, now())).fetchone()
+        if user:
+            request.state.renewed_session_expiry = user["session_expires_at"]
+        return user
 
 
 def require_user(request: Request):
     header = request.headers.get("authorization")
-    account_route = request.url.path.startswith(("/api/auth/", "/api/users"))
+    account_route = request.scope["path"].startswith(("/api/auth/", "/api/users"))
     if header and not account_route and not hardened():
         if header.startswith("Bearer "):
             user = verify(address(request), "body", header[7:])
@@ -148,7 +185,7 @@ def require_user(request: Request):
         else:
             error(401, "需要有效的认证信息")
     else:
-        user = optional_user(request)
+        user = optional_user(request, activity=True)
     if not user:
         error(401, "请先登录")
     incoming = request.headers.get("x-body-user")
@@ -164,8 +201,16 @@ def cookie(request, response, value="", max_age=0):
                         secure=hardened() or request.url.scheme == "https" or os.getenv("BODY_SECURE_COOKIE") == "true")
 
 
+def refresh_renewed_cookie(request, response):
+    expiry = getattr(request.state, "renewed_session_expiry", None)
+    if expiry is not None and response.status_code < 400 and "set-cookie" not in response.headers:
+        remaining = max(0, (expiry - now()) // 1000)
+        cookie(request, response, token(request), remaining)
+
+
 def revoke(db, owner):
     db.execute("DELETE FROM standalone_session WHERE owner_id=%s", (owner,))
+    db.execute("UPDATE agent_connection SET revoked_at=%s WHERE owner_id=%s AND revoked_at IS NULL", (now(), owner))
 
 
 def logout_token(db, current):
@@ -173,9 +218,9 @@ def logout_token(db, current):
         db.execute("DELETE FROM standalone_session WHERE token_hash=%s", (digest(current),))
 
 
-def sign_in(request, response, user, remember=False, read_only=False, phone=None):
+def sign_in(request, response, user, remember=False, read_only=False, phone=None, totp_code=None, activation_code=None):
     value = secrets.token_urlsafe(32)
-    lifetime = (4 if hardened() else 720 if remember else 12) * 3600
+    lifetime = PUBLIC_SESSION_SECONDS if hardened() else (720 if remember else 12) * 3600
     phone = phone or user.get("verified_phone")
     with connection() as db:
         current = db.execute("SELECT * FROM standalone_user WHERE owner_id=%s FOR UPDATE", (user["owner_id"],)).fetchone()
@@ -185,13 +230,15 @@ def sign_in(request, response, user, remember=False, read_only=False, phone=None
             identity = find_phone(db, phone)
             if not identity or identity["owner_id"] != current["owner_id"]:
                 error(401, "登录信息已变化，请重新验证")
+        if totp.enabled():
+            require_totp(db, current, request, totp_code, activation_code)
         stamp = now()
         db.execute("DELETE FROM standalone_session WHERE expires_at<=%s", (stamp,))
         logout_token(db, token(request))
         db.execute("INSERT INTO standalone_session VALUES (%s,%s,%s,%s)",
                    (digest(value), current["owner_id"], int(read_only), stamp + lifetime * 1000))
         db.execute("UPDATE standalone_user SET last_login=%s WHERE owner_id=%s", (stamp, current["owner_id"]))
-    cookie(request, response, value, lifetime if remember else None)
+    cookie(request, response, value, lifetime if hardened() or remember else None)
     return {"ok": True, "user": public({**current, "read_only": read_only})}
 
 
@@ -235,8 +282,20 @@ def make_code():
     return f"{secrets.randbelow(10_000):04}"
 
 
+def require_totp(db, user, request, code, activation_code=None):
+    with lock:
+        rate("totp-account", user["owner_id"], 5)
+    valid = (totp.activate(db, user["owner_id"], activation_code, code)
+             if activation_code is not None else totp.consume(db, user["owner_id"], code))
+    if not valid:
+        logger.warning("TOTP verification rejected from %s", address(request))
+        error(401, "动态验证码无效、已使用或尚未配置，请联系管理员")
+
+
 @router.get("/api/auth/captcha")
 def captcha(request: Request):
+    if totp.enabled():
+        error(404, "未找到接口")
     with lock:
         client = address(request)
         rate("issue", client, 30)
@@ -265,11 +324,16 @@ def verify_captcha(request, data):
 
 
 @router.get("/api/auth/session")
-def session(request: Request):
+def session(request: Request, response: Response):
     from .phone import sms_provider
-    user = optional_user(request)
+    user = optional_user(request, activity=request.query_params.get("activity") == "1")
+    if hardened() and user:
+        # A passive status check only synchronizes the cookie with the database expiry.
+        remaining = max(0, (user["session_expires_at"] - now()) // 1000)
+        cookie(request, response, token(request), remaining)
     return {"ok": True, "user": public(user) if user else None, "canReadOnly": local_view(request),
-            "captchaRequired": True, "canRemember": not hardened(), "phoneAuthEnabled": sms_provider() is not None}
+            "captchaRequired": not totp.enabled(), "totpRequired": totp.enabled(),
+            "canRemember": not hardened(), "phoneAuthEnabled": sms_provider() is not None}
 
 
 @router.post("/api/auth/login")
@@ -277,9 +341,35 @@ def login(request: Request, response: Response, data: dict):
     read_only = data.get("readOnly") is True
     if read_only and not local_view(request):
         error(403, "只读模式仅限配置的本机地址")
-    verify_captcha(request, data)
+    if totp.enabled():
+        with lock:
+            rate("login", address(request), 15)
+        if not isinstance(data.get("totpCode"), str) or not re.fullmatch(r"[0-9]{6}", data["totpCode"]):
+            error(422, "请输入 6 位动态验证码")
+    else:
+        verify_captcha(request, data)
     user = verify(address(request), data.get("username"), data.get("password"))
-    return sign_in(request, response, user, not hardened() and data.get("remember") is True, read_only)
+    return sign_in(request, response, user, not hardened() and data.get("remember") is True, read_only,
+                   totp_code=data.get("totpCode"), activation_code=data.get("activationCode"))
+
+
+@router.post("/api/auth/totp/enroll")
+def enroll_totp(request: Request, data: dict):
+    if not totp.enabled():
+        error(404, "未找到接口")
+    with lock:
+        rate("login", address(request), 15)
+    verified = verify(address(request), data.get("username"), data.get("password"))
+    with lock:
+        rate("totp-enroll", verified["owner_id"], 5)
+    with connection() as db:
+        user = db.execute("SELECT * FROM standalone_user WHERE owner_id=%s FOR UPDATE", (verified["owner_id"],)).fetchone()
+        if not user or not user["active"] or user["password_hash"] != verified["password_hash"]:
+            error(401, "登录信息已变化，请重新验证")
+        receipt = totp.begin_enrollment(db, user, data.get("activationCode"))
+        if not receipt:
+            error(401, "激活码无效、已使用或已过期，请联系管理员")
+    return {"ok": True, **receipt}
 
 
 @router.post("/api/auth/logout")
@@ -314,6 +404,11 @@ def change_password(request: Request, response: Response, data: dict):
         error(422, "新密码不能和当前密码相同")
     hashed = password_hash(password)
     with connection() as db:
+        if totp.enabled():
+            locked_user = db.execute("SELECT * FROM standalone_user WHERE owner_id=%s FOR UPDATE", (user["owner_id"],)).fetchone()
+            if not locked_user or not locked_user["active"] or locked_user["password_hash"] != current["password_hash"]:
+                error(401, "登录已失效，请重新登录")
+            require_totp(db, locked_user, request, data.get("totpCode"))
         result = db.execute("UPDATE standalone_user SET password_hash=%s WHERE owner_id=%s AND password_hash=%s",
                             (hashed, user["owner_id"], current["password_hash"]))
         if not result.rowcount:
@@ -340,6 +435,10 @@ def insert_account(db, owner, username, name, hashed, role):
 def bootstrap():
     from .phone import sms_provider
     sms_provider()
+    if totp.enabled():
+        if not hardened():
+            raise RuntimeError("BODY_TOTP_REQUIRED requires public HTTPS mode")
+        totp.cipher()
     with connection() as db:
         cached = db.execute("SELECT 1 FROM standalone_user WHERE owner_id='master'").fetchone()
         if not cached:
@@ -376,7 +475,7 @@ def list_users(request: Request):
     admin(request)
     with connection() as db:
         rows = db.execute('SELECT username,display_name AS "displayName",role,active,created_at AS "createdAt",'
-                          'last_login AS "lastLogin" FROM standalone_user ORDER BY created_at,username').fetchall()
+                          'last_login AS "lastLogin", EXISTS(SELECT 1 FROM standalone_totp t WHERE t.owner_id=standalone_user.owner_id) AS "totpEnabled" FROM standalone_user ORDER BY created_at,username').fetchall()
     return {"ok": True, "users": rows}
 
 
@@ -395,9 +494,30 @@ def create(request: Request, data: dict):
     try:
         with connection() as db:
             user = insert_account(db, str(uuid4()), username, name, hashed, role)
+            activation = totp.issue_activation(db, user) if totp.enabled() else None
     except UniqueViolation:
         error(409, "用户名已被使用")
-    return {"ok": True, "user": public(user)}
+    return {"ok": True, "user": public(user), "activation": activation}
+
+
+@router.post("/api/users/{username}/totp")
+def provision_totp(request: Request, username: str, data: dict):
+    if not totp.enabled():
+        error(404, "未找到接口")
+    actor = admin(request)
+    verified = verify(address(request), actor["username"], data.get("currentPassword"))
+    with connection() as db:
+        current = db.execute("SELECT * FROM standalone_user WHERE owner_id=%s FOR UPDATE", (actor["owner_id"],)).fetchone()
+        if not current or not current["active"] or current["role"] != "admin" or current["password_hash"] != verified["password_hash"]:
+            error(401, "登录信息已变化，请重新验证")
+        user = db.execute("SELECT * FROM standalone_user WHERE username=%s FOR UPDATE", (username,)).fetchone()
+        if not user:
+            error(404, "找不到这个用户")
+        if user["owner_id"] in ("master", actor["owner_id"]):
+            error(403, "主管理员和当前账号需通过 NAS 本地恢复动态验证码")
+        require_totp(db, current, request, data.get("totpCode"))
+        receipt = totp.issue_activation(db, user)
+    return {"ok": True, **receipt}
 
 
 @router.patch("/api/users/{username}")
@@ -419,6 +539,8 @@ def edit(request: Request, username: str, data: dict):
         role = data.get("role", user["role"])
         db.execute("UPDATE standalone_user SET display_name=%s,role=%s,active=%s,password_hash=%s WHERE owner_id=%s",
                    (name or user["display_name"], role, active, hashed or user["password_hash"], user["owner_id"]))
+        if hashed or not active:
+            db.execute("DELETE FROM standalone_totp_activation WHERE owner_id=%s", (user["owner_id"],))
         if hashed or not active or role != user["role"]:
             revoke(db, user["owner_id"])
     return {"ok": True}

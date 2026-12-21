@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { lightHour, darkHour } from './theme';
 import { fmt, request, useApp, useData, toNumber, useAction, formValues } from './api';
-import { Button, Empty, Field, FormModal, Heading, IconButton, Load, Message, NumberField, PasswordInput, Segments } from './ui';
+import { Button, Empty, Field, FormModal, Heading, IconButton, Load, Message, Modal, NumberField, PasswordInput, Segments } from './ui';
 
 const goals = { cut: '减脂', maintain: '维持', bulk: '增肌' };
 const sexNames = { male: '男', female: '女' };
@@ -138,7 +138,7 @@ export function Settings() {
           {canManage && <button onClick={() => go('users')}><UsersRound/>用户管理<ChevronRight/></button>}
           <button onClick={() => open('logout')}><LogOut/>退出登录<ChevronRight/></button>
         </div>
-        {!user.readOnly && <PhoneBinding/>}
+        {!user.readOnly && !user.totpRequired && <PhoneBinding/>}
       </section>
       <div className="stack">
       <Load state={state}>{({ profile: p, energy, target, weight_kg = energy?.weight }) => <>
@@ -235,7 +235,7 @@ export function Users() {
               return <div key={account.username} className="user-row">
                 <div className="profile-head">
                   <span className="avatar">{avatar(account.displayName)}</span><div>
-                    <b>{account.displayName}{me && <small>（我）</small>}</b><small>@{account.username}</small>
+                    <b>{account.displayName}{me && <small>（我）</small>}</b><small>@{account.username}</small>{user.totpRequired && <small>动态验证码：{account.totpEnabled ? '已绑定' : '待绑定'}</small>}
                   </div>
                 </div>
                 <span className="user-role">{root ? '主管理员' : roles[account.role]}</span>
@@ -245,6 +245,7 @@ export function Users() {
                   <div className="user-actions">
                     <button onClick={() => open('edit', { account })}>编辑</button>
                     <button onClick={() => open('reset', { account })}>重置密码</button>
+                    {user.totpRequired && <button onClick={() => open('totp', { account })}>{account.totpEnabled ? '重置动态验证码' : '签发激活码'}</button>}
                     <button className={account.active ? 'delete' : ''} onClick={() => open('toggle', { account })}>
                       {account.active ? '停用' : '启用'}
                     </button>
@@ -261,15 +262,18 @@ export function Users() {
 function UserForm({ account }) {
   const { done } = useApp();
   const [role, setRole] = useState(account?.role || 'member');
+  const [receipt, setReceipt] = useState(null);
   async function save(fields) {
     const data = { displayName: fields.displayName.trim() || account?.username || fields.username.trim(), role };
     if (!account) {
       data.username = fields.username.trim();
       data.password = fields.password;
     }
-    await request('/api/users' + (account ? '/' + account.username : ''), { method: account ? 'PATCH' : 'POST', data });
-    done(account ? '用户信息已更新' : '用户已创建');
+    const result = await request('/api/users' + (account ? '/' + account.username : ''), { method: account ? 'PATCH' : 'POST', data });
+    if (result.activation) setReceipt(result.activation);
+    else done(account ? '用户信息已更新' : '用户已创建');
   }
+  if (receipt) return <ActivationReceipt receipt={receipt} onClose={() => done('用户已创建，激活码已签发')}/>;
   return <FormModal title={account ? '编辑用户 · ' + account.username : '新建用户'} submit={account ? '保存修改' : '创建用户'} onSave={save}>
     {!account && <Field label="用户名" hint="3 至 32 位，以字母或数字开头">
       <input name="username" data-focus autoComplete="off" placeholder="字母、数字、点、短横线或下划线" minLength={3} maxLength={32} required/>
@@ -293,16 +297,42 @@ function PasswordForm({ account }) {
       await request('/api/users/' + account.username, { method: 'PATCH', data: { password: fields.password } });
       done('密码已重置，原登录已失效');
     } else {
-      await request('/api/auth/password', { method: 'POST', data: { currentPassword: fields.currentPassword, password: fields.password } });
+      await request('/api/auth/password', { method: 'POST', data: { currentPassword: fields.currentPassword, password: fields.password, ...(user.totpRequired && { totpCode: fields.totpCode }) } });
       history.replaceState(null, '', location.pathname);
       setUser(null, '密码已修改，请使用新密码登录');
     }
   }
   return <FormModal title={account ? '重置密码 · ' + target.username : '修改密码'} submit={account ? '确认重置' : '确认修改'} onSave={save}>
     {!account && <Field label="当前密码"><PasswordInput name="currentPassword" icon={KeyRound} autoComplete="current-password"/></Field>}
+    {!account && user.totpRequired && <Field label="动态验证码" hint="请输入当前 6 位数字"><input name="totpCode" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code"/></Field>}
     <Field label="新密码" hint="至少 8 个字符"><PasswordInput name="password" minLength={8} autoComplete="new-password"/></Field>
     <Field label="确认新密码"><PasswordInput name="confirm" minLength={8} autoComplete="new-password"/></Field>
     <p className="hint">保存后，该账号在所有设备上的登录都将失效。{target.username === 'body' ? '使用原密码的 Basic 和 Bearer 调用也需要同步更新。' : ''}</p>
+  </FormModal>;
+}
+
+function ActivationReceipt({ receipt, onClose }) {
+  return <Modal title="一次性激活码" onClose={onClose}>
+    <div className="stack">
+      <p>请通过安全方式将激活码交给 {receipt.username}。对方在首次登录时自行扫码绑定身份验证器。</p>
+      <Field label="激活码（仅显示本次）"><input value={receipt.activationCode} readOnly onFocus={event => event.target.select()}/></Field>
+      <p className="hint">有效期至 {timestamp(receipt.expiresAt)}，绑定成功后失效。请勿公开分享。</p>
+    </div>
+    <footer><Button onClick={onClose}>完成</Button></footer>
+  </Modal>;
+}
+
+function TotpForm({ account }) {
+  const { done } = useApp();
+  const [receipt, setReceipt] = useState(null);
+  if (receipt) return <ActivationReceipt receipt={receipt} onClose={() => done('激活码已签发')}/>;
+  return <FormModal title={(account.totpEnabled ? '重置动态验证码' : '签发激活码') + ' · ' + account.username} submit="签发激活码" onSave={async fields => {
+    const result = await request('/api/users/' + account.username + '/totp', { method: 'POST', data: fields });
+    setReceipt(result);
+  }}>
+    <Field label="当前管理员密码"><PasswordInput name="currentPassword" autoComplete="current-password"/></Field>
+    <Field label="当前管理员动态验证码" hint="若刚登录，请等待验证码更新"><input name="totpCode" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="one-time-code"/></Field>
+    <p className="hint">签发新激活码后，原密钥和登录会话立即失效。成员首次登录时自行绑定。</p>
   </FormModal>;
 }
 
@@ -312,6 +342,7 @@ export function AccountDialog() {
   switch (modal.type) {
     case 'create':
     case 'edit': return <UserForm account={account}/>;
+    case 'totp': return <TotpForm account={account}/>;
     case 'password':
     case 'reset': return <PasswordForm account={account}/>;
     case 'delete-member': return <FormModal title={'删除成员 · ' + account.displayName} danger submit="永久删除"

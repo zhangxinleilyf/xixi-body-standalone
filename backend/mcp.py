@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .agent_connections import authenticate_agent
 from .oauth import challenge
+from .mcp_config import configured_resource
 
 router = APIRouter()
 TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]{43,128}")
@@ -138,11 +139,11 @@ TOOLS = {
 }
 
 
-def server_info(origin):
+def server_info(origin, resource=None):
     icons = []
     for filename, mime, size in (("mark.png", "image/png", "256x256"), ("mark.svg", "image/svg+xml", "any")):
         if origin:
-            src = f"https://{origin.netloc}/{filename}"
+            src = ((resource.removesuffix("/mcp/agent") if resource else f"https://{origin.netloc}") + "/" + filename)
         else:
             # A remote client cannot fetch icons from the server's loopback address.
             data = (Path(__file__).resolve().parents[1] / "web" / filename).read_bytes()
@@ -257,9 +258,11 @@ async def mcp(request: Request):
     supplied = request.headers.get("authorization", "")
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43,128})", supplied)
     principal = None
-    if request.url.path == "/mcp/agent":
+    resource = None
+    if request.scope["path"] == "/mcp/agent":
+        resource = configured_resource()
         if match:
-            principal = await run_in_threadpool(authenticate_agent, match[1])
+            principal = await run_in_threadpool(authenticate_agent, match[1], resource)
     else:
         expected = os.getenv("BODY_MCP_TOKEN", "")
         if os.getenv("BODY_PUBLIC_MODE", "").lower() == "true" or not TOKEN_FORMAT.fullmatch(expected):
@@ -267,7 +270,7 @@ async def mcp(request: Request):
         if match and compare_digest(match[1], expected):
             principal = {"owner_id": "master", "scopes": {"read", "write"}}
     if principal is None:
-        headers = challenge() if request.url.path == "/mcp/agent" else {"WWW-Authenticate": 'Bearer realm="xixi-body"'}
+        headers = challenge() if request.scope["path"] == "/mcp/agent" else {"WWW-Authenticate": 'Bearer realm="xixi-body"'}
         raise HTTPException(401, "需要有效的 AI 连接令牌", headers=headers)
     if request.method != "POST":
         return rpc(None, error=(-32000, "Method not allowed"), status=405)
@@ -306,7 +309,7 @@ async def mcp(request: Request):
         return rpc(request_id, {
             "protocolVersion": version if version in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": server_info(request.app.state.public_origin),
+            "serverInfo": server_info(request.app.state.public_origin, resource),
         })
     if method == "ping":
         return rpc(request_id, {})

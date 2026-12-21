@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from .auth import error, now, require_user
 from .db import connection
+from .mcp_config import configured_resource
 
 router = APIRouter(prefix="/api/auth/ai-connections")
 LIFETIME_MS = 90 * 24 * 60 * 60 * 1000
@@ -35,13 +36,13 @@ def _public(row):
     }
 
 
-def issue_connection(db, owner_id, agent, scopes):
+def issue_connection(db, owner_id, agent, scopes, resource=None):
     created = now()
     token = "lb_agent_" + secrets.token_urlsafe(32)
     row = db.execute(
-        f"INSERT INTO agent_connection (id, owner_id, agent, scopes, token_hash, created_at, expires_at) "
-        f"VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING {FIELDS}",
-        (uuid4(), owner_id, agent, scopes, _digest(token), created, created + LIFETIME_MS),
+        f"INSERT INTO agent_connection (id, owner_id, agent, scopes, token_hash, created_at, expires_at, resource) "
+        f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {FIELDS}",
+        (uuid4(), owner_id, agent, scopes, _digest(token), created, created + LIFETIME_MS, resource),
     ).fetchone()
     return row, token
 
@@ -55,16 +56,18 @@ def list_connections(request: Request, user=Depends(require_user)):
         ).fetchall()
     origin = request.app.state.public_origin
     url = os.getenv("BODY_MCP_PUBLIC_URL")
+    resource = configured_resource() if url else None
     return {"ok": True, "connections": [_public(row) for row in rows],
-            "scanAvailable": bool(origin and url == f"https://{origin.netloc}/mcp/agent")}
+            "serverUrl": resource, "enabled": bool(resource or not origin), "scanAvailable": bool(origin and resource)}
 
 
 @router.post("", status_code=201)
 def create_connection(data: NewConnection, user=Depends(require_user)):
     if len(set(data.scopes)) != len(data.scopes):
         error(422, "权限范围不能重复")
+    resource = configured_resource()
     with connection() as db:
-        row, token = issue_connection(db, user["owner_id"], data.agent, data.scopes)
+        row, token = issue_connection(db, user["owner_id"], data.agent, data.scopes, resource=resource)
     return {"ok": True, "connection": _public(row), "token": token}
 
 
@@ -92,12 +95,13 @@ def delete_revoked_connection(identifier: UUID, user=Depends(require_user)):
     return {"ok": True}
 
 
-def authenticate_agent(token):
+def authenticate_agent(token, resource=None):
     if not isinstance(token, str) or not TOKEN_FORMAT.fullmatch(token):
         return None
     with connection() as db:
         return db.execute(
             "SELECT c.owner_id, c.scopes FROM agent_connection c JOIN standalone_user u USING (owner_id) "
-            "WHERE c.token_hash=%s AND c.revoked_at IS NULL AND c.expires_at>%s AND u.active=1",
-            (_digest(token), now()),
+            "WHERE c.token_hash=%s AND c.revoked_at IS NULL AND c.expires_at>%s AND u.active=1 "
+            "AND c.resource IS NOT DISTINCT FROM %s",
+            (_digest(token), now(), resource),
         ).fetchone()

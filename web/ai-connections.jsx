@@ -6,7 +6,7 @@ import './ai-connections.css';
 
 const endpoint = '/api/auth/ai-connections';
 const agentName = id => ({codex: 'Codex', chatgpt: 'ChatGPT'})[id] || id;
-const mcpUrl = new URL('/mcp/agent', window.location.origin).href;
+const localMcpUrl = new URL('mcp/agent', window.location.href).href;
 const testPrompt = '请只用 Loop Body 查询今天的饮食记录，不要修改数据。';
 const permissions = { read: '读取档案、记录和缺图清单', write: '更新档案与指标、添加日志和配图' };
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
@@ -76,18 +76,19 @@ function CopyField({ label, value, secret = false }) {
   </div>;
 }
 
-function CodexGuide({ scan, onCreate, onScan }) {
+function CodexGuide({ scan, enabled, mcpUrl, onCreate, onScan }) {
   return <section className="card ai-guide" aria-labelledby="codex-guide">
     <div className="card-head">
       <h2 id="codex-guide">连接 Codex</h2>
       {scan && <Button kind="soft" icon={ScanLine} onClick={onScan}>扫一扫</Button>}
     </div>
+    {!enabled ? <p className="hint">MCP 暂未启用，请联系部署管理员配置连接地址。</p> : <>
     <p className="hint">{scan ? '电脑上添加插件，手机扫码授权。已经安装过？直接打开 Loop Body 插件，点击连接。'
       : '适用于这台电脑上的 Codex。云端插件需要公网 HTTPS 地址，请从 Loop Body 的公网入口打开本页。'}</p>
     <ol className="ai-flow">
       <li><b>{scan ? '打开插件页' : '生成令牌'}</b>
         <p>{scan ? '在电脑上用 Codex 同一账号打开 ChatGPT 的「插件」，点 ＋ → 添加自定义 MCP 服务器。'
-          : '选择允许 Codex 做的事。只想查询时，保留默认的读取权限即可。'}</p>
+          : '选择允许 Codex 做的事。默认读取及新增均可用，只想查询时取消新增权限。'}</p>
         {scan ? <a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">打开插件页 ↗</a>
           : <Button icon={Plus} onClick={onCreate}>生成 Codex 令牌</Button>}
       </li>
@@ -107,13 +108,16 @@ function CodexGuide({ scan, onCreate, onScan }) {
         <CopyField label="测试问题" value={testPrompt}/>
       </li>
     </ol>
-    {scan && <p className="hint">二维码过期？返回插件重新连接。找不到添加入口时，请检查工作区是否允许自定义 MCP。</p>}
+    {scan && <><p className="hint">二维码过期？返回插件重新连接。找不到添加入口时，请检查工作区是否允许自定义 MCP。</p>
+      <Button kind="soft" icon={Plus} onClick={onCreate}>生成独立 MCP 令牌</Button></>}
+    </>}
   </section>;
 }
 
 export function AiConnections() {
   const { open } = useApp();
   const state = useData(endpoint);
+  const mcpUrl = state.data?.serverUrl || localMcpUrl;
   const [dialog, setDialog] = useState(null);
   const [issued, setIssued] = useState(null);
   const { run, pending, error } = useAction();
@@ -141,7 +145,7 @@ export function AiConnections() {
 
   return <>
     <Heading title="AI 助手"/>
-    {state.data && <CodexGuide scan={state.data.scanAvailable}
+    {state.data && <CodexGuide scan={state.data.scanAvailable} enabled={state.data.enabled} mcpUrl={mcpUrl}
       onCreate={() => setDialog('add')} onScan={() => open('agent-scan')}/>}
     <section className="card" aria-labelledby="ai-connections-title">
       <Load state={state}>{({ connections }) => <ConnectionList connections={connections} onSelect={setDialog}/>}</Load>
@@ -162,7 +166,7 @@ export function AiConnections() {
         <fieldset className="ai-connection-scopes">
           <legend>允许的操作</legend>
           {Object.entries(permissions).map(([scope, label]) =>
-            <label key={scope}><input type="checkbox" name="scopes" value={scope} defaultChecked={scope === 'read'}/> {label}</label>
+            <label key={scope}><input type="checkbox" name="scopes" value={scope} defaultChecked/> {label}</label>
           )}
         </fieldset>
         {error && <Message error={error}/>}

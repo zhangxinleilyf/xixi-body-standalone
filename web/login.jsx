@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, Check } from 'lucide-react';
 import { request, useAction, formValues } from './api';
-import { Brand, Button, Field, Modal, PasswordInput, Message } from './ui';
+import { Brand, Button, Field, PasswordInput, Message } from './ui';
 import './login-guard.css';
 
 const scenes = [
-  '/trail.webp?v=river-run', '/climb.webp', '/strength.webp',
-  '/coast.webp', '/cycle.webp', '/stretch.webp'
+  'trail.webp?v=river-run', 'climb.webp', 'strength.webp',
+  'coast.webp', 'cycle.webp', 'stretch.webp'
 ];
 
 function LoginHero() {
@@ -44,9 +44,43 @@ function LoginHero() {
 }
 
 export default function Login(props) {
+  const viewportRef = useRef(null);
   const [mode, setMode] = useState('password');
   const [loginPhone, setLoginPhone] = useState('');
   const [resetNotice, setResetNotice] = useState('');
+  useEffect(() => {
+    const element = viewportRef.current;
+    const viewport = window.visualViewport;
+    if (!element) return;
+    const panel = element.querySelector('.login-panel');
+    const form = element.querySelector('.login-form');
+    function fitForm() {
+      if (!panel || !form) return;
+      const style = getComputedStyle(panel);
+      const pixels = Math.ceil(form.getBoundingClientRect().height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom));
+      element.style.setProperty('--login-form-needed', `${pixels + 2}px`);
+    }
+    function fitViewport() {
+      if (viewport && Math.abs(viewport.scale - 1) <= .01) {
+        element.style.setProperty('--login-viewport-height', `${Math.round(viewport.height)}px`);
+        element.dataset.keyboard = String(window.innerHeight - viewport.height > 110);
+      } else {
+        element.style.removeProperty('--login-viewport-height');
+        delete element.dataset.keyboard;
+      }
+      fitForm();
+    }
+    const observer = form && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitForm) : null;
+    observer?.observe(form);
+    fitViewport();
+    viewport?.addEventListener('resize', fitViewport);
+    window.addEventListener('resize', fitViewport);
+    return () => {
+      observer?.disconnect();
+      viewport?.removeEventListener('resize', fitViewport);
+      window.removeEventListener('resize', fitViewport);
+    };
+  }, [mode]);
   const switchToSms = phone => { setLoginPhone(phone); setMode('login'); };
   const startReset = value => {
     const match = /^(?:\+86)?(1[3-9][0-9]{9})$/.exec(value.trim());
@@ -59,16 +93,16 @@ export default function Login(props) {
     setResetNotice('密码已重置，请使用新密码登录。');
     setMode('password');
   };
-  return <main className="login">
+  return <main className="login" ref={viewportRef} data-mode={mode}>
     <LoginHero/>
-    <LoginForm key={mode} {...props} mode={mode} setMode={setMode} initialPhone={mode === 'register' ? '' : loginPhone}
-      switchToSms={switchToSms} startReset={startReset} finishReset={finishReset} resetNotice={mode === 'password' ? resetNotice : ''}/>
+    {mode === 'enroll' ? <EnrollmentForm onLogin={props.onLogin} onBack={() => setMode('password')}/> :
+      <LoginForm key={mode} {...props} mode={mode} setMode={setMode} initialPhone={mode === 'register' ? '' : loginPhone}
+        switchToSms={switchToSms} startReset={startReset} finishReset={finishReset} resetNotice={mode === 'password' ? resetNotice : ''}/>}
   </main>;
 }
 
-function LoginForm({ onLogin, canReadOnly, captchaRequired, canRemember, phoneAuthEnabled, notice, mode, setMode, initialPhone, switchToSms, startReset, finishReset, resetNotice }) {
+function LoginForm({ onLogin, canReadOnly, captchaRequired, totpRequired, canRemember, phoneAuthEnabled, notice, mode, setMode, initialPhone, switchToSms, startReset, finishReset, resetNotice }) {
   const usernameField = useRef(null);
-  const [help, setHelp] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
   const { run, error, pending } = useAction();
   const [captcha, setCaptcha] = useState(null);
@@ -161,12 +195,13 @@ function LoginForm({ onLogin, canReadOnly, captchaRequired, canRemember, phoneAu
       return;
     }
     if (captchaRequired && (!captcha || loadingCaptcha)) return;
-    const { username, password, remember, captchaAnswer } = formValues(event);
+    const { username, password, remember, captchaAnswer, totpCode } = formValues(event);
     run(async () => {
       try {
         const { user } = await request('/api/auth/login', {
           method: 'POST', data: { username, password, remember: Boolean(remember), readOnly,
-            ...(captchaRequired ? { captchaId: captcha.id, captchaAnswer } : {}) }
+            ...(captchaRequired ? { captchaId: captcha.id, captchaAnswer } : {}),
+            ...(totpRequired ? { totpCode } : {}) }
         });
         onLogin(user);
       } catch (e) {
@@ -202,12 +237,13 @@ function LoginForm({ onLogin, canReadOnly, captchaRequired, canRemember, phoneAu
           </Field>
           <div className="password-field">
             <Field label="密码"><PasswordInput name="password" autoComplete="current-password" placeholder="请输入密码"/></Field>
-            <button type="button" className="text-button" disabled={pending}
-              onClick={event => phoneAuthEnabled ? startReset(event.currentTarget.form.elements.username.value) : setHelp(true)}>
-              {phoneAuthEnabled ? '忘记密码？' : '登录帮助'}
-            </button>
+            {phoneAuthEnabled && <button type="button" className="text-button" disabled={pending}
+              onClick={event => startReset(event.currentTarget.form.elements.username.value)}>忘记密码？</button>}
           </div>
           </>}
+          {totpRequired && <Field label="动态验证码" hint="身份验证器中的 6 位数字">
+            <span className="input-box"><input name="totpCode" placeholder="输入 6 位动态验证码" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" maxLength={6} required disabled={pending}/></span>
+          </Field>}
           {captchaRequired && <div className="login-captcha" data-locked={captchaLocked || undefined}>
             <Field label="图形验证码">
               <span className="input-box"><input key={captcha?.id} name="captchaAnswer" placeholder="输入 4 位数字" inputMode="numeric" pattern="[0-9]{4}" autoComplete="off" maxLength={4} required={!phoneMode} disabled={!captcha || loadingCaptcha || captchaLocked}/></span>
@@ -249,9 +285,11 @@ function LoginForm({ onLogin, canReadOnly, captchaRequired, canRemember, phoneAu
             {mode === 'username' ? '手机号登录' : '用户名登录'}
           </button>
         </div>}
+        {totpRequired && <div className="login-note login-account-link">
+          <button type="button" className="text-button" disabled={pending} onClick={() => setMode('enroll')}>首次登录 · 绑定动态验证码</button>
+        </div>}
         {resetting ? <div className="login-note login-account-link">
           <button type="button" className="text-button" disabled={pending} onClick={() => setMode('password')}>返回登录</button>
-          <button type="button" className="text-button" disabled={pending} onClick={() => setHelp(true)}>登录帮助</button>
         </div> : phoneAuthEnabled ? <div className="login-note login-account-link">
           <span>{registering ? '已有账号？' : '还没有账号？'}</span>
           <button type="button" className="text-button" disabled={pending}
@@ -261,14 +299,47 @@ function LoginForm({ onLogin, canReadOnly, captchaRequired, canRemember, phoneAu
         </div> : <div className="login-note">还没有账号？请联系管理员创建</div>}
       </div>
     </section>
-    {help && <Modal title="登录帮助" onClose={() => setHelp(false)}>
-      <div className="help-text">
-        <h3>首次使用</h3><p>初始管理员用户名是 <b>body</b>，初始密码是部署时在 <code>.env</code> 中设置的 <code>BODY_PASSWORD</code>。登录后可在个人设置中修改。</p>
-        <h3>没有账号或忘记密码？</h3>
-        <p>{phoneAuthEnabled ? '已绑定手机号的账号可以验证手机号后重置密码。未绑定手机号的账号，请联系管理员。' : '请联系管理员创建账号或重置密码。'}主管理员可按项目 README 的说明在本机恢复登录。</p>
-        {canReadOnly && <><h3>只读模式</h3><p>勾选后仍需输入用户名和密码，适合查看历史记录时避免误操作。</p></>}
-      </div>
-      <footer><Button onClick={() => setHelp(false)}>知道了</Button></footer>
-    </Modal>}
   </>;
+}
+
+
+function EnrollmentForm({ onLogin, onBack }) {
+  const { run, error, pending } = useAction();
+  const [enrollment, setEnrollment] = useState(null);
+  function submit(event) {
+    event.preventDefault();
+    const fields = formValues(event);
+    run(async () => {
+      if (!enrollment) {
+        const credentials = { username: fields.username.trim(), password: fields.password, activationCode: fields.activationCode.trim() };
+        const result = await request('/api/auth/totp/enroll', { method: 'POST', data: credentials });
+        setEnrollment({ credentials, qrCode: result.qrCode, secret: result.secret });
+      } else {
+        const { user } = await request('/api/auth/login', { method: 'POST', data: { ...enrollment.credentials, totpCode: fields.totpCode } });
+        onLogin(user);
+      }
+    });
+  }
+  return <section className="login-panel">
+    <div className="login-form">
+      <h1>{enrollment ? '绑定身份验证器' : '首次登录'}</h1>
+      <p>{enrollment ? '扫码添加账号，输入当前 6 位动态验证码。' : '输入管理员提供的账号、密码和一次性激活码。'}</p>
+      <form onSubmit={submit} key={enrollment ? 'verify' : 'start'}>
+        {enrollment ? <>
+          <div className="totp-qr"><img src={enrollment.qrCode} width="144" height="144" alt="绑定身份验证器的二维码"/></div>
+          <Field label="手动配置密钥" hint="同一台手机可复制密钥到身份验证器">
+            <span className="input-box"><input readOnly value={enrollment.secret} onFocus={event => event.target.select()}/></span>
+          </Field>
+          <Field label="动态验证码"><span className="input-box"><input name="totpCode" placeholder="输入 6 位动态验证码" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" maxLength={6} required/></span></Field>
+        </> : <>
+          <Field label="用户名"><span className="input-box"><input name="username" autoComplete="username" maxLength={32} placeholder="请输入用户名" required/></span></Field>
+          <Field label="密码"><PasswordInput name="password" autoComplete="current-password" placeholder="请输入密码"/></Field>
+          <Field label="一次性激活码" hint="有效期 24 小时"><span className="input-box"><input name="activationCode" placeholder="输入管理员提供的激活码" autoComplete="off" spellCheck={false} autoCapitalize="none" required/></span></Field>
+        </>}
+        <Message error={error}/>
+        <Button type="submit" busy={pending} className="login-submit">{enrollment ? '完成绑定并登录' : '开始绑定'}</Button>
+      </form>
+      <div className="login-note login-account-link"><button type="button" className="text-button" disabled={pending} onClick={onBack}>返回登录</button></div>
+    </div>
+  </section>;
 }
