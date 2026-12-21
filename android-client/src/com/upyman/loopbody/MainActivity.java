@@ -1,8 +1,10 @@
 package com.upyman.loopbody;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.Insets;
@@ -33,6 +35,8 @@ import java.io.ByteArrayInputStream;
 import java.util.Collections;
 
 public final class MainActivity extends Activity {
+    private static final int CAMERA_REQUEST = 20;
+    private PermissionRequest pendingCamera;
     private static final int BACKGROUND = Color.rgb(23, 24, 25);
     private WebView webView;
     private View errorView;
@@ -84,7 +88,12 @@ public final class MainActivity extends Activity {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, false);
         webView.setWebChromeClient(new WebChromeClient() {
-            @Override public void onPermissionRequest(PermissionRequest request) { request.deny(); }
+            @Override public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> requestCamera(request));
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingCamera == request) pendingCamera = null;
+            }
         });
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -160,6 +169,45 @@ public final class MainActivity extends Activity {
         else finish();
     }
 
+    private boolean trustedCameraRequest(PermissionRequest request) {
+        String[] resources = request.getResources();
+        return resources.length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])
+            && TrustedUrl.isAppOrigin(request.getOrigin().toString()) && TrustedUrl.isAppUrl(webView.getUrl());
+    }
+
+    private void requestCamera(PermissionRequest request) {
+        if (!trustedCameraRequest(request) || pendingCamera != null || isFinishing() || isDestroyed()) {
+            request.deny();
+        } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        } else {
+            pendingCamera = request;
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_REQUEST);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != CAMERA_REQUEST || pendingCamera == null) return;
+        PermissionRequest request = pendingCamera;
+        pendingCamera = null;
+        if (grantResults.length == 1 && grantResults[0] == PackageManager.PERMISSION_GRANTED && trustedCameraRequest(request)) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        } else {
+            request.deny();
+        }
+    }
+
+    @Override protected void onPause() {
+        if (webView != null) webView.onPause();
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
+    }
+
     @Override public void onBackPressed() { handleBack(); }
 
     @Override protected void onStop() {
@@ -168,6 +216,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (pendingCamera != null) { pendingCamera.deny(); pendingCamera = null; }
         CookieManager.getInstance().flush();
         webView.stopLoading();
         webView.destroy();

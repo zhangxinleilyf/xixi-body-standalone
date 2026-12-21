@@ -3,16 +3,17 @@ import base64
 import hashlib
 import json
 import logging
-import os
 import re
 import secrets
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from .db import connection
+from .mcp_config import endpoints, metadata_url
+from . import auth
 from .oauth_pairing import begin_pairing, exchange_code
 
 router = APIRouter()
@@ -27,32 +28,13 @@ CALLBACK = re.compile(
 HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache", "Referrer-Policy": "no-referrer"}
 
 
-def endpoints():
-    resource = os.environ.get("BODY_MCP_PUBLIC_URL", "")
-    try:
-        url = urlsplit(resource)
-        port = url.port
-    except ValueError:
-        raise HTTPException(503, "Invalid MCP endpoint configuration") from None
-    local = url.hostname in {"localhost", "127.0.0.1", "::1"}
-    valid_scheme = url.scheme == "https" or (local and url.scheme == "http")
-    if not resource:
-        raise HTTPException(404)
-    if (not valid_scheme or not url.hostname or url.username or url.password
-            or url.query or url.fragment or url.path != "/mcp/agent"
-            or not re.fullmatch(r"[A-Za-z0-9.\[\]:-]+", url.netloc)
-            or port == 0 or resource != f"{url.scheme}://{url.netloc}{url.path}"):
-        raise HTTPException(503, "Invalid MCP endpoint configuration")
-    return f"{url.scheme}://{url.netloc}", resource
-
-
 def challenge(request=None):
     try:
-        issuer, _ = endpoints()
+        _, resource = endpoints()
     except HTTPException:
         return {"WWW-Authenticate": "Bearer"}
     return {
-        "WWW-Authenticate": f'Bearer resource_metadata="{issuer}/.well-known/oauth-protected-resource/mcp/agent"'
+        "WWW-Authenticate": f'Bearer resource_metadata="{metadata_url(resource)}"'
     }
 
 
@@ -73,6 +55,7 @@ def authorization_server():
     issuer, _ = endpoints()
     return {
         "issuer": issuer,
+        "authorization_response_iss_parameter_supported": True,
         "authorization_endpoint": issuer + "/oauth/authorize",
         "registration_endpoint": issuer + "/oauth/register",
         "token_endpoint": issuer + "/oauth/token",
@@ -104,6 +87,8 @@ async def bounded_body(request, maximum):
 @router.post("/oauth/register", status_code=201)
 async def register(request: Request):
     endpoints()
+    with auth.lock:
+        auth.rate("oauth-register", auth.address(request), 6)
     try:
         body = json.loads(await bounded_body(request, 8192))
     except (ValueError, UnicodeError):
@@ -131,6 +116,9 @@ async def register(request: Request):
     client_name = "ChatGPT"
     def save_client():
         with connection() as db:
+            db.execute("SELECT pg_advisory_xact_lock(775310003)")
+            if db.execute("SELECT count(*) AS total FROM oauth_client").fetchone()["total"] >= 512:
+                raise HTTPException(429, "OAuth client registration capacity reached")
             db.execute("INSERT INTO oauth_client (id, name, redirects, auth_method, secret_hash) VALUES (%s,%s,%s,%s,%s)",
                        (client_id, client_name, redirects, auth_method, secret_hash))
 
@@ -163,6 +151,8 @@ def authenticate_client(client_id, supplied_method, client_secret):
 @router.get("/oauth/authorize")
 def authorize(request: Request):
     issuer, resource = endpoints()
+    with auth.lock:
+        auth.rate("oauth-authorize", auth.address(request), 15)
     params = request.query_params
     if len(params.multi_items()) != len(params):
         return oauth_error("invalid_request", "Duplicate authorization parameters")
@@ -183,7 +173,7 @@ def authorize(request: Request):
         return oauth_error("invalid_request", "Invalid state")
 
     def redirect_error(code):
-        data = {"error": code}
+        data = {"error": code, "iss": issuer}
         if "state" in params:
             data["state"] = state
         return RedirectResponse(redirect_uri + "?" + urlencode(data), status_code=303, headers=HEADERS)

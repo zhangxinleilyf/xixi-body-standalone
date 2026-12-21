@@ -67,6 +67,7 @@ def issue_activation(db, user):
         (user['owner_id'], activation_hash(code), encrypted, expires))
     db.execute('DELETE FROM standalone_totp WHERE owner_id=%s', (user['owner_id'],))
     db.execute('DELETE FROM standalone_session WHERE owner_id=%s', (user['owner_id'],))
+    db.execute('UPDATE agent_connection SET revoked_at=%s WHERE owner_id=%s AND revoked_at IS NULL', (int(time.time() * 1000), user['owner_id']))
     return {'username': user['username'], 'activationCode': code, 'expiresAt': expires}
 
 
@@ -118,6 +119,7 @@ def provision(db, user):
         (user['owner_id'], encrypted))
     db.execute('DELETE FROM standalone_totp_activation WHERE owner_id=%s', (user['owner_id'],))
     db.execute('DELETE FROM standalone_session WHERE owner_id=%s', (user['owner_id'],))
+    db.execute('UPDATE agent_connection SET revoked_at=%s WHERE owner_id=%s AND revoked_at IS NULL', (int(time.time() * 1000), user['owner_id']))
     return {'username': user['username'], 'secret': secret,
             'uri': pyotp.TOTP(secret).provisioning_uri(name=user['username'], issuer_name='Loop Body')}
 

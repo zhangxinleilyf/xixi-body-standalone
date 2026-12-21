@@ -210,6 +210,7 @@ def refresh_renewed_cookie(request, response):
 
 def revoke(db, owner):
     db.execute("DELETE FROM standalone_session WHERE owner_id=%s", (owner,))
+    db.execute("UPDATE agent_connection SET revoked_at=%s WHERE owner_id=%s AND revoked_at IS NULL", (now(), owner))
 
 
 def logout_token(db, current):

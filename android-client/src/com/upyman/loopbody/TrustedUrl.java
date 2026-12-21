@@ -20,6 +20,12 @@ final class TrustedUrl {
         return path.equals("/loop-body") || path.startsWith("/loop-body/");
     }
 
+    static boolean isAppOrigin(String value) {
+        URI uri = parseHttps(value);
+        return uri != null && HOST.equalsIgnoreCase(uri.getHost()) && uri.getPort() == 9573
+            && (uri.getPath().isEmpty() || uri.getPath().equals("/")) && uri.getQuery() == null && uri.getFragment() == null;
+    }
+
     static boolean isExternalHttps(String value) {
         URI uri = parseHttps(value);
         return uri != null && !HOST.equalsIgnoreCase(uri.getHost());

@@ -137,9 +137,15 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 重建 body 容器。ChatGPT 和手机需要能访问该 HTTPS 地址，手机相机也需要网页的相机访问权限。
 
 在公网版「AI 助手」复制 MCP 服务器 URL。在 ChatGPT 插件页的「添加自定义 MCP 服务器」中填入这个完整地址，身份验证选 OAuth，
-注册方法选动态客户端注册（DCR）。默认申请读取权限，需要新增记录时申请 `read write`。
+注册方法选动态客户端注册（DCR）。查询使用 `read`，完整操作使用 `read write`，并在扫码授权时核对权限。
 连接时使用手机上 Loop Body 右上角的「扫一扫」扫描电脑授权页上的二维码。也可从「更多 → AI 助手」打开扫码。
 二维码自生成起 15 分钟内有效。手机确认后，授权页会自动返回 ChatGPT。连接令牌有效期为 90 天，可在手机或电脑的「AI 助手」中单独撤销。
+
+### 反向代理子路径部署
+
+网站部署到子路径时，`BODY_PUBLIC_ORIGIN` 仍为不带路径的 HTTPS 源，`BODY_MCP_PUBLIC_URL` 则使用完整资源 URL，例如 `https://body.example.com/loop-body/mcp/agent`。OAuth issuer 自动使用 `https://body.example.com/loop-body`，并按 RFC 9728、RFC 8414 与 RFC 9207 发布资源、授权服务发现信息和 `iss` 回调。
+
+反向代理需将网站子路径去除后转给后台，并额外精确转发两个发现地址 `/.well-known/oauth-protected-resource/loop-body/mcp/agent` 和 `/.well-known/oauth-authorization-server/loop-body` 至内部 `/.well-known/oauth-protected-resource/mcp/agent`、`/.well-known/oauth-authorization-server`。旧 `/mcp` 仍关闭。仅 MCP 专用路由可根据配图功能配置不超过约 1.5 MiB 的请求体，其他接口继续使用原有请求限制。应对动态注册、OAuth 和 MCP 请求独立限流。
 
 ### 通过 MCP 管理身体档案与每日测量
 
@@ -157,7 +163,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 
 ### 打包带图标的 Codex 插件
 
-在仓库根目录运行 `python scripts/package-codex.py https://body.example.com --version 1.0.0`，将示例域名替换为实际的 HTTPS 源。生成的 `dist/loop-body-1.0.0.zip` 包含插件清单、MCP 配置和回环图标。插件列表与输入框在浅色和深色模式下共用黑底白标。用户通过 OAuth 扫码授权，包内不含令牌。
+在仓库根目录运行 `python scripts/package-codex.py https://body.example.com --version 1.0.0`，将示例域名替换为实际的 HTTPS 网站 URL（子路径部署时包含子路径）。生成的 `dist/loop-body-1.0.0.zip` 包含插件清单、MCP 配置和回环图标。插件列表与输入框在浅色和深色模式下共用黑底白标。用户通过 OAuth 扫码授权，包内不含令牌。
 
 按 [OpenAI 插件上传指南](https://developers.openai.com/plugins/deploy/submission) 在开发者控制台上传 ZIP 并测试草稿。手动添加 MCP 地址不会导入 ZIP 的品牌配置。临时域名仅用于测试，域名变化后要重新打包。公开送审前请配置稳定域名、支持页、隐私政策与服务条款，核对发布者及审核资料。
 

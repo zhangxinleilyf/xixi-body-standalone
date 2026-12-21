@@ -7,7 +7,7 @@ import { Brand, Button, IconButton, Message, Modal } from './ui';
 export function pairingFromUrl(value) {
   try {
     const url = new URL(value.trim());
-    if (url.origin !== location.origin || url.pathname !== '/' || url.username || url.password) return null;
+    if (url.origin !== location.origin || url.pathname !== new URL('./', location.href).pathname || url.username || url.password) return null;
     const params = new URLSearchParams(url.hash.slice(1));
     const id = params.get('agent_pairing');
     const scanToken = params.get('scan_token');
@@ -115,8 +115,11 @@ export function AgentPairingScanner({ onClose, initialCamera = null }) {
         }
       }
     }
+    function stopWhenHidden() { if (document.hidden) setCamera(null); }
+    document.addEventListener('visibilitychange', stopWhenHidden);
     start();
     return () => {
+      document.removeEventListener('visibilitychange', stopWhenHidden);
       stopped = true;
       window.clearTimeout(timer);
       stream?.getTracks().forEach(track => track.stop());

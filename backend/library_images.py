@@ -1,12 +1,15 @@
 """Account-scoped, insert-only library illustrations."""
 import base64
 from io import BytesIO
+from threading import BoundedSemaphore
 
 from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from . import api
 from .db import connection
+
+IMAGE_WORK = BoundedSemaphore(1)
 
 
 def entries(owner, library):
@@ -54,7 +57,12 @@ def add(owner, library, name, imageBase64):
     result = {"library": library, "name": name, "added": False}
     if row.get("image"):
         return {**result, "reason": "已有配图，未覆盖"}
-    jpeg = clean_image(imageBase64)
+    if not IMAGE_WORK.acquire(blocking=False):
+        raise HTTPException(429, "正在处理另一张配图，请稍后重试")
+    try:
+        jpeg = clean_image(imageBase64)
+    finally:
+        IMAGE_WORK.release()
     with connection() as db:
         saved = db.execute(
             "INSERT INTO library_image(owner_id,kind,item_key,jpeg) VALUES (%s,%s,%s,%s) "

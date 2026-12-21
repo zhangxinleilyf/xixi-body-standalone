@@ -25,7 +25,7 @@ if [ ! -f .signing/loopbody.p12 ]; then
       -keypass:file .signing/password.txt -alias loopbody -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Loop Body Android'
     chmod 600 .signing/*
 fi
-APK=dist/LoopBody-1.0.1.apk
+APK=dist/LoopBody-1.0.2.apk
 "$TOOLS/apksigner" sign --ks .signing/loopbody.p12 --ks-key-alias loopbody --ks-pass file:.signing/password.txt --out "$APK" build/aligned.apk
 "$TOOLS/apksigner" verify --verbose --print-certs "$APK"
 "$TOOLS/zipalign" -c -v 4 "$APK" >/dev/null

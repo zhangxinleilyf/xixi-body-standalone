@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS agent_connection (
   revoked_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS agent_connection_owner ON agent_connection(owner_id, created_at DESC);
+ALTER TABLE agent_connection ADD COLUMN IF NOT EXISTS resource TEXT;
 
 DO $$
 BEGIN
