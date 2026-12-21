@@ -14,6 +14,8 @@
 .macro-form .field-label { color: var(--muted); font-size: 13px; }
 .macro-form .input-box { min-height: 40px; }
 .macro-form input[type=number] { min-height: 38px; }
+.water-options { flex-wrap: wrap; }
+.water-options small { margin-left: auto; white-space: nowrap; }
 .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .presets button, .chips button { display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px;
   color: var(--muted); border: 1px solid var(--line); border-radius: 11px; min-height: 42px; }

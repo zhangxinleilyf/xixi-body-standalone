@@ -253,6 +253,9 @@ def target_update(owner, body):
     fields = ("kcal", "protein", "carbs", "fat")
     protect, refill = body.get("protected"), body.get("workoutRefill")
     fraction, ratios, offsets = (body.get(key) for key in ("refillFraction", "ratios", "goalOffsets"))
+    water_goal = body.get("waterGoalMl")
+    if "waterGoalMl" in body and (type(water_goal) is not int or not 1 <= water_goal <= 30000):
+        raise HTTPException(422, "每日饮水推荐量请填写 1 到 30000 之间的整数（ml）")
     manual = protect is True or any(key in body for key in fields)
     values = {key: body.get(key) for key in fields}
     invalid = ("protected" in body and type(protect) is not bool
@@ -278,10 +281,10 @@ def target_update(owner, body):
                 raise HTTPException(422, "热量与碳水、蛋白质和脂肪不一致。请只提交三项克数，热量由系统计算。")
             invalid = not records.number(kcal, 1, 30000)
             values["kcal"] = kcal
-    if invalid or all(option is None for option in (protect, refill, fraction, ratios, offsets)) and not manual:
+    if invalid or all(option is None for option in (protect, refill, fraction, ratios, offsets, water_goal)) and not manual:
         raise HTTPException(422, "请填写有效的热量、营养目标或回补比例")
     repo.update_target(owner, {"manual": values if manual else None, "protect": protect, "workoutRefill": refill,
-                               "ratios": ratios, "refillFraction": fraction, "goalOffsets": offsets})
+                               "ratios": ratios, "refillFraction": fraction, "goalOffsets": offsets, "waterGoalMl": water_goal})
     return {"target": repo.get_target(owner)}
 
 

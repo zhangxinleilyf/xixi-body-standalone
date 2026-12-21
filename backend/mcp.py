@@ -38,6 +38,16 @@ class RecordInput(DateInput):
     requestId: Annotated[str, Field(pattern=r"^[-:A-Za-z0-9_.]{1,120}$")]
 
 
+SODIUM = Annotated[NUTRIENT, Field(description="这份食物实际摄入的钠总量（mg），不是食盐重量。未知时省略。")]
+SUGAR = Annotated[NUTRIENT, Field(description="这份食物实际摄入的糖总量（g），不是总碳水。未知时省略。")]
+
+
+class MealNutrients(DateInput):
+    entryId: Annotated[int, Field(gt=0, le=9223372036854775807, description="get_day 返回的 meals[餐次].items[].id")]
+    sodium_mg: SODIUM | None = None
+    sugar_g: SUGAR | None = None
+
+
 class MealItem(Input):
     name: NAME
     amount: Annotated[float, Field(ge=0.01, le=15000)]
@@ -46,8 +56,8 @@ class MealItem(Input):
     protein: NUTRIENT | None = None
     carbs: NUTRIENT | None = None
     fat: NUTRIENT | None = None
-    sodium_mg: NUTRIENT | None = None
-    sugar_g: NUTRIENT | None = None
+    sodium_mg: SODIUM | None = None
+    sugar_g: SUGAR | None = None
     note: NOTE | None = None
 
 
@@ -127,14 +137,15 @@ class LibraryImage(Input):
 TOOLS = {
     "list_missing_images": (MissingImages, None, "查询当前账号食物库 food 或动作库 exercise 的缺图清单。补图后从 offset=0 重新查。"),
     "add_library_image": (LibraryImage, "image", "仅为缺图清单中的完整名称补一张图，不覆盖已有图。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
-    "log_meal": (Meal, "meals", "追加用户确认吃过的食物。重试时复用 requestId。"),
+    "log_meal": (Meal, "meals", "追加用户确认吃过的食物。逐项填写实际份量的钠 sodium_mg（mg）和糖 sugar_g（g），按份量换算标签值，未知时省略。重试复用 requestId。"),
+    "update_meal_nutrients": (MealNutrients, "nutrients", "先用 get_day 核对日期和食物记录 ID。按用户确认的总量补录或更正钠（mg）或糖（g），只替换传入项，不新增食物。"),
     "log_workout": (Workout, "workouts", "追加已完成的训练。重量用千克，时间用 Unix 毫秒。"),
     "get_body_profile": (Input, None, "查询本人的身高、性别、出生日期、活动量、训练目标和目标体重。"),
     "update_body_profile": (ProfileUpdate, "profile", "只更新用户明确指定的档案字段。身高 cm，目标体重 kg，出生日期 YYYY-MM-DD，cut 减脂、maintain 维持、bulk 增肌。实测体重用 log_body_metrics。"),
     "log_body_metrics": (BodyMetrics, "body", "按日期录入实测体重 kg、体脂率 %、腰围 waist、胸围 chest、臂围 arm、臀围 hip、大腿围 thigh（围度均为 cm）。同日仅更新提供的指标。"),
     "log_water": (Water, "water", "追加当日已饮用的水量，单位 ml。"),
-    "get_day": (DateInput, None, "查询指定日期的身体指标、饮食、营养、训练和饮水。缺失不等于零。"),
-    "get_period_summary": (Period, None, "获取本周或本月至今的复盘依据。"),
+    "get_day": (DateInput, None, "查询指定日期的身体指标、饮食、营养、训练和饮水。逐项、各餐及 totals 含钠 sodium_mg（mg）和糖 sugar_g（g）。未填也存为 0，合计仅代表已记录量。"),
+    "get_period_summary": (Period, None, "获取本周或本月至今的复盘依据，totals 含已记录的钠 sodium_mg（mg）和糖 sugar_g（g）合计。"),
     "get_body_trend": (Trend, None, "查询近期实测体重、腰围和现有体脂记录。"),
 }
 
@@ -157,7 +168,7 @@ def tool_list(scopes):
         {
             "name": name, "description": description, "inputSchema": model.model_json_schema(),
             "annotations": {
-                "readOnlyHint": kind is None, "destructiveHint": kind == "profile",
+                "readOnlyHint": kind is None, "destructiveHint": kind in ("profile", "nutrients"),
                 "openWorldHint": False, **({"idempotentHint": True} if kind else {}),
             },
         }
@@ -190,6 +201,15 @@ def tool_service(owner, name, kind, data):
             raise HTTPException(422, "请至少提供一项档案信息")
         profile_update(owner, data)
         return {"ok": True, "updated": sorted(data)}
+    if name == "update_meal_nutrients":
+        from .nutrition import update_meal_nutrients
+        values = {key: data[key] for key in ("sodium_mg", "sugar_g") if key in data}
+        if not values:
+            raise HTTPException(422, "请提供钠（mg）或糖（g）")
+        updated = update_meal_nutrients(owner, data["date"], data["entryId"], **values)
+        if not updated:
+            raise HTTPException(404, "未找到当天的食物记录，请用 get_day 核对")
+        return {"ok": True, "entryId": updated["id"], **{key: updated[key] for key in values}}
     if name in ("list_missing_images", "add_library_image"):
         from . import library_images
         action = library_images.add if kind else library_images.missing
@@ -200,7 +220,13 @@ def tool_service(owner, name, kind, data):
         status, saved = record(owner, kind, "mcp:" + data.pop("requestId"), data)
         info = {"ok": True, "kind": kind, "date": data["date"], "replayed": status == 200}
         if kind == "meals":
-            info.update(items=len(data["items"]), unknownFoods=saved.get("result", {}).get("unknown", []))
+            result = saved["result"]
+            info.update(items=len(data["items"]), unknownFoods=result.get("unknown", []))
+            info["nutrients"] = [
+                {"entryId": entry_id, **{key: repo.round1(item[key]) if key in item else None
+                                        for key in ("sodium_mg", "sugar_g")}}
+                for entry_id, item in zip(result["ids"], data["items"])
+            ]
         return info
     if name == "get_day":
         day = data["date"]

@@ -63,7 +63,6 @@ function Nutrition({ day }) {
         <p>{target.kcal == null ? '请完善身体资料或设置目标'
           : target.protected ? '使用自定义目标'
           : target.added ? '已含训练回补 ' + fmt(target.added) + ' kcal'
-          : target.refillStatus === 'uncertain-duration' ? '训练时长不完整，未自动回补'
           : '按基础营养目标计算'}</p>
       </div>
     </div>
@@ -77,11 +76,12 @@ function Nutrition({ day }) {
 
 function Water({ day }) {
   const { open, user } = useApp();
-  const level = pct(day.water, 2000);
+  const goal = day.target.waterGoalMl ?? 2000;
+  const level = pct(day.water, goal);
   return <section className="mini-metric water-card">
     <div>
       <h2 className="icon-title"><GlassWater size={18}/>饮水量</h2>
-      <p className="big-number">{fmt(day.water)} <small>/ 2,000 ml</small></p>
+      <p className="big-number">{fmt(day.water)} <small>/ {fmt(goal)} ml</small></p>
     </div>
     <div className="water-glass" aria-hidden="true">
       <svg width="67" height="75" viewBox="0 0 67 75" fill="none">
@@ -96,7 +96,7 @@ function Water({ day }) {
         <path d="M14 21h9M15 33h6M16 45h9M17 57h6" stroke="#78aebe" strokeWidth="2" strokeLinecap="round"/>
       </svg>
     </div>
-    {!user.readOnly && <IconButton icon={Plus} label="记录饮水" onClick={() => open('water', { water: day.water })}/>}
+    {!user.readOnly && <IconButton icon={Plus} label="记录饮水" onClick={() => open('water', { water: day.water, goal })}/>}
   </section>;
 }
 

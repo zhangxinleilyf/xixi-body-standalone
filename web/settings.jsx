@@ -179,7 +179,7 @@ function NutritionTarget({ target, profile, weight }) {
       label, target[key] == null ? '未计算' : fmt(target[key]) + (key === 'kcal' ? ' kcal' : ' g') +
         (target.ratios && key !== 'kcal' ? ' · ' + fmt(target.ratios[key], 2) + ' g/kg' : '')
     ]))}/>
-    <p className="hint">{target.mode === 'ratio' ? '自定义倍数：用记录日期当天或之前最近的体重换算；倍数不随体重改变。'
+    <p className="hint">{target.mode === 'ratio' ? '自定义倍数：用当天或此前最近的体重换算，首次称重前用首次实测体重。倍数不随体重改变。'
       : protectedTarget ? '固定目标已锁定，不随身体资料或训练变化。'
       : target.kcal == null ? '暂不生成目标。请确认已成年、补全身体资料和体重；自动模式不适用时可自行设置。'
       : '日常自动模式：这里显示未回补的基础值。完成并记录训练后，饮食页自动回补。'}</p>
@@ -200,7 +200,7 @@ function NutritionTarget({ target, profile, weight }) {
         <li><b>系统默认：</b>静息消耗 × 非训练活动档（1.2／1.35／1.5）= 非训练日维持消耗估计。以它为基准，系统默认减脂 −10%、维持 0%、增肌 +10%；可在「调整比例」中修改。默认值不是生理标准。</li>
         <li><b>蛋白质：</b><a href="https://pubmed.ncbi.nlm.nih.gov/28642676/" target="_blank" rel="noopener noreferrer">ISSN 指南</a>给多数运动者的参考为 1.4–2.0 g/kg。系统默认减脂 2.0、维持和增肌 1.8 g/kg；<a href="https://pubmed.ncbi.nlm.nih.gov/26817506/" target="_blank" rel="noopener noreferrer">减脂期研究</a>支持在热量不足时适当提高蛋白。</li>
         <li><b>脂肪与碳水：</b><a href="https://pubmed.ncbi.nlm.nih.gov/26891166/" target="_blank" rel="noopener noreferrer">ACSM 联合指南</a>常见脂肪参考为总热量 20%–35%；25% 是系统默认。碳水 =（热量 − 蛋白质 × 4 − 脂肪 × 9）÷ 4，是预算推导值；高训练量时应按实际需求复核。</li>
-        <li><b>训练回补：</b>当日实际训练净消耗 × 回补比例，默认 50%，加给碳水。没有可靠训练时长或自定义目标锁定时不自动回补。50% 是产品策略，不是指南定值。</li>
+        <li><b>训练回补：</b>每个有效组统一按 3 分钟、动作 MET 和体重估算回补基数，乘以回补比例后加给碳水。填写时长不影响回补。自定义目标锁定时不回补。50% 是产品策略，不是指南定值。</li>
       </ul>
     </div>
   </section>;
@@ -469,7 +469,7 @@ function RefillDialog({ target, done }) {
     await request('/target', { method: 'PUT', data: { refillFraction, workoutRefill: refillFraction > 0 } });
     done('训练回补比例已保存');
   }}>
-    <p className="hint">按当天记录的训练净消耗计算，不用填训练计划。默认 50%，填 0 即关闭。只改变饮食目标，不改变消耗估算。</p>
+    <p className="hint">按当天有效组回补，无需填写训练时长。默认 50%，填 0 即关闭。只改变饮食目标，不改变消耗估算。</p>
     <NumberField label="回补比例" name="refillPercent" unit="%" min={0} max={100} step="0.1" required
       defaultValue={target.workoutRefill === false ? 0 : Number(((target.refillFraction ?? .5) * 100).toFixed(1))}/>
   </FormModal>;

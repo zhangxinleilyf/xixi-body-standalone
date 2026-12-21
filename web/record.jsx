@@ -162,24 +162,35 @@ function BodyForm({ body }) {
   </FormModal>;
 }
 
-function WaterForm({ water }) {
+function WaterForm({ water, goal = 2000 }) {
   const { date, done } = useApp();
   const [mode, setMode] = useState('add');
-  const [ml, setMl] = useState(250);
+  const [amounts, setAmounts] = useState({ add: 250, set: water, goal });
   const record = useRecord();
+  const ml = amounts[mode];
+  const setMl = value => setAmounts(prev => ({ ...prev, [mode]: value }));
+  const editingGoal = mode === 'goal';
+  const presets = editingGoal ? [1500, 2000, 2500, 3000] : [150, 250, 350, 500];
   const total = mode === 'add' ? water + Number(ml) : Number(ml);
-  return <FormModal title={'记录饮水 · ' + shortDate(date)} submit={mode === 'add' ? '添加饮水' : '保存总量'} onSave={async () => {
+  const submit = { add: '添加饮水', set: '保存总量', goal: '保存推荐量' };
+  const labels = { add: '本次饮水量', set: '当天饮水总量', goal: '每日饮水推荐量' };
+  return <FormModal title={'记录饮水 · ' + shortDate(date)} submit={submit[mode]} onSave={async () => {
+    if (editingGoal) {
+      const { target } = await request('/target', { method: 'PUT', data: { waterGoalMl: Number(ml) } });
+      done('每日饮水推荐量已设为 ' + fmt(target.waterGoalMl) + ' ml');
+      return;
+    }
     const result = await record('water', { date, ml: Number(ml), mode });
     done('当天饮水量 ' + fmt(result.result.water) + ' ml');
   }}>
     <div className="between water-options">
-      <Segments options={{ add: '增加', set: '改总量' }} label="饮水记录方式" selected={mode} onChange={v => { setMode(v); setMl(v === 'add' ? 250 : water); }}/>
+      <Segments options={{ add: '增加', set: '改总量', goal: '推荐量' }} label="饮水记录方式" selected={mode} onChange={setMode}/>
       <small>已记录 {fmt(water)} ml</small>
     </div>
-    <div className="presets">{[150, 250, 350, 500].map(v => <button type="button" key={v} aria-pressed={v === Number(ml)} onClick={() => setMl(v)}>{v} ml</button>)}</div>
-    <NumberField label={mode === 'add' ? '本次饮水量' : '当天饮水总量'} min={mode === 'add' ? 1 : 0} step={1} max={30000}
+    <div className="presets">{presets.map(v => <button type="button" key={v} aria-pressed={v === Number(ml)} onClick={() => setMl(v)}>{v} ml</button>)}</div>
+    <NumberField label={labels[mode]} min={mode === 'set' ? 0 : 1} step={1} max={30000}
       unit="ml" value={ml} required onChange={e => setMl(e.target.value)}/>
-    <p className="hint">保存后合计 {fmt(total)} ml</p>
+    <p className="hint">{editingGoal ? '适用于当前账号的每一天，不会修改已记录的饮水量。' : '保存后合计 ' + fmt(total) + ' ml'}</p>
   </FormModal>;
 }
 
@@ -187,7 +198,7 @@ function DayForm({ type }) {
   const { date, close } = useApp();
   const state = useData('/day?date=' + date);
   if (!state.data) return <Modal title="读取记录" onClose={close}><Load state={state}/></Modal>;
-  return <Load state={state}>{data => type === 'water' ? <WaterForm water={data.day.water}/> : <BodyForm body={data.body}/>}</Load>;
+  return <Load state={state}>{data => type === 'water' ? <WaterForm water={data.day.water} goal={data.day.target.waterGoalMl}/> : <BodyForm body={data.body}/>}</Load>;
 }
 
 function readSet(fields, i) {
@@ -219,8 +230,9 @@ function TrainingForm() {
     const title = fields.title.trim() || '日常训练';
     const exercise = selected ?? exercises.data?.exercises.find(ex => ex.name === name.trim());
     await record('workouts', {
-      date: when, title, durationMinutes: toNumber(fields.durationMinutes),
+      date: when, title,
       exercises: [{
+        durationMinutes: toNumber(fields.durationMinutes) ?? null,
         name: name.trim(), muscle: exercise?.muscle || fields.muscle || '', equipment: exercise?.equipment || fields.equipment || '',
         sets: sets.map((_, i) => readSet(fields, i))
       }]
@@ -232,8 +244,8 @@ function TrainingForm() {
     <div className="columns-2">
       <RecordDate value={when} onChange={setWhen}/>
       <Field label="训练名称"><input name="title" maxLength={120} defaultValue={modal.title || '日常训练'} placeholder="例如，上肢训练"/></Field>
-      <NumberField label="本次训练实际总时长" name="durationMinutes" min={1} max={600} step="1" unit="分钟"
-        hint="选填。同名训练会合并，这里填整场时长，不用每组重复填写。"/>
+      <NumberField label="本次新增动作总时长（选填）" name="durationMinutes" min={1} max={600} step="1" unit="分钟"
+        hint="留空按每组 3 分钟估算消耗。填写时长不影响饮食回补。"/>
     </div>
     <Lookup records={exercises.data?.exercises} value={name} selected={selected} onChange={v => { setName(v); setSelected(null); }}
       onPick={item => { setSelected(item); setName(item.name); }}/>
@@ -266,6 +278,7 @@ function SetForm() {
     done(set ? '训练组已更新' : '已增加一组');
   }} secondary={set && <Remove label="删除训练组" path={'/sets/' + set.id} text={'将移除' + ex.name + ' ' + set.weight_kg + ' kg × ' + set.reps + ' 次。'}/>}>
     <div className="single-set"><SetFields index={0} defaults={{ weight: last?.weight_kg ?? 0, reps: last?.reps ?? 10, rpe: last?.rpe }}/></div>
+    {!set && <p className="hint">新增一组按 3 分钟估算。</p>}
     <p className="hint">RPE 为 0 至 10 的主观用力程度。{ex.equipment === '自重' ? '自重动作只填额外负重。' : ''}</p>
   </FormModal>;
 }
@@ -274,7 +287,7 @@ export function RecordDialog() {
   const { modal } = useApp();
   switch (modal.type) {
     case 'body': return modal.body !== undefined ? <BodyForm body={modal.body}/> : <DayForm type="body"/>;
-    case 'water': return modal.water !== undefined ? <WaterForm water={modal.water}/> : <DayForm type="water"/>;
+    case 'water': return modal.water !== undefined ? <WaterForm water={modal.water} goal={modal.goal}/> : <DayForm type="water"/>;
     case 'training': return <TrainingForm/>;
     case 'set': return <SetForm/>;
     case 'meal': return <MealForm/>;

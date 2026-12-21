@@ -57,8 +57,6 @@ def ratio_targets(weight, ratios):
 def workout_refill(target, actual, fraction):
     if not target.get("workoutRefill") or target.get("protected") or target["kcal"] is None or fraction <= 0:
         return 0, "disabled"
-    if not actual or actual.get("kcal") is None:
+    if not actual or actual.get("refillBaseKcal") is None:
         return 0, "no-workout"
-    if actual.get("estimatedDuration"):
-        return 0, "uncertain-duration"
-    return actual["kcal"] * fraction, "calculated"
+    return actual["refillBaseKcal"] * fraction, "calculated"

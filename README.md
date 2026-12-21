@@ -57,7 +57,7 @@ docker compose exec -T body python -m backend.auth --reset-admin-from-env
 
 ## 数据与备份
 
-**热量差**：按所查看日期当日或此前最近一次实测体重，用 Mifflin–St Jeor 公式估算基础代谢。非训练日以基础代谢 × 1.2 作为基线，粗略涵盖日常活动与消化；训练日只加高于静息的净运动消耗。优先使用记录的训练时长，没有时长的力量组按约 3 分钟估算。当天尚未结束、过往少于两顿正餐或缺少身体资料的日期不纳入缺口计算。图表和周期统计均采用估算，不再用短期掉秤倒推单日消耗。
+**热量差**：使用当天或此前最近一次实测体重，若当天早于首次称重，则使用首次实测体重。仅用于估算，不补写体重记录。基础代谢采用 Mifflin–St Jeor 公式。非训练日以基础代谢 × 1.2 作为基线，粗略涵盖日常活动与消化；训练日只加高于静息的净运动消耗。优先使用记录的训练时长，没有时长的力量组按约 3 分钟估算。当天尚未结束、过往少于两顿正餐或缺少身体资料的日期不纳入缺口计算。图表和周期统计均采用估算，不再用短期掉秤倒推单日消耗。
 
 数据库保存在 Compose 命名卷 `postgres-data`，数据库端口仅供 Compose 内部服务访问。配套动作和食物库图片分别随镜像提供于 `data/img` 和 `data/img/food`。原有的 `runtime/img` 可继续作为只读图片覆盖目录。
 
@@ -96,7 +96,7 @@ docker compose up -d --wait body
 | 路径 | 请求字段 |
 | --- | --- |
 | `/api/v1/meals` | `meal` 取 `breakfast`、`lunch`、`dinner` 或 `snack`。每个 `items` 元素包含 `name`、`amount`、`unit`，可加 `kcal`、`protein`、`carbs`、`fat` 等。单位为 `g`、`ml` 或 `serving`。 |
-| `/api/v1/workouts` | `title` 和 `exercises` 数组。每个动作包含 `name` 和 `sets`，可加 `muscle`、`equipment`。每组需要 `weight` 和 `reps`，可加 `note`、`rpe`、`warmup`。 |
+| `/api/v1/workouts` | `title` 和 `exercises` 数组。每个动作包含 `name` 和 `sets`，可加 `muscle`、`equipment`。动作内的 `durationMinutes` 为本次新增正式组的合计分钟数，传 `null` 按每组 3 分钟估算。省略该字段沿用旧版整场计时，顶层 `durationMinutes` 只分配给这些组。每组需要 `weight` 和 `reps`，可加 `note`、`rpe`、`warmup`。 |
 | `/api/v1/body` | 至少提供 `weight`、`body_fat`、`waist` 中的一项，支持 `note`。 |
 | `/api/v1/water` | `ml` 为整数。默认 `mode` 为 `add`，设为 `set` 可修改当天总量。 |
 
@@ -188,6 +188,9 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 - `log_meal`、`log_workout`、`log_body_metrics`、`log_water`：写入实际记录。
   每次新操作使用新的 `requestId`；发生超时，先 `get_day` 核对，同一记录重试须复用原键和内容。
+  `log_meal` 的每项食物可传实际份量的钠 `sodium_mg`（毫克）和糖 `sugar_g`（克）。例如每 100 g 含钠 180 mg、糖 4 g，吃 150 g 就传 `"sodium_mg": 270, "sugar_g": 6`。未知时省略。回执 `nutrients` 按原顺序给出记录 ID 和本次提交值，未填为 null。
+- `update_meal_nutrients`：从 `get_day` 的 `meals[餐次].items[].id` 取得 `entryId`，传日期 `date` 和至少一个营养值，按总量覆盖指定项，省略项保持原值。需要写权限。
+- `get_day` 和 `get_period_summary` 的 `totals` 包含已记录的钠和糖合计。历史记录中未填的值也会显示为 0，不能据此认定实际摄入为零。
 - `get_day`、`get_period_summary`、`get_body_trend`：读现有记录和统计，供客户端分析。
   热量差为估算，缺失不等于零。没有认出的食物会回传 `unknownFoods`，应视为营养未核实。
 - 日期明确传 `YYYY-MM-DD`，按该记录所属本地日期填写；训练负重以 kg 填写。

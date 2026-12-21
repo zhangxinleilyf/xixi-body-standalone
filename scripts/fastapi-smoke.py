@@ -96,13 +96,13 @@ class FastApiSmoke(unittest.TestCase):
         self.call(API + "/target", "PUT", {"workoutRefill": True})
         filled = self.call(API + "/day")["day"]
         self.assertEqual(filled["target"]["refillStatus"], "calculated")
-        self.assertEqual(filled["target"]["added"], day["burn"]["kcal"] * .5)
+        self.assertEqual(filled["target"]["added"], day["burn"]["refillBaseKcal"] * .5)
         self.assertAlmostEqual(filled["target"]["carbs"] - filled["baseTarget"]["carbs"],
                                filled["target"]["added"] / 4, delta=.055)
         self.assertEqual(filled["expenditure"]["tdee"], day["expenditure"]["tdee"])
         self.call(API + "/target", "PUT", {"refillFraction": .25})
         smaller = self.call(API + "/day")["day"]
-        self.assertAlmostEqual(smaller["target"]["added"], day["burn"]["kcal"] * .25, delta=.055)
+        self.assertAlmostEqual(smaller["target"]["added"], day["burn"]["refillBaseKcal"] * .25, delta=.055)
         self.call(API + "/target", "PUT", {"refillFraction": 0})
         self.assertEqual(self.call(API + "/day")["day"]["target"]["added"], 0)
         self.call(API + "/target", "PUT", {"workoutRefill": True, "refillFraction": .5})
@@ -114,8 +114,8 @@ class FastApiSmoke(unittest.TestCase):
                    "exercises": [{"name": "泽奇深蹲", "sets": [{"weight": 40, "reps": 8}]}]}
         self.call("/api/v1/workouts", "POST", lifting, 201, {"Idempotency-Key": sample + "-untimed"})
         before_duration = self.call(API + "/day?date=" + yesterday)["day"]
-        self.assertEqual(before_duration["target"]["refillStatus"], "uncertain-duration")
-        self.assertEqual(before_duration["target"]["added"], 0)
+        self.assertEqual(before_duration["target"]["refillStatus"], "calculated")
+        self.assertGreater(before_duration["target"]["added"], 0)
         self.call("/api/v1/workouts", "POST", {**lifting, "durationMinutes": 30},
                   201, {"Idempotency-Key": sample + "-timed"})
         after_duration = self.call(API + "/day?date=" + yesterday)["day"]

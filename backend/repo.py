@@ -3,7 +3,7 @@ import csv
 import json
 from pathlib import Path
 
-from .store import add_days, day_diff, execute, local_date, now, one, round0, round1, rows, transactional, week_range
+from .store import add_days, day_diff, execute, latest_weight, local_date, now, one, round0, round1, rows, transactional, week_range
 from .workouts import training_burn
 from .energy_targets import DEFAULT_GOAL_OFFSETS, FIELDS, auto_targets, ratio_targets, resting_estimate
 
@@ -40,11 +40,6 @@ def seed_foods(owner="master"):
 
 def get_profile(owner="master"):
     return one("SELECT * FROM profile WHERE owner_id=?", owner)
-
-
-def latest_weight(owner="master", date=None):
-    return one("""SELECT weight_kg,local_date FROM body_metric WHERE owner_id=? AND weight_kg IS NOT NULL
-        AND local_date<=? ORDER BY local_date DESC LIMIT 1""", owner, date or local_date())
 
 
 @transactional
@@ -134,7 +129,7 @@ def energy(owner="master", date=None):
 def get_target(owner="master", date=None, estimate=None):
     date = date or local_date()
     manual = one("SELECT kcal,carbs,protein,fat,macro_ratios FROM diet_target WHERE owner_id=?", owner)
-    preferences = one("SELECT workout_refill,refill_fraction,goal_offsets FROM diet_preferences WHERE owner_id=?", owner) or {}
+    preferences = one("SELECT workout_refill,refill_fraction,goal_offsets,water_goal_ml FROM diet_preferences WHERE owner_id=?", owner) or {}
     offsets = {**DEFAULT_GOAL_OFFSETS, **(preferences.get("goal_offsets") or {})}
     weigh_in = latest_weight(owner, date)
     weight = weigh_in and weigh_in["weight_kg"]
@@ -150,6 +145,7 @@ def get_target(owner="master", date=None, estimate=None):
         target = auto_targets(weight, estimate["tdee"], goal, offsets) if estimate else None
     return {**{key: (target or {}).get(key) for key in FIELDS}, "protected": manual is not None,
             "mode": mode, "weight": weight, "ratios": ratios, "goal": goal, "goalOffsets": offsets,
+            "waterGoalMl": preferences.get("water_goal_ml", 2000),
             "workoutRefill": preferences.get("workout_refill", 1) != 0,
             "refillFraction": preferences.get("refill_fraction", .5)}
 
@@ -178,6 +174,10 @@ def update_target(owner, options):
             workout_refill=COALESCE(?,diet_preferences.workout_refill),
             refill_fraction=COALESCE(?,diet_preferences.refill_fraction)""",
             owner, enabled, options["refillFraction"], enabled, options["refillFraction"])
+    if options.get("waterGoalMl") is not None:
+        execute("""INSERT INTO diet_preferences(owner_id,workout_refill,water_goal_ml)
+            VALUES (?,1,?) ON CONFLICT(owner_id) DO UPDATE SET water_goal_ml=excluded.water_goal_ml""",
+            owner, options["waterGoalMl"])
     if options.get("goalOffsets") is not None:
         execute("""INSERT INTO diet_preferences(owner_id,workout_refill,goal_offsets)
             VALUES (?,1,?::jsonb) ON CONFLICT(owner_id) DO UPDATE SET goal_offsets=excluded.goal_offsets""",

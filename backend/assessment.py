@@ -23,6 +23,7 @@ def assessment_facts(owner, period="week"):
     balance = repo.average_balance(owner, meals)
     return {
         "range": period, "from": start, "to": end, "days": len(meals),
+        "totals": {key: round1(sum(item[key] for item in meals)) for key in ("sodium_mg", "sugar_g")},
         "intake": intake, "burn": burn["kcal"], "source": energy["source"] if energy else "formula",
         "balance": balance["value"], "balanceDays": balance["days"], "energy": energy,
         "parts": {row["muscle"] or "其他": row["sets"] for row in groups},

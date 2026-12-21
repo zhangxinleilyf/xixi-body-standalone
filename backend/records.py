@@ -83,6 +83,7 @@ def valid_record(kind, data):
         ) and optional(data.get("durationMinutes"), 1, 600) and optional(data.get("feeling"), 0, 10) and all(
             isinstance(item, dict) and text(item.get("name"))
             and bounded_text(item.get("muscle"), 40) and bounded_text(item.get("equipment"), 40)
+            and optional(item.get("durationMinutes"), 1, 600)
             and listed(item.get("sets"), 100) and all(valid_set(entry) for entry in item["sets"])
             for item in exercises
         )

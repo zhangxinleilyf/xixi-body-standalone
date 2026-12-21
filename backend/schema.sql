@@ -284,6 +284,8 @@ ALTER TABLE body_metric ADD COLUMN IF NOT EXISTS chest_cm DOUBLE PRECISION,
     ADD COLUMN IF NOT EXISTS hip_cm DOUBLE PRECISION,
     ADD COLUMN IF NOT EXISTS thigh_cm DOUBLE PRECISION;
 ALTER TABLE diet_target ADD COLUMN IF NOT EXISTS macro_ratios JSONB;
+ALTER TABLE diet_preferences ADD COLUMN IF NOT EXISTS water_goal_ml INTEGER NOT NULL DEFAULT 2000
+    CHECK (water_goal_ml BETWEEN 1 AND 30000);
 ALTER TABLE diet_preferences ADD COLUMN IF NOT EXISTS refill_fraction DOUBLE PRECISION NOT NULL DEFAULT 0.5;
 ALTER TABLE diet_preferences ADD COLUMN IF NOT EXISTS goal_offsets JSONB NOT NULL DEFAULT '{}'::jsonb;
 CREATE TABLE IF NOT EXISTS diet_training_plan (
@@ -294,3 +296,5 @@ CREATE TABLE IF NOT EXISTS diet_training_plan (
 );
 
 ALTER TABLE workout ADD COLUMN IF NOT EXISTS duration_minutes DOUBLE PRECISION;
+-- NULL shares the original session duration. Zero means an extra untimed set.
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS extra_minutes DOUBLE PRECISION;

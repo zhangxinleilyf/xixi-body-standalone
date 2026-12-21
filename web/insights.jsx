@@ -81,7 +81,11 @@ function IntakePlot({ days }) {
       {diff && <p className="hint">{current.diff != null
         ? `摄入 ${fmt(current.intake)} − 估算消耗 ${fmt(current.tdee)}（日常 ${fmt(current.base)} + 净运动 ${fmt(current.burn)}）kcal`
         : current.status === 'day-open' ? '当天还没结束，暂不计算全天热量差。'
-          : current.status === 'insufficient-meals' ? '饮食记录不足，暂不计算全天热量差。' : '缺少身体资料或该日之前的体重，暂不计算。'}</p>}
+          : current.status === 'insufficient-meals' ? '饮食记录不足，暂不计算全天热量差。'
+          : current.status === 'uncertain-training' ? '训练时长不完整，暂不计算全天热量差。'
+          : '缺少身体资料或体重记录，暂不计算。'}
+        {current.diff != null && current.weightDate && current.weightDate !== current.date &&
+          ` · 采用 ${current.weightDate} 的体重估算`}</p>}
       <div className={'heat-plot' + (diff ? ' diff' : '')}>{days.map(d =>
         <button key={d.date} title={shortDate(d.date) + (d.logged && d[metric] != null ? ' · ' + fmt(d[metric]) + ' kcal' : ' · 暂无数据')}
           aria-pressed={d.date === current.date} onMouseEnter={() => setSelected(d.date)} onFocus={() => setSelected(d.date)}
@@ -176,14 +180,14 @@ export function Trends() {
           <WeeklySets parts={parts}/>
           <section className="card">
             <div className="card-head"><h2>动作表现</h2><small>近 8 周最佳 e1RM</small></div>
-            <div className="inline hints"><small>本周平均时长 {fmt(kpi.avgMinutes)} 分钟</small><small>平均 RPE {fmt(kpi.avgRpe)}</small></div>
+            <div className="inline hints"><small>本周平均时长约 {fmt(kpi.avgMinutes)} 分钟</small><small>平均 RPE {fmt(kpi.avgRpe)}</small></div>
             {progress.length ? progress.map(ex => <button key={ex.name} className="progress-row" onClick={() => go('training', ex.last.date)}>
               <b>{ex.name}</b><small>{shortDate(ex.last.date)} · {ex.last.weight} kg × {ex.last.reps}</small>
               <span>{fmt(ex.e1rm)} kg</span><ChevronRight size={16}/>
             </button>) : <p className="hint">记录训练后可查看各动作的表现。</p>}
           </section>
         </div>
-        <p className="hint">每日消耗按当天或之前最近一次实测体重估算：非训练日基线加净运动消耗。热量差只统计已结束、至少记了两顿正餐的日期，仍可能受漏记影响。</p>
+        <p className="hint">每日消耗为日常基线加净运动消耗。优先使用当天或此前最近的体重，首次称重前的日期用首次实测体重估算。热量差只统计已结束、至少记了两顿正餐的日期，仍可能受漏记影响。</p>
         <PhysiqueCard data={physique}/>
       </div>;
     }}</Load>

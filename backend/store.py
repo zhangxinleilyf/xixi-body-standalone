@@ -61,6 +61,18 @@ def local_date(ms=None):
     return value.date().isoformat()
 
 
+def latest_weight(owner="master", date=None):
+    """Prefer the last measurement on or before the day, then the first one after it."""
+    today = local_date()
+    day = date or today
+    previous = one("""SELECT weight_kg,local_date FROM body_metric WHERE owner_id=? AND weight_kg IS NOT NULL
+        AND local_date<=? ORDER BY local_date DESC LIMIT 1""", owner, day)
+    if previous or day >= today:
+        return previous
+    return one("""SELECT weight_kg,local_date FROM body_metric WHERE owner_id=? AND weight_kg IS NOT NULL
+        AND local_date>? AND local_date<=? ORDER BY local_date LIMIT 1""", owner, day, today)
+
+
 def add_days(day, count):
     return (date.fromisoformat(day) + timedelta(days=count)).isoformat()
 

@@ -69,6 +69,16 @@ def add_meal(owner, data):
     return {"ids": ids, "unknown": unknown, "day": day_summary(owner, day)}
 
 
+def update_meal_nutrients(owner, date, entry_id, sodium_mg=None, sugar_g=None):
+    # Do not recalculate manually entered macros or grams from the food catalog.
+    return one("""UPDATE meal_entry SET sodium_mg=COALESCE(?,sodium_mg),
+        sugar_g=COALESCE(?,sugar_g),updated_at=?
+        WHERE owner_id=? AND local_date=? AND id=? AND deleted_at IS NULL
+        RETURNING id,sodium_mg,sugar_g""",
+        round1(sodium_mg) if sodium_mg is not None else None,
+        round1(sugar_g) if sugar_g is not None else None, now(), owner, date, entry_id)
+
+
 @transactional
 def fix_meal(owner, data):
     from .store import execute
@@ -129,6 +139,7 @@ def day_summary(owner, date):
 
 def range_totals(owner, start, end):
     return rows("""SELECT local_date,SUM(kcal) AS kcal,SUM(carbs) AS carbs,SUM(protein) AS protein,SUM(fat) AS fat,
+        SUM(sodium_mg) AS sodium_mg,SUM(sugar_g) AS sugar_g,
         COUNT(*) AS n,COUNT(DISTINCT CASE WHEN meal IN ('breakfast','lunch','dinner') THEN meal END) AS "mainMeals"
         FROM meal_entry WHERE owner_id=? AND local_date BETWEEN ? AND ? AND deleted_at IS NULL
         GROUP BY local_date ORDER BY local_date""", owner, start, end)

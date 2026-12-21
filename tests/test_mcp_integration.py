@@ -58,6 +58,24 @@ class McpIntegration(unittest.TestCase):
             self.assertTrue(tool(write['token'],'log_water',args)['structuredContent']['ok'])
             self.assertTrue(tool(write['token'],'log_water',args)['structuredContent']['replayed'])
             self.assertEqual(tool(read['token'],'get_day',{'date':'2026-12-20'})['structuredContent']['water'],500)
+            writer = write['token']
+            tools = {t['name']: t for t in rpc(writer, 'tools/list').json()['result']['tools']}
+            self.assertIn('update_meal_nutrients', tools)
+            self.assertNotIn('update_meal_nutrients', names)
+            fields = tools['log_meal']['inputSchema']['$defs']['MealItem']['properties']
+            self.assertIn('mg', str(fields['sodium_mg']))
+            self.assertIn('糖', str(fields['sugar_g']))
+            meal = {'date': args['date'], 'requestId': str(uuid4()), 'meal': 'snack',
+                    'items': [{'name': 'yogurt', 'amount': 150, 'unit': 'g', 'kcal': 108,
+                               'sodium_mg': 90, 'sugar_g': 6.2}]}
+            receipt = tool(writer, 'log_meal', meal)['structuredContent']['nutrients'][0]
+            patch_args = {'date': args['date'], 'entryId': receipt['entryId'], 'sodium_mg': 105}
+            self.assertTrue(tool(read['token'], 'update_meal_nutrients', patch_args)['isError'])
+            saved = tool(writer, 'update_meal_nutrients', patch_args)['structuredContent']
+            self.assertEqual(saved['sodium_mg'], 105)
+            day = tool(read['token'], 'get_day', {'date': args['date']})['structuredContent']
+            item = next(row for row in day['meals']['snack']['items'] if row['id'] == receipt['entryId'])
+            self.assertEqual((item['sodium_mg'], item['sugar_g'], item['kcal']), (105, 6.2, 108))
             other_id=str(uuid4())
             with db.connection() as conn:
                 conn.execute("INSERT INTO standalone_user(owner_id,username,display_name,password_hash,role,created_at) VALUES (%s,%s,'other','disabled','member',0)",(other_id,other_id))
