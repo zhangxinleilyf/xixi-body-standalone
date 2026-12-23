@@ -13,6 +13,8 @@ import './record.css';
 import './settings.css';
 import './insights.css';
 import './mobile.css';
+import './select-ui.css';
+import { installSelectUI } from './select-ui';
 
 class Boundary extends Component {
   state = { failed: false };
@@ -82,4 +84,5 @@ function App() {
   return <Dashboard key={session.user.username + session.user.readOnly} user={session.user} setUser={setUser}/>;
 }
 
+installSelectUI();
 createRoot(document.getElementById('root')).render(<Boundary><App/></Boundary>);

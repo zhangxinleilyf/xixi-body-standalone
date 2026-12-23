@@ -1,0 +1,93 @@
+/* 全局下拉框：统一控件外观与自定义弹层 */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 38px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+select:hover:not(:disabled) { border-color: var(--focus); }
+select:disabled { opacity: .55; cursor: not-allowed; }
+
+.select-sheet-dialog {
+  padding: 0;
+  border-radius: 18px;
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(70dvh, 420px);
+  overflow: hidden;
+  box-shadow: 0 22px 64px #0006;
+}
+.select-sheet-dialog::backdrop { background: transparent; }
+.select-sheet-dialog.mobile {
+  width: 100%;
+  max-width: 520px;
+  margin: auto 0 0;
+  border-radius: 22px 22px 0 0;
+  border-bottom: 0;
+  max-height: 74dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.select-sheet-dialog.mobile::backdrop { background: var(--backdrop); backdrop-filter: blur(3px); }
+.select-sheet { display: flex; flex-direction: column; max-height: inherit; }
+.select-sheet-head {
+  flex: 0 0 auto;
+  padding: 14px 18px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.select-sheet-list {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  transition: background .14s, color .14s;
+}
+.select-option-text { min-width: 0; overflow-wrap: anywhere; }
+.select-option:hover:not(:disabled), .select-option:focus-visible { background: var(--soft); outline: none; }
+.select-option[aria-selected="true"] { background: var(--soft); color: var(--link); font-weight: 650; }
+.select-option:disabled { opacity: .45; cursor: not-allowed; }
+.select-option-mark {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--input-line);
+  display: grid;
+  place-items: center;
+}
+.select-option[aria-selected="true"] .select-option-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.select-option[aria-selected="true"] .select-option-mark::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
