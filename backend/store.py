@@ -3,6 +3,8 @@ from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from functools import wraps
 from math import floor
+import re
+from unicodedata import normalize
 from time import time
 from zoneinfo import ZoneInfo
 
@@ -49,6 +51,21 @@ def one(sql, *args):
 
 def rows(sql, *args):
     return _query(sql, args, "rows")
+
+
+def catalog_key(value):
+    return normalize("NFKC", value or "").strip().casefold()
+
+
+def exact_catalog_candidates(candidates, name):
+    # Search can be fuzzy, but actual record writes must never guess a catalog match.
+    wanted = catalog_key(name)
+    exact = [item for item in candidates if catalog_key(item["name"]) == wanted]
+    if exact:
+        return exact
+    return [item for item in candidates if wanted in {
+        catalog_key(alias) for alias in re.split(r"[,，、;；|/]+", item.get("alias") or "")
+        if alias.strip()}]
 
 
 def now():

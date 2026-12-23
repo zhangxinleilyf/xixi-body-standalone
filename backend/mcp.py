@@ -79,6 +79,8 @@ class Exercise(Input):
     name: NAME
     muscle: Annotated[str, Field(max_length=40)] | None = None
     equipment: Annotated[str, Field(max_length=40)] | None = None
+    durationMinutes: Annotated[float, Field(ge=1, le=600,
+        description="本次新增动作的正式组总时长（分钟）；未知可填 null，避免误分配整场时长")] | None = None
     sets: Annotated[list[TrainingSet], Field(min_length=1, max_length=100)]
 
 
@@ -87,6 +89,8 @@ class Workout(RecordInput):
     note: NOTE | None = None
     startedAt: Annotated[int, Field(ge=0, le=8640000000000000)] | None = None
     endedAt: Annotated[int, Field(ge=0, le=8640000000000000)] | None = None
+    durationMinutes: Annotated[float, Field(ge=1, le=600,
+        description="已知的整场训练时长（分钟）；可优先在具体动作上提供实际时长")] | None = None
     exercises: Annotated[list[Exercise], Field(min_length=1, max_length=30)]
 
 
@@ -142,7 +146,7 @@ TOOLS = {
     "add_library_image": (LibraryImage, "image", "仅为缺图清单中的完整名称补一张图，不覆盖已有图。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
     "log_meal": (Meal, "meals", "追加用户确认吃过的食物。逐项填写实际份量的钠 sodium_mg（mg）和糖 sugar_g（g），按份量换算标签值，未知时省略。重试复用 requestId。"),
     "update_meal_nutrients": (MealNutrients, "nutrients", "先用 get_day 核对日期和食物记录 ID。按用户确认的总量补录或更正钠（mg）或糖（g），只替换传入项，不新增食物。"),
-    "log_workout": (Workout, "workouts", "追加已完成的训练。重量用千克，时间用 Unix 毫秒。"),
+    "log_workout": (Workout, "workouts", "追加已完成的训练。重量用千克，开始/结束时间用 Unix 毫秒；实际时长可提供 durationMinutes（分钟），优先按动作填写。"),
     "get_body_profile": (Input, None, "查询本人的身高、性别、出生日期、活动量、训练目标和目标体重。"),
     "update_body_profile": (ProfileUpdate, "profile", "只更新用户明确指定的档案字段。身高 cm，目标体重 kg，出生日期 YYYY-MM-DD，cut 减脂、maintain 维持、bulk 增肌。实测体重用 log_body_metrics。"),
     "log_body_metrics": (BodyMetrics, "body", "按日期录入实测体重 kg、体脂率 %、腰围 waist、胸围 chest、臂围 arm、臀围 hip、大腿围 thigh（围度均为 cm）。同日仅更新提供的指标。"),
@@ -255,6 +259,11 @@ def run_tool(owner, scopes, params):
         return reply_error("当前 AI 连接未获得该操作的权限")
     try:
         data = model.model_validate_json(json.dumps(args)).model_dump(mode="json", exclude_none=True)
+        if kind == "workouts":
+            # Unlike omitted legacy session timing, explicit null means this new action is untimed.
+            for exercise, supplied in zip(data["exercises"], args["exercises"]):
+                if "durationMinutes" in supplied and supplied["durationMinutes"] is None:
+                    exercise["durationMinutes"] = None
     except (ValidationError, ValueError):
         return reply_error("工具参数无效")
     try:

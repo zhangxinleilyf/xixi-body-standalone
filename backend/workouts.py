@@ -1,6 +1,9 @@
 import re
 
-from .store import add_days, execute, latest_weight, local_date, now, one, round0, round1, rows, transactional, week_range
+from fastapi import HTTPException
+
+from .store import (add_days, exact_catalog_candidates, execute, latest_weight, local_date, now,
+                    one, round0, round1, rows, transactional, week_range)
 
 
 def _e1rm(weight, reps):
@@ -26,10 +29,12 @@ def resolve_exercise(owner, name, muscle="", equipment="", met=None):
         if merged:
             return merged
     if not exact:
-        alias = one("SELECT * FROM exercise WHERE owner_id=? AND archived=0 AND alias LIKE ? ORDER BY LENGTH(name) LIMIT 1",
-                    owner, f"%{name}%")
-        if alias:
-            return alias
+        candidates = exact_catalog_candidates(
+            rows("SELECT * FROM exercise WHERE owner_id=? AND archived=0", owner), name)
+        if len(candidates) > 1:
+            raise HTTPException(409, "动作名称存在多个匹配，请使用完整名称")
+        if candidates:
+            return candidates[0]
     return one("""INSERT INTO exercise (owner_id,name,muscle,equipment,met,created_at) VALUES (?,?,?,?,?,?)
         ON CONFLICT (owner_id,name) DO UPDATE SET
           muscle=COALESCE(NULLIF(exercise.muscle,''),EXCLUDED.muscle),
@@ -55,10 +60,10 @@ def set_exercise_category(owner, data):
     return {"ok": True, "exercise": updated}
 
 
-def _insert_sets(owner, workout, exercise, sets, extra_minutes=None):
+def _insert_sets(owner, workout, exercise, sets, date, extra_minutes=None):
     index = one("SELECT COALESCE(MAX(set_index),0) AS n FROM workout_set WHERE workout_id=? AND exercise_id=?",
                 workout, exercise["id"])["n"]
-    bodyweight = _latest_workout_weight(owner) if exercise["equipment"] == "自重" else None
+    bodyweight = _latest_workout_weight(owner, date) if exercise["equipment"] == "自重" else None
     for offset, item in enumerate(sets, start=1):
         execute("""INSERT INTO workout_set
             (workout_id,exercise_id,set_index,weight_kg,bodyweight_kg,reps,rpe,is_warmup,note,extra_minutes)
@@ -89,7 +94,7 @@ def log_workout(owner, data):
             if "durationMinutes" in item:
                 count = sum(not entry.get("warmup") for entry in sets)
                 extra = (item.get("durationMinutes") or 0) / max(count, 1)
-            _insert_sets(owner, workout["id"], exercise, sets, extra)
+            _insert_sets(owner, workout["id"], exercise, sets, day, extra)
             output.append({"exercise": exercise["name"], "added": len(sets), "muscle": exercise["muscle"]})
     return {"workoutId": workout["id"], "exercises": output, "day": workout_day(owner, day)}
 
@@ -323,7 +328,7 @@ def add_set(owner, data):
     exercise = resolve_exercise(owner, data.get("name"))
     if not exercise:
         return {"ok": False, "error": "动作名空着"}
-    _insert_sets(owner, workout["id"], exercise, [data], extra_minutes=0)
+    _insert_sets(owner, workout["id"], exercise, [data], workout["local_date"], extra_minutes=0)
     return {"ok": True, "day": workout_day(owner, workout["local_date"])}
 
 
@@ -337,7 +342,8 @@ def delete_workout(owner, workout_id):
 
 @transactional
 def delete_exercise(owner, name):
-    exercise = resolve_exercise(owner, name)
+    # Deleting must not create a missing exercise or affect a different alias/variant.
+    exercise = one("SELECT * FROM exercise WHERE owner_id=? AND name=?", owner, name)
     if not exercise:
         return {"ok": False, "error": "没有这个动作"}
     used = one("SELECT COUNT(*) AS n FROM workout_set WHERE exercise_id=?", exercise["id"])["n"]

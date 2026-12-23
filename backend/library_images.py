@@ -36,7 +36,7 @@ def clean_image(encoded):
             raise ValueError
         with Image.open(BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as source:
             if (min(source.size) < 128 or max(source.size) > 4096
-                    or source.width * source.height > 12000000 or source.is_animated):
+                    or source.width * source.height > 12000000 or getattr(source, "is_animated", False)):
                 raise ValueError
             source.thumbnail((768, 768))
             resized = ImageOps.exif_transpose(source).convert("RGBA")

@@ -1,5 +1,5 @@
 """Meal logging, nutrition summaries and water records."""
-from .store import add_days, local_date, now, one, round0, round1, rows, transactional, week_range
+from .store import add_days, exact_catalog_candidates, local_date, now, one, round0, round1, rows, transactional, week_range
 
 MEALS = ("breakfast", "lunch", "dinner", "snack")
 MACROS = ("carbs", "protein", "fat")
@@ -19,8 +19,11 @@ def resolve_food(owner, item):
     name = str(item.get("name") or "").strip()
     if not name:
         return None
-    return (one("SELECT * FROM food WHERE owner_id=? AND name=? LIMIT 1", owner, name) or
-            one("SELECT * FROM food WHERE owner_id=? AND alias ILIKE ? ORDER BY LENGTH(name) LIMIT 1", owner, f"%{name}%"))
+    exact = one("SELECT * FROM food WHERE owner_id=? AND name=? LIMIT 1", owner, name)
+    if exact:
+        return exact
+    candidates = exact_catalog_candidates(rows("SELECT * FROM food WHERE owner_id=?", owner), name)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def to_grams(item, food):
@@ -84,7 +87,7 @@ def fix_meal(owner, data):
     from .store import execute
 
     meal_id = data["id"]
-    row = one("SELECT * FROM meal_entry WHERE id=? AND owner_id=? FOR UPDATE", meal_id, owner)
+    row = one("SELECT * FROM meal_entry WHERE id=? AND owner_id=? AND deleted_at IS NULL FOR UPDATE", meal_id, owner)
     if not row:
         return {"ok": False, "error": "没有这条记录"}
     if data.get("action") == "delete":
@@ -92,10 +95,23 @@ def fix_meal(owner, data):
     else:
         food = resolve_food(owner, {"foodId": row["food_id"]}) if row["food_id"] else None
         amount, unit = (data.get(key) if data.get(key) is not None else row[key] for key in ("amount", "unit"))
-        grams = to_grams({"amount": amount, "unit": unit}, food)
+        # Preserve historical gram overrides when only metadata is edited.
+        grams = data.get("grams")
+        if grams is None:
+            if (amount, unit) == (row["amount"], row["unit"]):
+                grams = row["grams"]
+            elif unit == row["unit"] and row["amount"] > 0:
+                grams = round1(row["grams"] * amount / row["amount"])
+            else:
+                grams = to_grams({"amount": amount, "unit": unit}, food)
         if any(data.get(key) is not None for key in (*MACROS, "kcal")):
             macros = macro_values({**{key: data[key] if data.get(key) is not None else row[key] for key in MACROS},
                                    "kcal": data.get("kcal")})
+        elif grams == row["grams"]:
+            macros = row
+        elif row["grams"] > 0:
+            # Quantity-only edits scale recorded nutrition, not a different catalog estimate.
+            macros = {key: round1(row[key] * grams / row["grams"]) for key in (*MACROS, "kcal")}
         else:
             macros = macros_for(food, grams) if food else row
         execute("""UPDATE meal_entry SET amount=?,unit=?,grams=?,carbs=?,protein=?,fat=?,kcal=?,

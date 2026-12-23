@@ -274,7 +274,7 @@ def validated_image(image):
         raise HTTPException(422, "无效图片")
     try:
         with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as source:
-            if source.width * source.height > 12_000_000 or source.is_animated:
+            if source.width * source.height > 12_000_000 or getattr(source, "is_animated", False):
                 raise ValueError
             cleaned = ImageOps.exif_transpose(source)
             cleaned.thumbnail((1200, 1200))

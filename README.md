@@ -179,11 +179,11 @@ npm test
 后端使用 `requirements.txt` 安装 Python 依赖；涉及数据库的测试须使用独立测试数据库。
 
 ```bash
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests
+python -m pip install -r requirements.txt -r requirements-test.txt
+python -m unittest discover -s tests -p "test_exercise_images.py"
 ```
 
-部分集成测试需要配置测试数据库地址。不要把测试指向正在使用的真实数据库。Windows 构建、SQLite 迁移、API 测试和其他开发细节见 [部署与开发指南](docs/DEPLOYMENT.md)。
+运行数据库集成测试时，每个测试模块使用独立空库（避免测试账号和迁移数据相互影响），通过 `DATABASE_URL` 指定测试库。根据模块还需配置 `TEST_DATABASE_URL`、`MCP_TEST_DATABASE_URL`、`EXERCISE_TEST_DATABASE_URL`、`DESKTOP_TEST_DATABASE_URL`、`MUSCLE_TEST_DATABASE_URL` 等对应变量。初始化测试库后，按模块执行 `python -m unittest discover -s tests -p "模块文件名.py"`，不要把测试指向真实数据库。Windows 构建、SQLite 迁移、API 测试和其他开发细节见 [部署与开发指南](docs/DEPLOYMENT.md)。
 
 ## 项目结构
 
