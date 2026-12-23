@@ -92,23 +92,31 @@ function open(select) {
   current = { select, dialog };
   const focusItem = list.querySelector('[aria-selected="true"]') || list.querySelector('.select-option:not(:disabled)');
   focusItem?.focus({ preventScroll: true });
-  focusItem?.scrollIntoView({ block: 'nearest' });
 }
 
+let lastOpen = { select: null, at: 0 };
+
 export function installSelectUI() {
-  document.addEventListener('pointerdown', event => {
+  // 桌面端在 mousedown 阶段阻止原生 select 弹出；触屏合成鼠标事件不拦截，避免破坏 click 时序
+  document.addEventListener('mousedown', event => {
     const select = event.target.closest?.('select');
-    if (select && !select.disabled && !select.multiple) {
+    if (select && !select.disabled && !select.multiple && !event.sourceCapabilities?.firesTouchEvents) {
       event.preventDefault();
-      event.stopPropagation();
-      if (current?.select === select) close(); else open(select);
     }
   }, true);
+
+  // 统一在 click 阶段接管：移动端 pointerdown 上 preventDefault 会干扰 tap/长按判定，导致弹层闪烁
   document.addEventListener('click', event => {
-    if (event.target.closest?.('select')) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
+    const select = event.target.closest?.('select');
+    if (!select) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (select.disabled || select.multiple || !select.options.length) return;
+    if (current?.select === select) return;
+    const now = Date.now();
+    if (lastOpen.select === select && now - lastOpen.at < 350) return;
+    lastOpen = { select, at: now };
+    open(select);
   }, true);
   document.addEventListener('keydown', event => {
     if (current) {
@@ -126,5 +134,6 @@ export function installSelectUI() {
     }
   }, true);
   window.addEventListener('resize', close);
-  window.addEventListener('scroll', close, true);
+  // 仅监听页面自身滚动；捕获阶段会连弹层内部滚动一起关闭，造成刚打开就闪退
+  window.addEventListener('scroll', close);
 }
