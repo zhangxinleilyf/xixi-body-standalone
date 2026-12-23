@@ -33,10 +33,18 @@
 @media (max-width: 920px) {
   .settings-grid { grid-template-columns: 232px minmax(0, 1fr); gap: 16px; }
   .info-rows { column-gap: 18px; }
-  .user-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; padding: 14px 0; }
+  .user-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 12px; padding: 14px 0; }
   .user-head { display: none; }
-  .login-time { grid-column: 1; }
-  .user-actions, .locked-label { grid-column: 2 / -1; justify-self: end; }
+  .profile-head { grid-column: 1 / -1; }
+  .user-role { grid-column: 1; justify-self: start; white-space: nowrap; }
+  .user-row .tag { grid-column: 2; justify-self: start; white-space: nowrap; }
+  .login-time { grid-column: 3; justify-self: end; }
+  .user-actions, .locked-label {
+    grid-column: 1 / -1;
+    justify-self: end;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }
 @media (max-width: 730px) {
   .settings-grid { grid-template-columns: 1fr; }
@@ -49,7 +57,7 @@
   .user-row { gap: 9px; }
   .user-row .profile-head { gap: 8px; }
   .user-role, .locked-label, .user-row small { font-size: 12px; }
-  .user-actions { gap: 13px; }
+  .user-actions { gap: 8px 13px; }
   .user-actions button { font-size: 13px; }
   .info-rows div { flex-direction: column; align-items: flex-start; gap: 2px; padding-block: 12px; }
 }
