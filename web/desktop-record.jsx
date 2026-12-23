@@ -7,7 +7,15 @@ import { Button, IconButton, Message } from './ui';
 import './desktop-record.css';
 
 const endpoint = '/api/desktop';
-const kinds = { meals: '饮食', workouts: '训练', water: '饮水', body: '身体指标', profile: '个人档案', image: '资料库补图', nutrients: '营养数据' };
+const kinds = { meals: '饮食', workouts: '训练', water: '饮水', body: '身体指标', profile: '个人档案', image: '资料库补图', nutrients: '营养数据', food_library: '食物库', exercise_library: '动作库' };
+const receiptTools = { log_meal: 'meals', log_workout: 'workouts', log_water: 'water', log_body_metrics: 'body',
+  update_body_profile: 'profile', add_library_image: 'image', update_meal_nutrients: 'nutrients',
+  add_food: 'food_library', add_exercise: 'exercise_library' };
+function receiptLabel(receipt, kind) {
+  const labels = (receipt.tools || []).map(tool => kinds[receiptTools[tool]]).filter(Boolean);
+  return [...new Set(labels)].join('、') || kinds[receipt.kind || kind] || '资料';
+}
+
 async function readImage(file) {
   // A phone photo can exceed the server's pixel limit even below 5 MB.
   const photo = await createImageBitmap(file);
@@ -237,7 +245,7 @@ function ConversationItem({ message }) {
         {status === 'cancelled' && <small>已停止，未保存记录</small>}
         {reply && <p ref={answer} className={typed !== reply ? 'record-typing' : ''} aria-label={reply}>{typed}</p>}
         {['failed', 'error'].includes(status) && <Message error={error || '处理失败，请检查电脑状态后重试'}/>}
-        {receipt && !waiting && typed === reply && <span className="desktop-receipt"><Check size={15}/>已记入{kinds[receipt.kind || message.kind]}</span>}
+        {receipt && !waiting && typed === reply && <span className="desktop-receipt"><Check size={15}/>已记入{receiptLabel(receipt, message.kind)}</span>}
       </div>
     </div>
   </article>;

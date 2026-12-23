@@ -21,8 +21,12 @@ def resolve_exercise(owner, name, muscle="", equipment="", met=None):
     if not name:
         return None
     exact = one("SELECT * FROM exercise WHERE owner_id=? AND name=?", owner, name)
+    if exact and exact.get("merged_into_id"):
+        merged = one("SELECT * FROM exercise WHERE owner_id=? AND id=? AND archived=0", owner, exact["merged_into_id"])
+        if merged:
+            return merged
     if not exact:
-        alias = one("SELECT * FROM exercise WHERE owner_id=? AND alias LIKE ? ORDER BY LENGTH(name) LIMIT 1",
+        alias = one("SELECT * FROM exercise WHERE owner_id=? AND archived=0 AND alias LIKE ? ORDER BY LENGTH(name) LIMIT 1",
                     owner, f"%{name}%")
         if alias:
             return alias
@@ -215,8 +219,8 @@ def workout_day(owner, date):
 def list_exercises(owner, query=""):
     search = str(query).strip()
     like = f"%{search}%"
-    return rows("""SELECT name,alias,muscle,equipment,met FROM exercise WHERE owner_id=?
-        AND COALESCE(archived,0)=0 AND (?='' OR name LIKE ? OR alias LIKE ?) ORDER BY muscle,name""",
+    return rows("""SELECT name,alias,muscle,equipment,met,primary_muscles,secondary_muscles,reference_id FROM exercise WHERE owner_id=?
+        AND COALESCE(archived,0)=0 AND (?='' OR name LIKE ? OR alias LIKE ?) ORDER BY reference_imported,muscle,name""",
                 owner, search, like, like)
 
 

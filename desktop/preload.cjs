@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const call = (channel) => (...args) => ipcRenderer.invoke('desktop:' + channel, ...args);
 
 contextBridge.exposeInMainWorld('loopBodyDesktop', {
-  state: call('state'), open: call('open'), detect: call('detect'), start: call('start'), stop: call('stop'),
+  state: call('state'), open: call('open'), close: call('close'), detect: call('detect'), start: call('start'), stop: call('stop'),
   forget: call('forget'),
   onCandidates: (listener) => ipcRenderer.on('desktop:candidates', (_, rows) => listener(rows)),
   onTheme: (listener) => ipcRenderer.on('desktop:theme', (_, theme) => listener(theme)),

@@ -19,8 +19,11 @@ def seed_exercises(owner="master"):
         execute("""INSERT INTO exercise(owner_id,name,alias,muscle,equipment,met,created_at)
             VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
             owner, name, alias, muscle, equipment, float(row["met"] or 5), now())
-        execute("""UPDATE exercise SET muscle=?,equipment=?,alias=CASE WHEN alias='' THEN ? ELSE alias END
-            WHERE owner_id=? AND name=? AND COALESCE(muscle,'')=''""", muscle, equipment, alias, owner, name)
+        execute("""UPDATE exercise SET muscle=COALESCE(NULLIF(muscle,''),?),equipment=COALESCE(NULLIF(equipment,''),?),alias=CASE WHEN alias='' THEN ? ELSE alias END
+            WHERE owner_id=? AND name=? AND archived=0 AND (COALESCE(muscle,'')='' OR COALESCE(equipment,'')='')""", muscle, equipment, alias, owner, name)
+    from . import exercise_reference, exercise_merge
+    exercise_merge.merge_master_rows(owner)
+    exercise_reference.seed(owner)
     return len(entries)
 
 

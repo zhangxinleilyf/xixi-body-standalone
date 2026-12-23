@@ -8,7 +8,7 @@ const endpoint = '/api/auth/ai-connections';
 const agentName = id => ({codex: 'Codex', chatgpt: 'ChatGPT'})[id] || id;
 const localMcpUrl = new URL('mcp/agent', window.location.href).href;
 const testPrompt = '请只用 Loop Body 查询今天的饮食记录，不要修改数据。';
-const permissions = { read: '读取档案、记录和缺图清单', write: '更新档案与指标、添加日志和配图' };
+const permissions = { read: '读取档案、记录和缺图清单', write: '更新档案与指标、添加日志、食物和动作库条目及配图' };
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 
 function connectionStatus(connection, now) {

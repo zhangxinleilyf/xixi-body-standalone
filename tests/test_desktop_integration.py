@@ -234,6 +234,29 @@ class DesktopIntegration(unittest.TestCase):
             from backend import desktop_progress
             self.assertIsNone(desktop_progress.get(job["id"], owners[0]))
             self.assertTrue(tool("log_water", water)["isError"])
+            # Catalog writes have distinct receipts and never create food intake/training.
+            catalog_body = {**body, "text": "新增到食物库"}
+            catalog_job = post("/messages", catalog_body, headers[0])
+            self.assertEqual(post("/poll", {}, bearer)["job"]["id"], catalog_job["id"])
+            food = {"name": "测试资料库" + uuid4().hex, "requestId": "first", "kcal": 100,
+                    "carbs": 10, "protein": 10, "fat": 2}
+            added = tool("add_food", food, job_id=catalog_job["id"])["structuredContent"]
+            self.assertTrue(added["added"])
+            self.assertTrue(tool("add_food", {**food, "requestId": "retry"}, job_id=catalog_job["id"])
+                            ["structuredContent"]["replayed"])
+            saved = post("/results/" + catalog_job["id"], {"viaMcp": True, "reply": "已新增食物库"}, bearer)
+            self.assertEqual(saved["receipt"]["kind"], "food_library")
+            self.assertEqual(saved["receipt"]["tools"], ["add_food"])
+            duplicate = post("/messages", catalog_body, headers[0])
+            self.assertEqual(post("/poll", {}, bearer)["job"]["id"], duplicate["id"])
+            self.assertFalse(tool("add_food", food, job_id=duplicate["id"])["structuredContent"]["added"])
+            saved = post("/results/" + duplicate["id"], {"viaMcp": True, "reply": "已存在未覆盖"}, bearer)
+            self.assertIsNone(saved["receipt"])
+            with db.connection() as conn:
+                self.assertEqual(conn.execute("SELECT count(*) n FROM food WHERE owner_id=%s AND name=%s",
+                                 (owners[0], food["name"])).fetchone()["n"], 1)
+                self.assertEqual(conn.execute("SELECT count(*) n FROM meal_entry WHERE owner_id=%s AND food_name=%s",
+                                 (owners[0], food["name"])).fetchone()["n"], 0)
             # Cancelling before any write must block late MCP calls.
             next_job = post("/messages", body, headers[0])
             post("/poll", {}, bearer)

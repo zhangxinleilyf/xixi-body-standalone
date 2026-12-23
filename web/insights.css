@@ -139,3 +139,11 @@
 .physique-card h3 { margin-top: 1rem; }
 .note p { white-space: pre-wrap; }
 @media(max-width: 540px) { .physique-card .kpis { grid-template-columns: 1fr; } }
+
+.exercise-reference { display:grid; gap:8px; padding:14px 12px; border:1px solid var(--line); border-radius:13px; text-align:left; }
+.exercise-reference .card-head { margin:0; }
+.exercise-reference h3 { font-size:16px; }
+.exercise-reference details { font-size:13px; color:var(--ink); }
+.exercise-reference summary { cursor:pointer; font-weight:650; padding-block:8px; }
+.exercise-reference ol { margin:5px 0 12px; padding-inline-start:22px; color:var(--muted); }
+.exercise-reference li { margin-bottom:7px; overflow-wrap:anywhere; }

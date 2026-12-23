@@ -127,7 +127,7 @@ export function Settings() {
           <Segments label="外观模式" options={{ auto: '自动', light: '浅色', dark: '深色' }}
             selected={theme.mode} onChange={theme.selectMode}/>
           <small>{theme.mode === 'auto'
-            ? `按本地时间 ${lightHour}:00 切换浅色，${darkHour}:00 切换深色`
+            ? `按北京时间 ${lightHour}:00 切换浅色，${darkHour}:00 切换深色 · ${({ server: '服务器时间已同步', estimated: '服务器时间离线估算', device: '暂用设备时间' })[theme.clockSource]}`
             : '仅在此浏览器中固定使用' + (theme.mode === 'light' ? '浅色' : '深色')}</small>
         </div>
         <div className="settings-links">

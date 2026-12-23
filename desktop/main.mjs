@@ -1,8 +1,8 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, safeStorage } from 'electron';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile, rm } from 'node:fs/promises';
+import { readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { draftRequest, shapeResult } from './schemas.mjs';
 import { listCodexCandidates } from './find-codex.mjs';
 
 let panel;
+let embeddedPanel;
 let bodyWindow;
 let session;
 let connection;
@@ -32,13 +33,18 @@ const titleBarColors = {
   dark: { color: '#121616', symbolColor: '#fafafa' },
   light: { color: '#f6f5f2', symbolColor: '#202324' },
 };
+if (!app.isPackaged && process.env.LOOPBODY_DESKTOP_SITE) {
+  const dataDir = join(app.getPath('appData'), 'LoopBody Desktop Configured-dev');
+  await mkdir(dataDir, { recursive: true });
+  app.setPath('userData', dataDir);
+}
 const sitePath = () => join(app.getPath('userData'), 'site.txt');
 const bindingPath = () => join(app.getPath('userData'), 'binding.dat');
 
 function notify(message, next = phase) {
   status = message;
   phase = next;
-  panel?.webContents.send('desktop:status', { message, phase });
+  panelContents()?.send('desktop:status', { message, phase });
   const contents = bodyWindow?.webContents;
   if (contents && isSiteUrl(contents.getURL())) contents.send('connector:phase', phase);
 }
@@ -138,6 +144,8 @@ function openLoopBody(site, hash = '') {
       showSetup(false);
     }
   });
+  window.on('resize', resizeEmbeddedPanel);
+  window.on('close', closeEmbeddedPanel);
   window.on('closed', () => { bodyWindow = undefined; app.quit(); });
   void window.loadURL(site + '/' + hash).catch(() => {});
 
@@ -268,9 +276,59 @@ async function connect() {
   }
 }
 
+function panelContents() {
+  return embeddedPanel?.webContents ?? panel?.webContents;
+}
+
+function closeEmbeddedPanel() {
+  if (!embeddedPanel) return;
+  const view = embeddedPanel;
+  embeddedPanel = undefined;
+  detection?.abort();
+  if (bodyWindow && !bodyWindow.isDestroyed()) {
+    bodyWindow.contentView.removeChildView(view);
+    bodyWindow.webContents.focus();
+  }
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+}
+
+function resizeEmbeddedPanel() {
+  if (!embeddedPanel || !bodyWindow || bodyWindow.isDestroyed()) return;
+  const [width, height] = bodyWindow.getContentSize();
+  embeddedPanel.setBounds({ x: 0, y: 32, width, height: Math.max(0, height - 32) });
+}
+
+function showEmbeddedPanel(theme) {
+  if (embeddedPanel) {
+    if (theme) embeddedPanel.webContents.send('desktop:theme', theme);
+    embeddedPanel.webContents.focus();
+    return;
+  }
+  const view = new WebContentsView({ webPreferences: {
+    sandbox: true, contextIsolation: true, nodeIntegration: false,
+    preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)),
+  }});
+  embeddedPanel = view;
+  const contents = view.webContents;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', event => event.preventDefault());
+  contents.on('will-redirect', event => event.preventDefault());
+  contents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape') {
+      event.preventDefault(); closeEmbeddedPanel();
+    }
+  });
+  bodyWindow.contentView.addChildView(view);
+  resizeEmbeddedPanel();
+  void contents.loadFile(panelPath, { query: { setup: 'embedded', theme: theme || 'auto' } })
+    .then(() => { if (embeddedPanel === view) contents.focus(); })
+    .catch(() => { if (embeddedPanel === view) closeEmbeddedPanel(); });
+}
+
 function handle(name, action) {
   ipcMain.handle('desktop:' + name, (event, data) => {
-    if (event.sender !== panel?.webContents || event.senderFrame !== panel.webContents.mainFrame) {
+    const contents = panelContents();
+    if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame) {
       throw new Error('不支持的请求。');
     }
     return action(data);
@@ -278,6 +336,10 @@ function handle(name, action) {
 }
 
 function showSetup(firstRun, theme) {
+  if (isWindows && !firstRun && bodyWindow && !bodyWindow.isDestroyed()) {
+    showEmbeddedPanel(theme);
+    return;
+  }
   if (panel) {
     if (theme) panel.webContents.send('desktop:theme', theme);
     if (panel.isMinimized()) panel.restore();
@@ -338,6 +400,7 @@ else app.whenReady().then(async () => {
       if (name === 'state') return phase;
       const validTheme = theme === 'light' || theme === 'dark' ? theme : undefined;
       if (name === 'theme') {
+        if (validTheme && embeddedPanel) embeddedPanel.webContents.send('desktop:theme', validTheme);
         if (isWindows) bodyWindow.setTitleBarOverlay(titleBarColors[validTheme ?? 'dark']);
         return;
       }
@@ -350,7 +413,7 @@ else app.whenReady().then(async () => {
       state: 'unchecked', version: '', reason: '等待检测' }));
   }
   function emitCandidates() {
-    if (panel && !panel.isDestroyed()) panel.webContents.send('desktop:candidates', candidates);
+    panelContents()?.send('desktop:candidates', candidates);
   }
   handle('state', async () => {
     if (!detection && !connection) {
@@ -399,11 +462,13 @@ else app.whenReady().then(async () => {
       }
     } finally { if (detection === controller) detection = undefined; }
   });
+  handle('close', () => closeEmbeddedPanel());
   handle('open', async ({ value, chat }) => {
     const firstRun = !bodyWindow;
     const site = session?.site ?? origin(String(value));
     await writeFile(sitePath(), site, 'utf8');
     configured.site = site;
+    closeEmbeddedPanel();
     openLoopBody(site, chat ? '#ai-record' : '');
     if (firstRun) panel?.close();
   });
@@ -441,6 +506,13 @@ else app.whenReady().then(async () => {
     await rm(bindingPath(), { force: true });
     notify('电脑离线', 'offline');
   });
+  if (!configured.site) {
+    try {
+      const metadata = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'));
+      const preset = process.env.LOOPBODY_DESKTOP_SITE || metadata.loopBodyDefaultSite;
+      if (preset) configured.site = origin(preset);
+    } catch { /* Generic builds still ask for a site on first launch. */ }
+  }
   if (configured.site) openLoopBody(configured.site);
   else showSetup(true);
 });

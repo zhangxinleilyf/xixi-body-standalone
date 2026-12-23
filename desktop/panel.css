@@ -67,6 +67,9 @@ main:has(#qrBox:not([hidden])) header { margin-bottom: 14px; }
 main:has(#qrBox:not([hidden])) section { padding-block: 14px; margin-top: 10px; }
 .setup :is(.codex, .link, footer, #status) { display: none; }
 .setup main { padding-top: 36px; }
+.embedded .site { display: none; }
+.embedded #back { flex-shrink: 0; }
+.embedded main { max-width: 760px; }
 @media (max-width: 520px) {
   main { padding: 18px 16px; }
   section { padding: 15px; }

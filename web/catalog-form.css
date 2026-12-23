@@ -1,0 +1,7 @@
+.catalog-muscle-picker { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.catalog-muscle-picker legend { padding-inline: 4px; font-weight: 650; font-size: 13px; }
+.catalog-muscle-picker > div { display: flex; flex-wrap: wrap; gap: 7px; }
+.catalog-muscle-picker label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.catalog-muscle-picker label.selected { border-color: var(--accent); }
+.catalog-muscle-picker label:has(input:disabled) { opacity: .5; }
+.catalog-muscle-picker input { flex: none; margin: 0; width: 14px; height: 14px; accent-color: var(--accent); }

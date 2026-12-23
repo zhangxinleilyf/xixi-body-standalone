@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Sparkles, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
   ClipboardList, Cable, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
-  LogOut, Moon, Plus, Scale, Settings2, Sun, UsersRound, Utensils, BookOpen
+  LogOut, Moon, Plus, Scale, Settings2, Sun, SunMoon, UsersRound, Utensils, BookOpen
 } from 'lucide-react';
 import { AppContext, today, shift, shortDate, request, useApp, mealNames } from './api';
 import { Brand, IconButton, Modal, FormModal } from './ui';
-import { useTheme } from './theme';
+import { useTheme, nextThemeMode, themeModeLabels } from './theme';
 import { Overview, Training } from './journal';
 import { Trends, History, Review, Library, FoodLibrary } from './insights';
 import { Settings, Users, AccountDialog } from './settings';
@@ -85,7 +85,8 @@ function NavItem({ id, short }) {
 
 function Navigation() {
   const { user, page, open, close, canManage, theme } = useApp();
-  const isDark = theme.active === 'dark';
+  const ThemeIcon = { auto: SunMoon, light: Sun, dark: Moon }[theme.mode];
+  const nextMode = nextThemeMode(theme.mode);
   const ref = useRef(null);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
@@ -109,9 +110,9 @@ function Navigation() {
         </nav>
         <div className="account" ref={ref}>
           {user.readOnly && <span className="tag"><Eye size={14}/>只读</span>}
-          <IconButton className="theme-toggle" size={20} icon={isDark ? Sun : Moon}
-            label={isDark ? '切换到浅色模式' : '切换到深色模式'}
-            onClick={() => { setMenu(false); theme.selectMode(isDark ? 'light' : 'dark'); }}/>
+          <IconButton className="theme-toggle" size={20} icon={ThemeIcon}
+            label={'当前外观：' + themeModeLabels[theme.mode] + '，切换为' + themeModeLabels[nextMode]}
+            onClick={() => { setMenu(false); theme.selectMode(nextMode); }}/>
           <button className="account-trigger" aria-label="账号菜单" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             <span className="avatar">{[...user.displayName][0]?.toUpperCase()}</span>
             <span className="account-name">{user.displayName}</span><ChevronDown size={15}/>

@@ -3,6 +3,12 @@ const byId = id => document.getElementById(id);
 const site = byId('site');
 const options = new URLSearchParams(location.search);
 const setupSite = options.get('setup') === 'site';
+const embedded = options.get('setup') === 'embedded';
+if (embedded) {
+  document.body.classList.add('embedded');
+  byId('back').hidden = false;
+  byId('back').addEventListener('click', () => api.close());
+}
 document.documentElement.dataset.theme = options.get('theme');
 api.onTheme(theme => { document.documentElement.dataset.theme = theme; });
 let phase = 'loading';

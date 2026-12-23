@@ -449,6 +449,9 @@ def bootstrap():
             insert_account(db, "master", "body", "Body", password_hash(password), "admin")
         else:
             seed_account("master")
+        from . import exercise_reference
+        for account in db.execute("SELECT owner_id FROM standalone_user WHERE owner_id<>'master'").fetchall():
+            exercise_reference.seed(account["owner_id"])
         db.execute("DELETE FROM standalone_session WHERE expires_at<=%s", (now(),))
 
 

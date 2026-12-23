@@ -14,6 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from .catalog import FoodInput, ExerciseInput
 from .agent_connections import authenticate_agent
 from .oauth import challenge
 from .mcp_config import configured_resource
@@ -135,6 +136,8 @@ class LibraryImage(Input):
 
 
 TOOLS = {
+    "add_food": (FoodInput, "food_library", "为当前账号新增食物库条目（不是饮食记录）。热量 kcal 和碳水、蛋白、脂肪均为每100g参考值，准确提供，不能把未知填0；可选别名、每份克重和来源。重复名称或别名不覆盖，重试复用 requestId。"),
+    "add_exercise": (ExerciseInput, "exercise_library", "为当前账号新增动作库条目（不记录训练组），指定名称、部位、器械及主/辅肌群 ID（有氧可明确空，辅助可省略），MET 可省略待补；重复名称或别名不覆盖，重试复用 requestId。"),
     "list_missing_images": (MissingImages, None, "查询当前账号食物库 food 或动作库 exercise 的缺图清单。补图后从 offset=0 重新查。"),
     "add_library_image": (LibraryImage, "image", "仅为缺图清单中的完整名称补一张图，不覆盖已有图。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
     "log_meal": (Meal, "meals", "追加用户确认吃过的食物。逐项填写实际份量的钠 sodium_mg（mg）和糖 sugar_g（g），按份量换算标签值，未知时省略。重试复用 requestId。"),
@@ -210,6 +213,9 @@ def tool_service(owner, name, kind, data):
         if not updated:
             raise HTTPException(404, "未找到当天的食物记录，请用 get_day 核对")
         return {"ok": True, "entryId": updated["id"], **{key: updated[key] for key in values}}
+    if name in ("add_food", "add_exercise"):
+        from .catalog import add
+        return add(owner, "food" if name == "add_food" else "exercise", data)
     if name in ("list_missing_images", "add_library_image"):
         from . import library_images
         action = library_images.add if kind else library_images.missing
@@ -258,6 +264,8 @@ def run_tool(owner, scopes, params):
     except Exception:
         if kind == "profile" or params["name"] == "get_body_profile":
             return reply_error("档案操作异常，请核对个人资料")
+        if params["name"] in ("add_food", "add_exercise"):
+            return reply_error("资料库操作结果未知，请核对资料库并复用原 requestId")
         if params["name"] in ("list_missing_images", "add_library_image"):
             return reply_error("配图处理失败，请重新查询缺图清单")
         return reply_error("执行结果未知，请先查询当日记录，不要换键重试")

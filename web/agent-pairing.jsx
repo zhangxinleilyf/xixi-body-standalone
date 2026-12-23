@@ -191,7 +191,7 @@ export function AgentPairing({ pairing, user, onSignOut }) {
           : details ? <>
             <p><strong>{details.client_name}</strong> 请求以下权限</p>
             <ul>{details.scope.split(' ').map(scope =>
-              <li key={scope}>{scope === 'read' ? '读取身体档案、记录和缺图清单' : '更新身体档案、记录身体指标、添加日志和缺失配图'}</li>
+              <li key={scope}>{scope === 'read' ? '读取身体档案、记录和缺图清单' : '更新身体档案、记录身体指标、添加日志、食物和动作库条目及缺失配图'}</li>
             )}</ul>
             <Button busy={pending} onClick={() => run(async () => {
               await request(endpoint + '/approve', { method: 'POST', data: { scan_token: scanToken } });

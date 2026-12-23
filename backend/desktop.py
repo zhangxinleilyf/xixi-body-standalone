@@ -599,7 +599,7 @@ def desktop_mcp_call(request, params):
         result = mcp.run_tool(row["owner_id"], {"read", "write"}, {"name": name, "arguments": args})
         if definition[1] and not result.get("isError"):
             value = result.get("structuredContent", {})
-            if name == "add_library_image" and not value.get("added"):
+            if name in ("add_library_image", "add_food", "add_exercise") and not value.get("added"):
                 return result
             receipt = job["receipt"] or {"kind": definition[1], "date": value.get("date") or job["date"], "tools": []}
             if name not in receipt["tools"]:

@@ -8,7 +8,7 @@ TOTALS = ("kcal", *MACROS, "sodium_mg", "sugar_g")
 
 def search_foods(owner, q="", limit=20):
     like = f"%{str(q or '').strip()}%"
-    return rows("""SELECT id,name,alias,base_unit,serving_grams,carbs,protein,fat,kcal FROM food
+    return rows("""SELECT id,name,alias,base_unit,serving_grams,carbs,protein,fat,kcal,source FROM food
         WHERE owner_id=? AND (name ILIKE ? OR alias ILIKE ?) ORDER BY name LIMIT ?""",
         owner, like, like, None if limit < 0 else limit)
 

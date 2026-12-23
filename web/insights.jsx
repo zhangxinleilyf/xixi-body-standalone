@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Dumbbell, NotebookPen, Plus, Gauge, Search, Utensils } from 'lucide-react';
 import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useData, weekday } from './api';
-import { Button, Empty, Field, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
+import { Button, Empty, Field, FormModal, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
 import { Kpi } from './journal';
+import { CatalogForm, MuscleSelect } from './catalog-form';
+import { MuscleDistribution, ExerciseMuscleMap } from './muscle-distribution';
+import { ExerciseLibraryLayout } from './exercise-library-layout';
+import { ExerciseHistoryTabs } from './exercise-history';
 
 const colors = ['var(--accent)','#87c3e5','#ffcb70','#84d3b0','#b6a5ed','#ec93a4','#ded5aa','#91a0ad'];
 const signed = value => (value > 0 ? '+' : '') + fmt(value);
@@ -187,6 +191,7 @@ export function Trends() {
             </button>) : <p className="hint">记录训练后可查看各动作的表现。</p>}
           </section>
         </div>
+        <MuscleDistribution/>
         <p className="hint">每日消耗为日常基线加净运动消耗。优先使用当天或此前最近的体重，首次称重前的日期用首次实测体重估算。热量差只统计已结束、至少记了两顿正餐的日期，仍可能受漏记影响。</p>
         <PhysiqueCard data={physique}/>
       </div>;
@@ -342,47 +347,81 @@ export function Review() {
   </>;
 }
 
+function MuscleEditForm({ exercise, onSaved, onClose }) {
+  const { done } = useApp();
+  const [primary, setPrimary] = useState(exercise.primary_muscles || []);
+  const [secondary, setSecondary] = useState(exercise.secondary_muscles || []);
+  async function save() {
+    if (!primary.length && exercise.muscle !== '有氧') throw new Error('请选择至少一个主要训练肌群');
+    const result = await request('/exercise-muscles', { method: 'PATCH', data: {
+      name: exercise.name, primary_muscles: primary, secondary_muscles: secondary
+    }});
+    onSaved({ ...exercise, ...result.exercise });
+    done('肌群标注已保存，历史训练分布将重新计算');
+  }
+  return <FormModal title={'标注肌群 · ' + exercise.name} onClose={onClose} onSave={save}>
+    <p className="hint">仅更新当前账号的动作标签，不修改训练记录、重量或次数。历史统计按最新标注重新计算。</p>
+    <MuscleSelect title="主要训练" selected={primary} excluded={secondary} onChange={setPrimary}/>
+    <MuscleSelect title="辅助参与" selected={secondary} excluded={primary} onChange={setSecondary}/>
+  </FormModal>;
+}
+
+function ExerciseReference({exercise}) {
+  const data = useData(exercise.reference_id ? '/exercise-reference?' + new URLSearchParams({name:exercise.name}) : null);
+  if (!exercise.reference_id) return null;
+  return <Load state={data}>{({reference}) => {
+    if (!reference) return null;
+    const level = {beginner:'初级',intermediate:'中级',expert:'高级'}[reference.level];
+    const category = {strength:'力量',cardio:'有氧',stretching:'拉伸',plyometrics:'爆发力',powerlifting:'力量举','olympic weightlifting':'奥林匹克举重',strongman:'大力士'}[reference.category];
+    const mechanic = {compound:'复合动作',isolation:'孤立动作'}[reference.mechanic];
+    const force = {push:'推',pull:'拉',static:'静态'}[reference.force];
+    return <section className="exercise-reference">
+      <div className="card-head"><h3>动作资料</h3><small>公开参考数据</small></div>
+      <div className="inline">{[category,level,mechanic,force].filter(Boolean).map(label=><span className="tag gray" key={label}>{label}</span>)}</div>
+      <p className="hint">原名：{reference.english}</p>
+      <p className="hint">原始主练：{reference.primarySource.join('、') || '—'}；辅助：{reference.secondarySource.join('、') || '—'}</p>
+      {(reference.unmappedPrimary.length > 0 || reference.unmappedSecondary.length > 0) && <p className="hint">原始数据未细分：{[...reference.unmappedPrimary,...reference.unmappedSecondary].join('、')}。图中不推断未注明的具体肌肉。</p>}
+      {reference.instructions.length > 0 && <details><summary>动作要点（英文原文）</summary><ol>{reference.instructions.map((step,i)=><li key={i}>{step}</li>)}</ol></details>}
+      <small className="hint">来源：Free Exercise DB v1.1.0 · Unlicense（仅动作数据）</small>
+    </section>;
+  }}</Load>;
+}
+
 export function Library() {
-  const { user, open } = useApp();
+  const { user, open, go } = useApp();
+  const [adding, setAdding] = useState(false);
   const state = useData('/exercises');
-  const [filter, setFilter] = useState('全部');
-  const [query, setQuery] = useState('');
+  const [focusName, setFocusName] = useState('');
   const [current, setCurrent] = useState(null);
+  const [editingMuscles, setEditingMuscles] = useState(false);
   const exercises = state.data?.exercises || [];
-  const results = exercises.filter(ex =>
-    (filter === '全部' || filter === (ex.muscle || '其他')) &&
-    [ex.name, ex.alias, ex.muscle, ex.equipment].some(s => s?.toLowerCase().includes(query.trim().toLowerCase()))
-  );
-  const groups = ['全部', '胸', '背', '腿', '肩', '臂', '核心', '有氧', '全身'];
-  const filters = [...new Set([...groups, ...exercises.map(ex => ex.muscle || '其他')])];
   return <>
-    <Heading title="动作库" description="查看动作示范、训练部位与器械。">
-      <div className="input-box exercise-search"><Search size={18}/><input type="search" placeholder="搜索动作、部位或器械" aria-label="搜索动作" value={query} onChange={e => setQuery(e.target.value)}/></div>
-    </Heading>
-    <div className="chips">{filters.map(name => <button type="button" key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}</div>
-    <Load state={state}>{() => <>
-      <p className="hint library-hint">共 {results.length} 个动作 · 示范图片来自 free-exercise-db（CC BY-SA 3.0）</p>
-      {results.length ? <div className="library-grid">{results.map(ex =>
-        <button key={ex.name} className="card library-item" onClick={() => setCurrent(ex)}>
-          <Thumb src={ex.image} icon={Dumbbell}/><div><b>{ex.name}</b><small>{ex.muscle || '其他'} · {ex.equipment || '未分类'}</small></div><ChevronRight size={16}/>
-        </button>
-      )}</div> : <Empty icon={Search} title="没有匹配的动作" note="换个关键词或选择其他部位。"
-        action={<Button kind="secondary" onClick={() => { setFilter('全部'); setQuery(''); }}>清空筛选</Button>}/>}
-    </>}</Load>
-    {current && <Modal title={current.name} onClose={() => setCurrent(null)}>
+    <Heading title="动作库" description="按肌群和器械查找动作，查看示范及训练数据。"/>
+    {adding && !user.readOnly && <CatalogForm library="exercise" onClose={() => setAdding(false)}
+      onSaved={setFocusName}/>}
+    <Load state={state}>{() => <ExerciseLibraryLayout exercises={exercises} onSelect={setCurrent}
+      onAdd={() => setAdding(true)} readOnly={user.readOnly} focusName={focusName}/>}</Load>
+    {current && editingMuscles && !user.readOnly && <MuscleEditForm exercise={current} onClose={() => setEditingMuscles(false)}
+      onSaved={exercise => { setCurrent(exercise); setEditingMuscles(false); }}/>}
+    {current && !editingMuscles && <Modal title={current.name} onClose={() => setCurrent(null)}>
+      <ExerciseHistoryTabs key={current.name} exercise={current} onNavigate={date => { setCurrent(null); go('training', date); }}>
       <div className="exercise-detail">
         <Thumb src={current.image} alt={current.name + '动作示范'} icon={Dumbbell}/>
-        <div className="inline"><span className="tag">{current.muscle || '其他'}</span><span className="tag">{current.equipment || '未分类'}</span><span className="tag gray">MET {fmt(current.met)}</span></div>
+        <div className="inline"><span className="tag">{current.muscle || '其他'}</span><span className="tag">{current.equipment || '未分类'}</span><span className="tag gray">MET {current.met == null ? "待补" : fmt(current.met)}</span></div>
         {current.alias && <p className="hint">别名 · {current.alias}</p>}
-        <p className="hint">MET 为代谢当量，用于估算训练消耗。</p>
+        <ExerciseMuscleMap exercise={current}/>
+        <ExerciseReference exercise={current}/>
+        <p className="hint">MET 为代谢当量；缺失时采用系统默认估算，非该动作的实测值。</p>
       </div>
-      {!user.readOnly && <footer><Button icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
+      {!user.readOnly && <footer><Button kind="secondary" onClick={() => setEditingMuscles(true)}>编辑肌群</Button><Button icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
+      </ExerciseHistoryTabs>
     </Modal>}
   </>;
 }
 
 export function FoodLibrary() {
   const { user, open } = useApp();
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -396,8 +435,11 @@ export function FoodLibrary() {
 
   return <>
     <Heading title="食物库" description="按名称或别名查找食物，查看每 100 克的营养参考值。">
+      {!user.readOnly && <Button icon={Plus} onClick={() => setAdding(true)}>新增食物</Button>}
       <div className="input-box exercise-search"><Search size={18}/><input type="search" placeholder="搜索米饭、鸡蛋等" aria-label="搜索食物" maxLength={120} value={query} onChange={e => search(e.target.value)}/></div>
     </Heading>
+    {adding && !user.readOnly && <CatalogForm library="food" onClose={() => setAdding(false)}
+      onSaved={name => { search(name); setFilter('all'); }}/>}
     <div className="chips" aria-label="食物库筛选">
       {[['all', '全部'], ['pending', '营养待补'], ['noImage', '缺配图']].map(([key, label]) =>
         <button type="button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setPage(1); }}>{label}</button>)}

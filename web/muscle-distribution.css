@@ -1,0 +1,91 @@
+.muscle-distribution { min-width:0; }
+.muscle-distribution .card-head { gap:8px; flex-wrap:wrap; }
+.muscle-distribution .segments { width:100%; }
+.muscle-distribution .segments button { flex:1; min-width:0; padding-inline:5px; white-space:nowrap; }
+.muscle-period { display:flex; justify-content:space-between; align-items:center; text-align:center; gap:5px; padding:10px 0; }
+.muscle-period strong,.muscle-period small { display:block; }
+.muscle-period small { margin-top:4px; font-size:12px; white-space:nowrap; }
+.muscle-date-inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0; }
+.muscle-date-inputs label { color:var(--muted); font-size:12px; min-width:0; }
+.muscle-date-inputs input { width:100%; display:block; margin-top:5px; min-width:0; }
+.muscle-figures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin:20px auto 8px; max-width:510px; }
+.muscle-figure { margin:0; text-align:center; min-width:0; }
+.muscle-figure figcaption { color:var(--muted); font-size:13px; margin:0 0 7px; }
+.muscle-figure svg { width:100%; max-height:350px; display:block; overflow:visible; }
+.muscle-figures { --muscle-neutral:#62696e; --muscle-contour:#b0b8bc; --muscle-detail:#9aa4aa; }
+[data-theme=light] .muscle-figures { --muscle-neutral:#c5cbd0; --muscle-contour:#48545c; --muscle-detail:#66727a; }
+.muscle-body-base { fill:var(--muscle-neutral); stroke:var(--muscle-neutral); stroke-width:1.2; pointer-events:none; }
+.muscle-body-detail { fill:none; stroke:var(--muscle-detail); pointer-events:none; stroke-linecap:round; stroke-linejoin:round; }
+.muscle-body-detail path { vector-effect:non-scaling-stroke; stroke-width:.55; }
+.muscle-body-detail .muscle-outline { stroke:var(--muscle-contour); stroke-width:1.05; }
+.muscle-area { fill:var(--muscle-fill); stroke:var(--muscle-contour); stroke-width:.65; cursor:pointer; stroke-linejoin:round; }
+.muscle-area path { vector-effect:non-scaling-stroke; }
+.muscle-area:hover,.muscle-area:focus-visible,.muscle-selected { stroke:var(--ink); stroke-width:1.35; outline:none; }
+.muscle-level-0 { --muscle-fill:var(--muscle-neutral,#62696e); }
+.muscle-level-1 { --muscle-fill:#ffe4c1; }
+.muscle-level-2 { --muscle-fill:#ffc584; }
+.muscle-level-3 { --muscle-fill:#ff9e58; }
+.muscle-level-4 { --muscle-fill:#ed7333; }
+.muscle-level-5 { --muscle-fill:#ca481c; }
+[data-theme=light] .muscle-level-0 { --muscle-fill:var(--muscle-neutral,#c5cbd0); }
+.muscle-legend { display:flex; justify-content:center; align-items:center; gap:4px; flex-wrap:wrap; margin-block:14px 8px; }
+.muscle-legend span { display:block; width:clamp(12px,4vw,32px); height:10px; border-radius:3px; background:var(--muscle-fill); }
+.muscle-legend span:first-child { width:12px; }
+.muscle-legend small { font-size:12px; }
+.muscle-legend small:nth-child(2) { margin-right:8px; }
+.muscle-selected-label { min-height:34px; display:block; padding:6px 0; text-align:center; color:var(--muted); font-size:13px; }
+.muscle-selected-label strong { color:var(--ink); }
+.muscle-distribution h3 { margin:16px 0 9px; }
+.muscle-group-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(75px,1fr)); gap:7px; }
+.muscle-group-tile { display:grid; gap:6px; min-width:0; padding:12px 10px; background:var(--paper); border:1px solid var(--line); border-radius:12px; }
+.muscle-group-tile b { font-size:13px; }
+.muscle-group-tile > span { font-size:12px; color:var(--muted); }
+.muscle-bar { display:block; height:5px; border-radius:4px; background:var(--track); overflow:hidden; }
+.muscle-bar i { display:block; height:100%; border-radius:4px; background:var(--accent); }
+.muscle-explanation { margin-top:14px; }
+.muscle-unknown { font-size:12px; color:var(--muted); margin-top:10px; }
+.muscle-unknown summary { cursor:pointer; font-weight:600; }
+.muscle-unknown ul { padding-left:20px; margin:7px 0; }
+.muscle-tags { display:grid; gap:10px; }
+.muscle-tags > div > small { display:block; margin:0 0 6px; color:var(--muted); }
+.muscle-tags > div > div { display:flex; flex-wrap:wrap; gap:5px; }
+@media(max-width:390px) {
+ .muscle-figures { gap:10px; }
+ .muscle-distribution .segments button { font-size:12px; }
+ .muscle-group-grid { grid-template-columns:repeat(auto-fit,minmax(60px,1fr)); gap:5px; }
+ .muscle-group-tile { padding:8px 6px; }
+ .muscle-period small { font-size:10px; }
+}
+
+
+/* 动作详情：一张可交互的正背面图同时标注主要和辅助肌群。 */
+.muscle-role-primary { --muscle-fill:var(--accent); }
+.muscle-role-secondary { --muscle-fill:#83b7e3; }
+[data-theme=light] .muscle-role-secondary { --muscle-fill:#7098c1; }
+.muscle-role-neutral { --muscle-fill:var(--muscle-neutral,#62696e); }
+[data-theme=light] .muscle-role-neutral { --muscle-fill:var(--muscle-neutral,#c5cbd0); }
+.exercise-muscle-map { min-width:0; width:100%; text-align:left; padding:14px 12px; border:1px solid var(--line); border-radius:15px; background:var(--paper); }
+.exercise-muscle-map .card-head { margin:0; gap:7px; }
+.exercise-muscle-map .card-head h3 { font-size:16px; margin:0; }
+.exercise-muscle-map .muscle-figures { margin:14px auto 6px; gap:12px; max-width:390px; }
+.exercise-muscle-map .muscle-figure svg { max-height:320px; }
+.exercise-muscle-legend { display:flex; justify-content:center; flex-wrap:wrap; gap:7px 10px; font-size:11px; color:var(--muted); }
+.exercise-muscle-legend span { display:flex; align-items:center; gap:4px; white-space:nowrap; }
+.exercise-muscle-legend i { width:11px; height:11px; background:var(--muscle-fill); border-radius:3px; }
+.exercise-muscle-tags { display:grid; gap:7px; }
+.exercise-muscle-tags > div { display:grid; grid-template-columns:58px minmax(0,1fr); align-items:start; gap:6px; }
+.exercise-muscle-tags > div > small { margin-top:6px; font-size:12px; color:var(--muted); }
+.exercise-muscle-tags > div > div { display:flex; gap:5px; flex-wrap:wrap; }
+.exercise-muscle-chip { display:inline-flex; gap:5px; align-items:center; padding:5px 7px; border:1px solid var(--line); white-space:normal; word-break:break-word; line-height:1.3; border-radius:8px; font-size:12px; color:var(--ink); text-align:left; }
+.exercise-muscle-chip::before { content:''; width:8px; height:8px; border-radius:3px; background:var(--muscle-fill); flex-shrink:0; }
+.exercise-muscle-chip[aria-pressed=true] { border-color:var(--ink); }
+.exercise-muscle-map > .hint { font-size:11px; margin:7px 0 0; line-height:1.5; }
+
+/* 深色肌群图使用蓝色；仅作用于肌群区域和对应图例，不改变全局品牌色。 */
+[data-theme=dark] .muscle-distribution .muscle-level-1 { --muscle-fill:#d7e8ff; }
+[data-theme=dark] .muscle-distribution .muscle-level-2 { --muscle-fill:#adcfff; }
+[data-theme=dark] .muscle-distribution .muscle-level-3 { --muscle-fill:#7cadef; }
+[data-theme=dark] .muscle-distribution .muscle-level-4 { --muscle-fill:#4e8be0; }
+[data-theme=dark] .muscle-distribution .muscle-level-5 { --muscle-fill:#2866bd; }
+[data-theme=dark] .exercise-muscle-map .muscle-role-primary { --muscle-fill:#4e8be0; }
+[data-theme=dark] .exercise-muscle-map .muscle-role-secondary { --muscle-fill:#a6d9e6; }

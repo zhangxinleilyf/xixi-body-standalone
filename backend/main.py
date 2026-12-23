@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -175,6 +176,12 @@ def health():
     with db.connection() as conn:
         conn.execute("SELECT 1")
     return {"ok": True}
+
+
+@app.get("/api/time")
+async def server_time():
+    # 只返回用于主题校准的公共时钟，不读取数据库或用户数据。
+    return {"ok": True, "epochMs": time.time_ns() // 1_000_000, "timeZone": "Asia/Shanghai"}
 
 
 def _asset(name):

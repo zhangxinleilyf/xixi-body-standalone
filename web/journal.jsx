@@ -1,6 +1,6 @@
 import {
   CupSoda, Dumbbell, Flame, GlassWater, MoonStar, PencilLine, Plus, Gauge, Settings2, Sun, Sunrise,
-  Target, Trash2, Trophy, Utensils, CalendarDays, ChevronLeft, ChevronRight, Copy
+  Target, Trash2, Trophy, Utensils, CalendarDays, ChevronLeft, ChevronRight, ChevronDown, Copy
 } from 'lucide-react';
 import { useApp, useData, today, shortDate, shift, weekday, pct, fmt, mealNames, unitNames, request } from './api';
 import { Button, Heading, IconButton, Load, LinkButton, Empty, Thumb } from './ui';
@@ -122,7 +122,23 @@ function Weight({ body, weighIns }) {
   </section>;
 }
 
-function Meals({ day }) {
+function MealMacros({ values, className, items }) {
+  return <small className={className}>
+    {[['carbs', '碳水'], ['protein', '蛋白'], ['fat', '脂肪']].map(([key, label]) => {
+      const known = Number.isFinite(values[key]) && (!items || items.every(item => Number.isFinite(item[key])));
+      return <span key={key}>{label} {known ? fmt(values[key]) + 'g' : '—'}</span>;
+    })}
+  </small>;
+}
+
+function MealNote({ note }) {
+  if (!note) return null;
+  return <details className="item-note">
+    <summary><span>{note}</span><ChevronDown size={13} aria-hidden="true"/></summary>
+  </details>;
+}
+
+export function Meals({ day }) {
   const { user, open } = useApp();
   return <section className="card meal-card">
     <div className="card-head"><h2>饮食记录</h2><small>共 {day.count} 条</small></div>
@@ -139,14 +155,14 @@ function Meals({ day }) {
           {!user.readOnly && <IconButton icon={Copy} label={'常吃餐复用 · ' + label} onClick={() => open('reuse-meal', { meal: key, count: meal.items.length })}/>}
           {!user.readOnly && <IconButton icon={Plus} label={'添加' + label} onClick={() => open('meal', { meal: key })}/>}
         </div>
-        {meal.items.map(item => <div className="meal-item" key={item.id}>
+        {meal.items.length > 0 && <MealMacros values={meal} items={meal.items} className="meal-macros"/>}
+        {meal.items.map(item => <div className={'meal-item' + (user.readOnly ? '' : ' editable')} key={item.id}>
           <Thumb src={item.image} icon={Utensils}/>
-          <div className="meal-desc"><b>{item.food_name}</b><small>{item.amount} {unitNames[item.unit] || item.unit}</small>
-            {item.note && <small className="item-note">{item.note}</small>}
-          </div>
-          <small className="item-macros">碳 {item.carbs} · 蛋 {item.protein} · 脂 {item.fat}</small>
+          <div className="meal-desc"><b>{item.food_name}</b><small>{item.amount} {unitNames[item.unit] || item.unit}</small></div>
           <span className="item-energy">{fmt(item.kcal)} <small>kcal</small></span>
           {!user.readOnly && <IconButton size={16} icon={PencilLine} label={'编辑' + item.food_name} onClick={() => open('meal', { meal: key, item })}/>}
+          <MealMacros values={item} className="item-macros"/>
+          <MealNote note={item.note}/>
         </div>)}
       </div>;
     })}

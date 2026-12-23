@@ -10,8 +10,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import assessment, fitness, records, repo
+from . import assessment, catalog, fitness, muscle_groups, records, repo
 from .auth import require_user
+from .exercise_images import apply_exercise_corrections, correction_version
 from .db import connection
 from .energy_targets import macro_kcal
 
@@ -32,6 +33,8 @@ def file_index(subdir=""):
             for file in directory.iterdir():
                 if file.is_file() and file.suffix.lower() == ".jpg":
                     result[normalize("NFC", file.name)] = file
+    if not subdir:
+        apply_exercise_corrections(result, DATA / "img")
     return result
 
 
@@ -41,7 +44,11 @@ STEMS = {name[:-4]: path for name, path in FOOD_IMAGES.items()}
 
 
 def image_url(path, food=False):
-    return ("/ui/img/food/" if food else "/ui/img/") + quote(path.name, safe="") if path else None
+    if not path:
+        return None
+    url = ("/ui/img/food/" if food else "/ui/img/") + quote(path.name, safe="")
+    version = correction_version(path) if not food else None
+    return f"{url}?v={version}" if version else url
 
 
 def exercise_image(name):
@@ -86,7 +93,9 @@ def image_index(owner, kind):
 
 def food_rows(owner):
     rows = {
-        food_key(food["name"]): {**food, "nutritionSource": "系统原有参考值"}
+        food_key(food["name"]): {**food, "nutritionSource": (food["source"].removeprefix("custom:")
+            if food.get("source", "").startswith("custom:") else
+            "用户自定义参考值" if food.get("source") == "custom" else "系统原有参考值")}
         for food in repo.search_foods(owner, "", -1)
     }
     for name, values in FOOD_REFERENCE.items():
@@ -101,7 +110,7 @@ def food_rows(owner):
 
 def exercise_rows(owner, term=""):
     images = image_index(owner, "exercise")
-    return [{**row, "image": exercise_image(row["name"]) or images.get(row["name"])}
+    return [{**muscle_groups.add_annotations(row), "image": exercise_image(row["name"]) or images.get(row["name"])}
             for row in repo.list_exercises(owner, term)]
 
 
@@ -185,6 +194,23 @@ def panel_reads(endpoint, owner, date, query):
         images = image_index(owner, "food")
         return {"foods": [{**row, "image": images.get(food_key(row["name"])) or food_image(row["name"])}
                           for row in repo.search_foods(owner, query.get("q", ""), 50)]}
+    if endpoint == "exercise-reference":
+        from .exercise_reference import detail
+        name = query.get("name", "").strip()
+        if not name or len(name) > 256:
+            raise HTTPException(422, "请提供动作名称")
+        return {"reference": detail(owner, name)}
+    if endpoint == "exercise-history":
+        from .exercise_history import exercise_history
+        return exercise_history(owner, query)
+    if endpoint == "muscle-distribution":
+        begin, end = query.get("from"), query.get("to")
+        if not records.valid_date(begin) or not records.valid_date(end):
+            raise HTTPException(422, "请提供有效的起止日期")
+        try:
+            return {"distribution": muscle_groups.distribution(owner, begin, end)}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     if endpoint == "food-library":
         term, page, filter_name = query.get("q", "").strip(), query.get("page", "1"), query.get("filter", "all")
         if len(term) > 120 or not re.fullmatch(r"[1-9][0-9]{0,5}", page) or filter_name not in ("all", "pending", "noImage"):
@@ -310,6 +336,23 @@ def profile_update(owner, body):
 def panel_write(request: Request, endpoint: str, body: dict | None = None, user=Depends(require_user)):
     body = body or {}
     owner, method, date = user["owner_id"], request.method, panel_date(request)
+    if endpoint in ("food-library", "exercises") and method == "POST":
+        library = "food" if endpoint == "food-library" else "exercise"
+        result = catalog.add(owner, library, body)
+        return reply(result, 201 if result["added"] and not result["replayed"] else 200)
+    if endpoint == "exercise-muscles" and method == "PATCH":
+        name = body.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 256:
+            raise HTTPException(422, "请填写动作名称")
+        if not isinstance(body.get("primary_muscles"), list) or not isinstance(body.get("secondary_muscles"), list):
+            raise HTTPException(422, "请提供主要和辅助肌群")
+        try:
+            updated = muscle_groups.update_annotations(owner, name, body["primary_muscles"], body["secondary_muscles"])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if not updated:
+            raise HTTPException(404, "当前账号找不到此动作")
+        return reply({"ok": True, "exercise": updated})
     match = re.fullmatch(r"(entries|sets)/(\d+)", endpoint)
     if match and method in ("PATCH", "DELETE"):
         kind, identifier = match.groups()
