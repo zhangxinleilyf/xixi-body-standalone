@@ -14,3 +14,5 @@ lib/client.js
 __pycache__
 .pytest_cache
 .venv
+dist
+.codex-attachments
