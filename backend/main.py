@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
-from . import agent_connections, api, auth, db, desktop, mcp, oauth, oauth_pairing, phone
+from . import agent_connections, api, auth, db, deploy, desktop, mcp, oauth, oauth_pairing, phone
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -57,6 +57,7 @@ async def lifespan(app):
     if thread_limit := os.getenv("BODY_THREAD_LIMIT"):
         current_default_thread_limiter().total_tokens = int(thread_limit)
     db.init_db()
+    deploy.init_deploy_db()
     auth.bootstrap()
     yield
 
@@ -207,6 +208,7 @@ app.include_router(oauth_pairing.router)
 app.include_router(api.router)
 app.include_router(mcp.router)
 app.include_router(desktop.router)
+app.include_router(deploy.router)
 
 
 @app.get("/{asset}")

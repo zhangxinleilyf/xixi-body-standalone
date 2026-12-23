@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Sparkles, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
   ClipboardList, Cable, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
-  LogOut, Moon, Plus, Scale, Settings2, Sun, SunMoon, UsersRound, Utensils, BookOpen
+  LogOut, Moon, Plus, Rocket, Scale, Settings2, Sun, SunMoon, UsersRound, Utensils, BookOpen
 } from 'lucide-react';
 import { AppContext, today, shift, shortDate, request, useApp, mealNames } from './api';
 import { Brand, IconButton, Modal, FormModal } from './ui';
@@ -13,6 +13,7 @@ import { Settings, Users, AccountDialog } from './settings';
 import { AiConnections } from './ai-connections';
 import { DesktopDeviceSettings, DesktopRecord, LocalConnector } from './desktop-record';
 import { AgentPairingScanner } from './agent-pairing';
+import { DeployPage } from './deploy';
 import { RecordDialog } from './record';
 import { MealReuseDialog, MealTemplateSaveDialog } from './meal-reuse';
 
@@ -27,7 +28,8 @@ const pages = {
   assistants: ['AI 配置', Settings2, AssistantPage],
   'ai-record': ['AI 记录', Sparkles, null],
   settings: ['个人设置', Settings2, Settings],
-  users: ['用户管理', UsersRound, Users]
+  users: ['用户管理', UsersRound, Users],
+  deploy: ['发版', Rocket, DeployPage]
 };
 const mainNav = ['home', 'training', 'trends', 'history', 'review', 'library', 'foods'];
 const photos = {
@@ -121,6 +123,7 @@ function Navigation() {
             <div><strong>{user.displayName}</strong><small>{user.role === 'admin' ? '管理员' : '成员'}</small></div>
             <NavItem id="settings"/>
             {canManage && <NavItem id="users"/>}
+            {user.username === 'lulalula' && <NavItem id="deploy"/>}
             <button onClick={() => open('logout')}><LogOut size={18}/>退出登录</button>
           </nav>}
         </div>
@@ -145,6 +148,7 @@ function Overlay() {
       {!user.readOnly && <NavItem id="ai-record"/>}
       <NavItem id="settings"/>
       {canManage && <NavItem id="users"/>}
+      {user.username === 'lulalula' && <NavItem id="deploy"/>}
     </nav>
   </Modal>;
   if (modal.type === 'quick') return <Modal title={'添加记录 · ' + shortDate(date)} onClose={close}>
@@ -183,7 +187,8 @@ export default function Dashboard({ user, setUser }) {
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const canManage = user.role === 'admin' && !user.readOnly;
-  const restrictedPage = (route.page === 'users' && !canManage) || (['assistants', 'ai-record'].includes(route.page) && user.readOnly);
+  const restrictedPage = (route.page === 'users' && !canManage) || (route.page === 'deploy' && user.username !== 'lulalula')
+    || (['assistants', 'ai-record'].includes(route.page) && user.readOnly);
   const page = restrictedPage ? 'home' : route.page;
   const View = pages[page][2];
   function close() { setModal(null); }
