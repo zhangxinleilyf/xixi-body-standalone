@@ -73,9 +73,19 @@ def matches(password, encoded):
         return False
 
 
+def deploy_owners():
+    raw = os.getenv("BODY_DEPLOY_USERS") or os.getenv("BODY_DEPLOY_USER", "lulalula")
+    return tuple(name.strip() for name in raw.split(",") if name.strip())
+
+
+def can_deploy(user):
+    return bool(user) and user["username"] in deploy_owners() and not user.get("read_only")
+
+
 def public(user):
     return {"username": user["username"], "displayName": user["display_name"],
-            "role": user["role"], "readOnly": bool(user.get("read_only")), "totpRequired": totp.enabled()}
+            "role": user["role"], "readOnly": bool(user.get("read_only")), "totpRequired": totp.enabled(),
+            "canDeploy": can_deploy(user)}
 
 
 def find_phone(db, phone, active_only=True):

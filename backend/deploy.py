@@ -11,7 +11,6 @@ from . import auth, db
 
 router = APIRouter()
 TAG = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")
-OWNER = os.getenv("BODY_DEPLOY_USER", "lulalula")
 MAX_LOG = 60000
 
 
@@ -48,7 +47,7 @@ def init_deploy_db():
 def require_owner(user=Depends(auth.require_user)):
     if not deploy_token():
         raise HTTPException(404, "未找到接口")
-    if user["username"] != OWNER or user.get("read_only"):
+    if not auth.can_deploy(user):
         raise HTTPException(403, "只有授权账号可以发版")
     return user
 
@@ -83,7 +82,7 @@ def state(user=Depends(require_owner)):
             "SELECT * FROM deploy_task ORDER BY id DESC LIMIT 20"
         ).fetchall()
     return {
-        "ok": True, "owner": OWNER,
+        "ok": True, "owner": auth.deploy_owners()[0], "owners": list(auth.deploy_owners()),
         "agents": [
             {"agentId": a["agent_id"], "hostname": a["hostname"], "version": a["version"],
              "lastSeen": a["last_seen"], "online": now() - a["last_seen"] < 60_000}

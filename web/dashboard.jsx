@@ -123,7 +123,7 @@ function Navigation() {
             <div><strong>{user.displayName}</strong><small>{user.role === 'admin' ? '管理员' : '成员'}</small></div>
             <NavItem id="settings"/>
             {canManage && <NavItem id="users"/>}
-            {user.username === 'lulalula' && <NavItem id="deploy"/>}
+            {user.canDeploy && <NavItem id="deploy"/>}
             <button onClick={() => open('logout')}><LogOut size={18}/>退出登录</button>
           </nav>}
         </div>
@@ -148,7 +148,7 @@ function Overlay() {
       {!user.readOnly && <NavItem id="ai-record"/>}
       <NavItem id="settings"/>
       {canManage && <NavItem id="users"/>}
-      {user.username === 'lulalula' && <NavItem id="deploy"/>}
+      {user.canDeploy && <NavItem id="deploy"/>}
     </nav>
   </Modal>;
   if (modal.type === 'quick') return <Modal title={'添加记录 · ' + shortDate(date)} onClose={close}>
@@ -187,7 +187,7 @@ export default function Dashboard({ user, setUser }) {
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const canManage = user.role === 'admin' && !user.readOnly;
-  const restrictedPage = (route.page === 'users' && !canManage) || (route.page === 'deploy' && user.username !== 'lulalula')
+  const restrictedPage = (route.page === 'users' && !canManage) || (route.page === 'deploy' && !user.canDeploy)
     || (['assistants', 'ai-record'].includes(route.page) && user.readOnly);
   const page = restrictedPage ? 'home' : route.page;
   const View = pages[page][2];
