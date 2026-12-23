@@ -113,6 +113,30 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 
 `scripts/fastapi-smoke.py` 可通过 `BODY_SMOKE_URL` 和 `BODY_SMOKE_PASSWORD` 验证 FastAPI 接口。这个测试会写入训练、餐食和设置，请将它指向独立的测试服务及数据库。
 
+### Windows 桌面版试用
+
+1. 用 Node.js 24 执行 `npm ci` 和 `npm run desktop` 启动 Windows 应用。生成 Windows x64 试用安装包用 `npm run desktop:build`，输出在 `dist/desktop`。
+2. 首次填写现有 LoopBody 站点，使用原账号登录。应用主窗口提供和网页版相同的完整功能，之后启动会打开已设置的站点。浏览器和手机继续使用原站点。
+3. 在测试 NAS 的 `.env` 设置 `BODY_DESKTOP_RECORDING_ENABLED=1` 并更新后端。Windows 安装官方 Codex CLI（未登录时在终端执行 `codex login`），打开 LoopBody 并登录自己的账号。
+4. Windows 打开「AI 记录 → AI 配置 → 设置连接器」，点击「检测并连接」。连接器自动读取本机 CLI 登录状态，使用同账号会话授权设备，启动受限 App Server 并动态注入 LoopBody MCP；不修改全局 Codex 配置，也不需要打开 Codex 桌面应用。成功后显示「已连接」。连接阶段完成 Codex App Server 和专属临时会话的预热，后续消息复用同一进程与会话（支持时使用低推理力度）；本地回环 MCP 中继按当前消息绑定服务端 job，断开或取消后清除临时上下文，不将设备凭据交给模型。手机登录同一 LoopBody 账号即可聊天，无需扫描二维码、复制令牌或手工安装 MCP。关闭 Windows 应用即离线；不自启动。外部独立 AI 的 MCP 授权仍在高级配置中。
+5. 从应用或网页打开「AI 记录」，点击输入框左下角的加号拍照或从相册选择一张照片。支持语音识别的浏览器可点麦克风听写中文，转写由浏览器或系统处理，可能使用在线服务。听写时点叉号恢复原草稿，点对勾完成转写，核对后手动发送。Windows 客户端点麦克风后按 Win + H 使用系统听写。
+6. AI 记录默认使用发送当天的北京时间，与当前正在浏览的日志日期无关。补记时在消息中写明「昨天」「12 月 18 日」等日期。日期识别需要同步更新 Windows 连接器。明确要求记录的内容由当前账号的 LoopBody MCP 直接保存，请核对聊天回执中的日期。普通问答只返回回复，信息不够时会追问。已保存的记录可以到原页面修改。
+7. 等待回复时点右下角方块停止回答。服务端确认取消后不会写入该条记录。已完成的记录不会被撤销。
+
+首版使用电脑向 NAS 发起的 HTTPS 轮询，由 NAS 保存记录并返回回执。测试包未签名。照片和消息会交给所用的模型服务处理，试用时请使用测试数据。
+
+#### 命令行验证
+
+本地原型通过 Codex app-server 接收文字和一张图片，输出餐食草稿。需要 Node.js 和 Windows 版 Codex CLI。先检查运行时，再用官方登录流程登录原型的专用配置目录。
+
+```powershell
+node scripts/desktop-codex-poc.mjs --check
+node scripts/desktop-codex-poc.mjs --login
+node scripts/desktop-codex-poc.mjs --text '午餐，鸡腿去皮，配菜是土豆丝' --image '.\lunch.jpg' --follow-up '土豆丝大概 80 克'
+```
+
+如果找不到 `codex.exe`，给上述命令加上 `--codex 'C:\实际路径\codex.exe'`。用测试图片和可信输入验证，图片会交给所用模型服务处理。此命令仅在终端输出草稿，完整的聊天与入账流程通过桌面应用试用。
+
 网页使用 React、Lucide 和本地打包的 Manrope 字体，运行镜像在 `/app/licenses` 保留相应许可。动作示范库包含来自 free-exercise-db 的素材，署名及许可信息见动作库；食物配图仅为示意。
 
 ### 体型趋势与复盘
@@ -126,7 +150,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 
 ### 按账号添加 AI 助手
 
-登录后打开「AI 助手 → 生成 Codex 令牌」，选择读取或新增权限。创建后复制 MCP 地址和只显示一次的令牌。客户端需要支持 Streamable HTTP 和自定义 `Authorization: Bearer <令牌>`。个人连接使用 `/mcp/agent`，令牌有效期 90 天，可在「AI 助手」中单独撤销。
+登录后打开「AI 记录 → AI 配置 → 外部 Codex 连接」，点击「生成 Codex 令牌」，选择读取或新增权限。创建后复制 MCP 地址和只显示一次的令牌。客户端需要支持 Streamable HTTP 和自定义 `Authorization: Bearer <令牌>`。个人连接使用 `/mcp/agent`，令牌有效期 90 天，可在「AI 配置」中单独撤销。
 
 同一台电脑上的客户端可以使用回环地址。运行在其他设备或云端的客户端需要可达的 HTTPS 地址。公网模式允许专属令牌访问 `/mcp/agent`，仍停用下方的旧版 `/mcp`。
 
@@ -136,10 +160,10 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8732 --no-proxy-heade
 和 `BODY_PUBLIC_ORIGIN`，再设置 `BODY_MCP_PUBLIC_URL=https://body.example.com/mcp/agent`，
 重建 body 容器。ChatGPT 和手机需要能访问该 HTTPS 地址，手机相机也需要网页的相机访问权限。
 
-在公网版「AI 助手」复制 MCP 服务器 URL。在 ChatGPT 插件页的「添加自定义 MCP 服务器」中填入这个完整地址，身份验证选 OAuth，
+在公网版「AI 配置」复制 MCP 服务器 URL。在 ChatGPT 插件页的「添加自定义 MCP 服务器」中填入这个完整地址，身份验证选 OAuth，
 注册方法选动态客户端注册（DCR）。查询使用 `read`，完整操作使用 `read write`，并在扫码授权时核对权限。
-连接时使用手机上 Loop Body 右上角的「扫一扫」扫描电脑授权页上的二维码。也可从「更多 → AI 助手」打开扫码。
-二维码自生成起 15 分钟内有效。手机确认后，授权页会自动返回 ChatGPT。连接令牌有效期为 90 天，可在手机或电脑的「AI 助手」中单独撤销。
+仅外部 ChatGPT 插件授权使用扫码，可从「AI 记录 → AI 配置 → 高级：外部 MCP（可选）」打开扫码；Windows 内置连接器不适用此流程。
+二维码自生成起 15 分钟内有效。手机确认后，授权页会自动返回 ChatGPT。连接令牌有效期为 90 天，可在手机或电脑的「AI 配置」中单独撤销。
 
 ### 反向代理子路径部署
 

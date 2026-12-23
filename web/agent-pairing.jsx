@@ -17,7 +17,21 @@ export function pairingFromUrl(value) {
   }
 }
 
-function requestCamera() {
+function isPairingLink(value) {
+  if (pairingFromUrl(value)) return true;
+  try {
+    const url = new URL(value.trim());
+    const [page, params] = url.hash.slice(1).split('?');
+    const code = new URLSearchParams(params).get('code');
+    return url.origin === location.origin && url.pathname === new URL('./', location.href).pathname
+      && !url.username && !url.password && ['assistants', 'ai-record'].includes(page)
+      && /^[a-z\d_-]{1,96}$/i.test(code || '');
+  } catch {
+    return false;
+  }
+}
+
+export function requestCamera() {
   return (navigator.mediaDevices?.getUserMedia?.({
     audio: false, video: { facingMode: { ideal: 'environment' } }
   }) || Promise.resolve(null)).catch(() => null);
@@ -58,7 +72,7 @@ export function AgentPairingScanner({ onClose, initialCamera = null }) {
       context.drawImage(photo, 0, 0, canvas.width, canvas.height);
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
       const code = jsQR(pixels.data, pixels.width, pixels.height);
-      if (code && pairingFromUrl(code.data)) {
+      if (code && isPairingLink(code.data)) {
         location.assign(code.data.trim());
         return;
       }
@@ -87,7 +101,7 @@ export function AgentPairingScanner({ onClose, initialCamera = null }) {
         context.drawImage(preview, 0, 0, canvas.width, canvas.height);
         const frame = context.getImageData(0, 0, canvas.width, canvas.height);
         const code = jsQR(frame.data, frame.width, frame.height, { inversionAttempts: 'dontInvert' });
-        if (code && pairingFromUrl(code.data)) {
+        if (code && isPairingLink(code.data)) {
           stream?.getTracks().forEach(track => track.stop());
           location.assign(code.data.trim());
           return;

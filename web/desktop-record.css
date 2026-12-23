@@ -1,0 +1,315 @@
+/* The same conversation stays mounted when switching between the dock and the page. */
+.desktop-chat-page.frame {
+  padding-block: 22px 16px;
+  height: calc(100dvh - 81px);
+  min-height: 420px;
+}
+.desktop-record, .desktop-settings {
+  width: min(100%, 860px); margin-inline: auto;
+  --online: #278254;
+}
+.desktop-prompts svg, .desktop-config-link svg { color: var(--link); }
+.desktop-record {
+  display: flex; flex-direction: column; height: 100%; outline: none;
+}
+[data-theme=dark] .desktop-record, [data-theme=dark] .desktop-settings { --online: #7bd5a6; }
+.desktop-record a, .desktop-settings a.btn { text-decoration: none; }
+.desktop-record-head, .desktop-entry, .desktop-section-head, .desktop-scan-action, .desktop-device,
+.desktop-send, .desktop-attachment, .desktop-pair-success, .desktop-notice {
+  display: flex; align-items: center; gap: 12px;
+}
+.desktop-record-head { gap: 4px; padding-bottom: 14px; }
+.desktop-record-head :is(h1,h2) { margin-right: auto; white-space: nowrap; }
+.desktop-record-head h1 { font-size: 23px; }
+.desktop-presence {
+  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 50%; margin-right: 10px;
+  color: var(--muted); font-size: 13px; white-space: nowrap;
+}
+.desktop-config-link {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px;
+  min-height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 24px;
+  background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 650; white-space: nowrap;
+}
+.desktop-config-link:hover, .desktop-prompts button:hover { background: var(--soft); color: var(--link); }
+.desktop-presence span, .desktop-attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-presence i { width: 7px; height: 7px; background: var(--muted); flex: none; border-radius: 50%; }
+.desktop-presence i.online { background: var(--online); }
+.desktop-messages {
+  flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 12px 8px; display: flex; flex-direction: column; gap: 26px;
+}
+.desktop-empty { margin: auto; text-align: center; display: grid; gap: 9px; justify-items: center; padding: 16px 0; }
+.desktop-empty strong { font-size: clamp(23px, 3vw, 32px); letter-spacing: -.04em; }
+.desktop-empty p { color: var(--muted); font-size: 15px; max-width: 24em; line-height: 1.75; text-wrap: balance; overflow-wrap: anywhere; }
+.desktop-empty .btn, .desktop-prompts { margin-top: 14px; }
+.desktop-prompts { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; }
+.desktop-prompts button, .desktop-send span, .desktop-receipt, .desktop-pair-success span {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 14px;
+}
+.desktop-prompts button {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 0 17px;
+  min-height: 42px; box-shadow: var(--shadow); font-weight: 600;
+}
+.desktop-message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.desktop-message p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.desktop-user-message {
+  justify-self: end; max-width: 83%; padding: 10px 17px; border-radius: 22px 22px 5px 22px;
+  background: var(--soft);
+}
+.desktop-user-message svg { display: inline; vertical-align: middle; }
+.desktop-answer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; }
+.desktop-answer .loop-dot { width: 27px; }
+.desktop-receipt { font-weight: 650; font-size: 13px; color: var(--online); margin-top: 8px; gap: 4px; }
+.desktop-notice { justify-content: center; font-size: 13px; color: var(--muted); padding: 6px; }
+.desktop-notice a { color: var(--link); white-space: nowrap; }
+.desktop-record .message { margin: 0; overflow-wrap: anywhere; }
+.desktop-composer { padding-top: 10px; display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+.desktop-input {
+  --prompt: var(--accent);
+  border-radius: 18px; background: var(--surface); border: 1px solid var(--outline); padding: 14px 12px 10px;
+  box-shadow: var(--shadow), 0 10px 36px #20180d08; transition: border-color .18s, box-shadow .18s;
+}
+[data-theme=light] .desktop-input { --prompt: #ad503d; --on-accent: white; }
+.desktop-input:focus-within { border-color: var(--prompt); box-shadow: 0 0 0 2px color-mix(in srgb,var(--prompt) 10%,transparent); }
+.record-prompt { display: flex; position: relative; padding-inline: 24px 4px; margin-bottom: 6px; }
+.record-prompt > span { position: absolute; left: 4px; top: 2px; line-height: 24px; color: var(--prompt); }
+.record-prompt textarea, .record-prompt textarea:focus, .record-caret {
+  font: 16px/24px Consolas, 'PingFang SC', 'Microsoft YaHei UI', monospace;
+  white-space: pre-wrap; overflow-wrap: break-word; padding: 2px 0 6px; border: 0;
+  border-radius: 0; background: transparent; box-shadow: none; scrollbar-width: none;
+}
+.record-prompt textarea { min-height: 36px; max-height: min(18dvh, 150px); field-sizing: content; resize: none; caret-color: var(--prompt); }
+.record-caret { position: absolute; inset: 0 4px 0 24px; color: transparent; pointer-events: none; overflow: hidden; visibility: hidden; }
+.record-prompt[data-block] textarea:focus { caret-color: transparent; }
+.record-prompt[data-block] textarea:focus + .record-caret { visibility: visible; }
+.record-caret i, .record-typing::after {
+  content: ''; display: inline-block; width: 0; height: 1.1em; vertical-align: -.17em;
+  border-left: .48em solid var(--prompt, var(--link)); margin-right: -.48em; animation: record-blink 1.05s steps(1) infinite;
+}
+@keyframes record-blink { 55% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .record-caret i, .record-typing::after { animation: none; }
+}
+.desktop-send { color: var(--muted); gap: 8px; }
+.desktop-send span { font-size: 13px; }
+.desktop-send .btn { background: var(--prompt); width: 40px; min-height: 40px; border-radius: 50%; padding: 0; }
+.desktop-send .btn:hover:not(:disabled) { background: var(--prompt); filter: brightness(.93); }
+.desktop-send .btn svg { width: 21px; height: 21px; stroke-width: 2.25; }
+.desktop-send .btn:disabled { background: var(--hover); color: var(--muted); opacity: 1; }
+.record-mic { margin-left: auto; }
+.desktop-send :is(.record-finish,.record-stop), .desktop-send :is(.record-finish,.record-stop):hover:not(:disabled) {
+  background: var(--ink); color: var(--surface);
+}
+.desktop-send :is(.record-finish,.record-stop):hover:not(:disabled) { opacity: .85; }
+.record-stop svg { fill: currentColor; }
+.record-finish svg { stroke-width: 2.5; }
+.record-wave { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; color: var(--ink); }
+.record-wave canvas { height: 34px; width: 0; flex: 1; min-width: 0; }
+.record-wave time { color: var(--muted); font: 14px Consolas, monospace; }
+.record-picker { position: relative; }
+.record-picker input[hidden] { display: none; }
+.record-picker > .icon-btn { border: 1px solid var(--outline); color: var(--ink); }
+.record-picker > .icon-btn[aria-expanded=true] { transform: rotate(45deg); }
+.record-photo-options {
+  position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 2; padding: 5px; min-width: 168px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 15px; box-shadow: 0 8px 28px #1c150f1a;
+}
+.record-photo-options button {
+  display: flex; gap: 12px; align-items: center; min-height: 44px; padding-inline: 12px; width: 100%;
+  color: var(--ink); border-radius: 10px; font-size: 14px;
+}
+.record-photo-options button:hover { background: var(--hover); }
+.record-camera { width: 100%; max-height: 55dvh; border-radius: 12px; }
+.desktop-attachment { background: var(--hover); padding: 6px; border-radius: 14px; margin-bottom: 10px; font-size: 13px; }
+.desktop-attachment img { width: 48px; height: 48px; object-fit: cover; border-radius: 10px; }
+.desktop-attachment span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-composer small { text-align: center; font-size: 12px; }
+
+/* The launcher and replies share the black Loop Body mark. */
+.loop-dot {
+  display: grid; place-items: center; width: 72px; aspect-ratio: 1; border-radius: 50%; flex: none;
+  background: #080808; box-shadow: inset 0 0 0 1px #ffffff35, 0 6px 18px #0002;
+}
+.loop-dot svg { width: 62%; height: 62%; fill: white; }
+.desktop-empty .loop-dot { margin-bottom: 12px; }
+.loop-dot.thinking { animation: dot-breathe 1.35s ease-in-out infinite alternate; }
+@keyframes dot-breathe { to { transform: scale(.84); opacity: .65; } }
+.desktop-record-shortcut, .desktop-float {
+  position: fixed; z-index: 11; bottom: 24px; right: 24px; background: var(--surface);
+  border: 1px solid var(--line); box-shadow: 0 12px 42px #16120e21, 0 2px 6px #17120d0d;
+}
+.desktop-record-shortcut {
+  --diameter: 52px;
+  --edge: 24px;
+  border-radius: 50%; touch-action: none; user-select: none; border: 0;
+  right: clamp(10px, calc(100vw - var(--dot-x, 100vw) - var(--diameter)), calc(100vw - var(--diameter) - 10px));
+  bottom: clamp(var(--edge), calc(100dvh - var(--dot-y, 100dvh) - var(--diameter)), calc(100dvh - var(--diameter) - 86px));
+}
+.desktop-record-shortcut:not([data-moved]) { right: var(--edge); }
+.desktop-record-shortcut:active { cursor: grabbing; }
+.desktop-record-shortcut .loop-dot { width: var(--diameter); }
+.desktop-record-shortcut:hover:not(:active) { transform: scale(1.06); }
+.desktop-record-shortcut:focus-visible { outline-color: var(--ink); }
+@media (min-width: 841px) {
+  .desktop-float[data-moved] {
+    right: clamp(16px, calc(100vw - var(--dot-x) - 52px), calc(100vw - 436px));
+    bottom: clamp(16px, calc(100dvh - var(--dot-y) - 52px), calc(100dvh - 606px));
+  }
+}
+.desktop-float {
+  height: min(590px, calc(100dvh - 48px)); width: min(420px, calc(100vw - 48px)); padding: 12px 16px;
+  border-radius: 26px; animation: rise .2s ease-out; overflow: auto; overscroll-behavior: contain;
+}
+.desktop-float .desktop-record-head { border-bottom: 1px solid var(--line); padding: 0 0 10px 4px; }
+.desktop-float .desktop-presence { margin-right: 4px; font-size: 12px; }
+.desktop-float .desktop-config-link { padding: 0 9px; font-size: 13px; gap: 4px; }
+.desktop-float .desktop-empty strong { font-size: 22px; }
+.desktop-float .desktop-empty p { font-size: 13px; }
+.desktop-float .desktop-empty .loop-dot { width: 56px; margin-bottom: 5px; }
+.desktop-float .desktop-messages { padding-inline: 2px; min-height: 100px; }
+.desktop-float .desktop-input { background: var(--control); box-shadow: none; border-radius: 20px; }
+.desktop-float .desktop-prompts { display: grid; grid-template-columns: repeat(2, 1fr); }
+.desktop-float .desktop-prompts button { min-width: 105px; justify-content: center; }
+
+.desktop-settings .desktop-entry { justify-content: space-between; margin-bottom: 22px; }
+.desktop-entry a { color: var(--ink); }
+/* Only the Windows client renders the local connector. */
+[data-theme=light] .desktop-settings:has(.local-connector) {
+  --accent: #101112;
+  --accent-hover: #303234;
+  --on-accent: #fff;
+  --soft: #1214180d;
+  --link: var(--ink);
+  --link-hover: #45484a;
+  --focus: #56595c;
+}
+[data-theme=light] .desktop-settings:has(.local-connector) .primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+[data-theme=light] .desktop-settings:has(.local-connector) .soft:hover:not(:disabled) {
+  background: #12141818;
+}
+.local-connector {
+  position: relative; isolation: isolate; overflow: hidden; color: white; background: #111214;
+  padding: 23px 28px; margin-bottom: 18px; border: 1px solid #ffffff21; border-radius: var(--radius);
+}
+.connector-art {
+  position: absolute; top: 50%; right: 4%; width: min(44%, 310px); transform: translateY(-50%);
+  z-index: -1; color: #ffffffb8; pointer-events: none;
+}
+.connector-caption, .connector-caption span {
+  display: inline-flex; align-items: center; gap: 7px; font-weight: 650;
+}
+.connector-caption { font-size: 13px; color: #d8d9dc; }
+.connector-caption span { margin-left: 6px; border-left: 1px solid #ffffff3b; padding-left: 13px; font-weight: 500; }
+.connector-caption span::before { content: ''; width: 7px; height: 7px; background: #aaaeb5; border-radius: 50%; }
+.connector-caption :is([data-phase=online],[data-phase=busy])::before { background: #70e4ae; }
+.connector-caption [data-phase=error]::before { background: #ff9087; }
+.local-connector h2 { font-size: 25px; margin: 10px 0 4px; }
+.local-connector p { font-size: 14px; color: #c2c5c9; max-width: 57%; }
+.local-connector .btn { margin-top: 19px; }
+[data-theme=light] .local-connector .btn {
+  --accent: #fff;
+  --accent-hover: #e4e5e7;
+  --on-accent: #121416;
+  min-height: 40px; padding-inline: 16px; gap: 7px; font-weight: 650;
+}
+.local-connector button:focus-visible { outline-color: white; }
+.desktop-settings:has(.local-connector) .desktop-pair-box { scroll-margin-block: 100px 32px; }
+@media (min-width: 841px) {
+  .frame.content:has(.local-connector) { padding-bottom: 28px; }
+}
+.desktop-settings:has(.local-connector) .desktop-pair-box[open] .desktop-pair p {
+  padding: 12px 16px; border-radius: 12px; background: var(--soft); color: var(--ink); overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .local-connector { padding: 19px; }
+  .local-connector p { max-width: 76%; }
+  .connector-art { opacity: .45; right: -14%; }
+}
+.desktop-devices { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.desktop-devices p, .desktop-device small { color: var(--muted); font-size: 14px; margin-top: 4px; }
+.desktop-device { gap: 8px; }
+.desktop-device label {
+  display: flex; align-items: center; flex: 1; min-width: 0; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 15px; cursor: pointer; overflow-wrap: anywhere; font-weight: 650;
+}
+.desktop-device label span { min-width: 0; }
+.desktop-device label:has(:checked) { border-color: var(--accent); background: var(--soft); }
+.desktop-device label input[type=radio] {
+  flex: 0 0 18px; width: 18px; height: 18px; min-height: 18px; padding: 0; margin: 0; accent-color: var(--accent);
+}
+.desktop-device small { display: block; font-weight: 500; font-size: 13px; }
+.desktop-device small.online, .desktop-pair-success { color: var(--online); }
+.desktop-device button { display: grid; place-items: center; color: var(--muted); width: 42px; height: 42px; border-radius: 50%; }
+.desktop-device button:hover { background: var(--danger-bg); color: var(--danger); }
+.desktop-pair-success { justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
+.desktop-pair-options { border-top: 1px solid var(--line); padding-top: 20px; }
+.desktop-scan-action { gap: 24px; justify-content: space-between; }
+.desktop-scan-action p { max-width: 32em; line-height: 1.75; }
+.desktop-pair-box summary { cursor: pointer; color: var(--link); font-size: 14px; padding-top: 12px; }
+.desktop-pair { display: grid; gap: 10px; margin-top: 16px; }
+.desktop-pair .btn { justify-self: start; }
+.desktop-external-mcp { margin-top: 18px; }
+.desktop-external-mcp > summary {
+  cursor: pointer; display: flex; align-items: center; gap: 16px; font-size: 16px; font-weight: 700;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 24px;
+}
+.desktop-external-mcp > summary:hover { border-color: var(--outline); }
+.desktop-external-mcp > summary span { flex: 1; }
+.desktop-external-mcp > summary small { display: block; font-weight: 500; }
+.desktop-external-mcp > summary svg { color: var(--muted); }
+.desktop-external-mcp[open] > summary { margin-bottom: 12px; }
+.desktop-external-mcp[open] > summary svg:last-child { transform: rotate(180deg); }
+@media (max-width: 840px) {
+  .desktop-chat-page.frame { height: calc(100dvh - 133px - env(safe-area-inset-bottom)); padding-block: 14px; }
+  .desktop-record-shortcut { --edge: calc(80px + env(safe-area-inset-bottom)); --diameter: 48px; }
+  .desktop-record-shortcut:not([data-moved]) { right: 14px; }
+  .desktop-float { bottom: calc(80px + env(safe-area-inset-bottom)); right: 14px; }
+  .desktop-float { height: min(590px, calc(100dvh - 164px - env(safe-area-inset-bottom))); }
+}
+@media (max-width: 600px) {
+  .desktop-chat-page.frame { height: calc(100dvh - 124px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); padding-block: 9px; }
+  .desktop-messages { padding-inline: 2px; }
+  .desktop-record-head { padding-bottom: 6px; }
+  .desktop-record-head h1 { font-size: 20px; }
+  .desktop-empty .loop-dot { width: 58px; margin-bottom: 6px; }
+  .desktop-empty p { font-size: 14px; }
+  .desktop-prompts { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .desktop-prompts button { min-width: 110px; justify-content: center; }
+  .desktop-float {
+    right: 8px; width: calc(100vw - 16px); height: min(610px, calc(100dvh - 100px - env(safe-area-inset-bottom) - env(safe-area-inset-top)));
+    padding: 10px 12px; box-shadow: 0 12px 50px #0003, 0 0 0 100vmax #10131236;
+  }
+  .desktop-scan-action { align-items: stretch; flex-direction: column; gap: 14px; }
+  .desktop-pair-box summary { padding-block: 15px 4px; }
+  .desktop-pair .btn { justify-self: stretch; }
+  .desktop-external-mcp > summary { padding: 16px; gap: 10px; }
+  .desktop-presence { gap: 5px; font-size: 12px; }
+  .desktop-entry .btn { padding-inline: 12px; }
+}
+@media (max-width: 390px) {
+  .desktop-float .desktop-presence span { display: none; }
+}
+@media (max-width: 330px) {
+  .desktop-float .desktop-presence { display: none; }
+}
+@media (max-height: 520px) {
+  .desktop-float { bottom: 6px; height: calc(100dvh - 12px); }
+  .desktop-float .desktop-messages { min-height: 70px; }
+}
+@media (pointer: coarse) {
+  .desktop-record[data-keyboard] {
+    position: fixed; z-index: 12; inset: var(--chat-top) 0 auto; height: var(--chat-height);
+    padding: 8px 12px; width: 100%; background: var(--paper); border-radius: 0; overflow: auto;
+  }
+  .desktop-record[data-keyboard] .desktop-messages { min-height: 64px; }
+}
+
+/* Live events only exist while a message is running. */
+.desktop-live-progress { margin: 0 0 8px; width: min(100%, 580px); }
+.desktop-live-progress summary { cursor: pointer; overflow-wrap: anywhere; color: var(--muted); }
+.desktop-live-progress ol { list-style: none; margin: 9px 0 0; padding: 4px 0 4px 12px; border-left: 1px solid currentColor; opacity: .82; max-height: 200px; overflow-y: auto; }
+.desktop-live-progress li { font-size: 12px; line-height: 1.65; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.desktop-live-progress li[data-kind=summary] { opacity: .9; }
+.desktop-progress-label { display: block; font-weight: 600; margin-bottom: 3px; }

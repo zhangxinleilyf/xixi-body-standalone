@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
-from . import agent_connections, api, auth, db, mcp, oauth, oauth_pairing, phone
+from . import agent_connections, api, auth, db, desktop, mcp, oauth, oauth_pairing, phone
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -90,18 +90,22 @@ def reject_request(request):
     origin = request.app.state.public_origin
     incoming_origin = headers.get("origin")
     safe_method = method in {"GET", "HEAD"}
-    agent_mcp = path == "/mcp/agent"
+    agent_mcp = path in {"/mcp/agent", "/mcp/desktop"}
     oauth_client = method == "POST" and path in {"/oauth/register", "/oauth/token"}
+    desktop_client = method == "POST" and (
+        path in {"/api/desktop/pair/start", "/api/desktop/pair/claim", "/api/desktop/poll", "/api/desktop/offline"}
+        or (path.startswith(("/api/desktop/results/", "/api/desktop/progress/")) and path.count("/") == 4)
+    )
     if origin:
         expected = f"https://{origin.netloc}"
         if (
             headers.get("host") != origin.netloc
             or (request.url.scheme != "https" and headers.get("x-forwarded-proto") != "https")
-            or (incoming_origin != expected and (incoming_origin is not None or not (safe_method or agent_mcp or oauth_client)))
+            or (incoming_origin != expected and (incoming_origin is not None or not (safe_method or agent_mcp or oauth_client or desktop_client)))
         ):
             return error_response(403, "公网模式只接受配置域名的 HTTPS 同源请求")
         oauth_token = method == "POST" and path == "/oauth/token"
-        if path.rstrip("/") == "/mcp" or ("authorization" in headers and not (agent_mcp or oauth_token)):
+        if path.rstrip("/") == "/mcp" or ("authorization" in headers and not (agent_mcp or oauth_token or desktop_client)):
             return error_response(404, "未找到接口")
     if path.startswith("/api/") or path == "/mcp" or agent_mcp:
         try:
@@ -129,8 +133,17 @@ def response_headers(response, request):
 async def request_contract(request: Request, call_next):
     response = reject_request(request)
     path = request.scope["path"]
+    if response is None and path.startswith("/api/desktop/") and not desktop.enabled():
+        response = error_response(404, "AI 记录未启用")
     if response is None and path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
         limit = 4096 if path.startswith("/api/auth/") or path.startswith("/api/users") else 65536
+        if request.method == "POST" and path == "/api/desktop/messages":
+            limit = 8_010_000
+        if request.method == "POST" and (
+            path.startswith("/api/desktop/results/")
+            or (path.startswith("/api/desktop/messages/") and path.endswith("/confirm"))
+        ):
+            limit = 1_410_000
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         content_length = request.headers.get("content-length", "")
         if media_type != "application/json":
@@ -186,6 +199,7 @@ app.include_router(oauth.router)
 app.include_router(oauth_pairing.router)
 app.include_router(api.router)
 app.include_router(mcp.router)
+app.include_router(desktop.router)
 
 
 @app.get("/{asset}")

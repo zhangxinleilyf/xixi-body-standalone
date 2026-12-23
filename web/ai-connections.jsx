@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Bot, Copy, Link2, Plus, ScanLine } from 'lucide-react';
 import { request, useAction, useApp, useData } from './api';
-import { Button, Heading, IconButton, Load, Message, Modal } from './ui';
+import { Button, IconButton, Load, Message, Modal } from './ui';
 import './ai-connections.css';
 
 const endpoint = '/api/auth/ai-connections';
@@ -144,7 +144,6 @@ export function AiConnections() {
   }
 
   return <>
-    <Heading title="AI 助手"/>
     {state.data && <CodexGuide scan={state.data.scanAvailable} enabled={state.data.enabled} mcpUrl={mcpUrl}
       onCreate={() => setDialog('add')} onScan={() => open('agent-scan')}/>}
     <section className="card" aria-labelledby="ai-connections-title">

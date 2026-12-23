@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, Bot, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
-  ClipboardList, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
+  ArrowLeft, ArrowRight, Sparkles, CalendarDays, ChartNoAxesCombined, CheckCircle2, ChevronDown,
+  ClipboardList, Cable, Droplets, Dumbbell, Ellipsis, Eye, LayoutGrid,
   LogOut, Moon, Plus, Scale, Settings2, Sun, UsersRound, Utensils, BookOpen
 } from 'lucide-react';
 import { AppContext, today, shift, shortDate, request, useApp, mealNames } from './api';
@@ -11,7 +11,8 @@ import { Overview, Training } from './journal';
 import { Trends, History, Review, Library, FoodLibrary } from './insights';
 import { Settings, Users, AccountDialog } from './settings';
 import { AiConnections } from './ai-connections';
-import { AgentPairingScanner, MobilePairingCapture } from './agent-pairing';
+import { DesktopDeviceSettings, DesktopRecord, LocalConnector } from './desktop-record';
+import { AgentPairingScanner } from './agent-pairing';
 import { RecordDialog } from './record';
 import { MealReuseDialog, MealTemplateSaveDialog } from './meal-reuse';
 
@@ -23,7 +24,8 @@ const pages = {
   review: ['周期评估', ClipboardList, Review],
   library: ['动作库', BookOpen, Library],
   foods: ['食物库', Utensils, FoodLibrary],
-  assistants: ['AI 助手', Bot, AiConnections],
+  assistants: ['AI 配置', Settings2, AssistantPage],
+  'ai-record': ['AI 记录', Sparkles, null],
   settings: ['个人设置', Settings2, Settings],
   users: ['用户管理', UsersRound, Users]
 };
@@ -48,16 +50,35 @@ const quick = [
   ['body', '身体指标', '记录体重、体脂和身体围度', Scale]
 ];
 
+function AssistantPage() {
+  const { date } = useApp();
+  return <div className="desktop-settings">
+    <div className="desktop-entry">
+      <h1>AI 配置</h1>
+      <a className="btn secondary" href={'#ai-record/' + date}><ArrowLeft size={17}/> 返回 AI 记录</a>
+    </div>
+    {window.loopBodyConnector && <LocalConnector connector={window.loopBodyConnector}/>}
+    <DesktopDeviceSettings/>
+    <details className="desktop-external-mcp">
+      <summary><Cable size={21}/><span>高级：外部 MCP（可选）<small>仅独立外部助手需要，LoopBody 内置助手无需配置</small></span><ChevronDown size={18}/></summary>
+      <AiConnections/>
+    </details>
+  </div>;
+}
+
 function readRoute() {
-  const [name, date] = location.hash.slice(1).split('/');
+  const [path, query] = location.hash.slice(1).split('?');
+  const [name, date] = path.split('/');
+  const page = name === 'ai-record' && new URLSearchParams(query).has('code') ? 'assistants' : name;
   const valid = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && shift(date, 0) === date;
-  return { page: Object.hasOwn(pages, name) ? name : 'home', date: valid ? date : today() };
+  return { page: Object.hasOwn(pages, page) ? page : 'home', date: valid ? date : today() };
 }
 
 function NavItem({ id, short }) {
   const { page, date, close } = useApp();
   const [label, Icon] = pages[id];
-  return <a href={'#' + id + '/' + date} aria-current={page === id ? 'page' : undefined} onClick={close}>
+  const current = page === 'assistants' ? 'ai-record' : page;
+  return <a href={'#' + id + '/' + date} aria-current={current === id ? 'page' : undefined} onClick={close}>
     <Icon size={short ? 22 : 18}/>{short || label}
   </a>;
 }
@@ -84,11 +105,10 @@ function Navigation() {
         <a href="#home" aria-label="Loop Body 身体记录首页" onClick={close}><Brand/></a>
         <nav className="desktop-nav" aria-label="主导航">
           {mainNav.map(id => <NavItem key={id} id={id}/>)}
-          {!user.readOnly && <NavItem id="assistants"/>}
+          {!user.readOnly && <NavItem id="ai-record"/>}
         </nav>
         <div className="account" ref={ref}>
           {user.readOnly && <span className="tag"><Eye size={14}/>只读</span>}
-          {!user.readOnly && <MobilePairingCapture onOpen={() => setMenu(false)}/>}
           <IconButton className="theme-toggle" size={20} icon={isDark ? Sun : Moon}
             label={isDark ? '切换到浅色模式' : '切换到深色模式'}
             onClick={() => { setMenu(false); theme.selectMode(isDark ? 'light' : 'dark'); }}/>
@@ -121,7 +141,7 @@ function Overlay() {
   if (modal.type === 'more') return <Modal title="更多功能" onClose={close}>
     <nav className="more-menu">
       {['history', 'review', 'library', 'foods'].map(id => <NavItem id={id} key={id}/>)}
-      {!user.readOnly && <NavItem id="assistants"/>}
+      {!user.readOnly && <NavItem id="ai-record"/>}
       <NavItem id="settings"/>
       {canManage && <NavItem id="users"/>}
     </nav>
@@ -162,7 +182,7 @@ export default function Dashboard({ user, setUser }) {
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const canManage = user.role === 'admin' && !user.readOnly;
-  const restrictedPage = (route.page === 'users' && !canManage) || (route.page === 'assistants' && user.readOnly);
+  const restrictedPage = (route.page === 'users' && !canManage) || (['assistants', 'ai-record'].includes(route.page) && user.readOnly);
   const page = restrictedPage ? 'home' : route.page;
   const View = pages[page][2];
   function close() { setModal(null); }
@@ -209,7 +229,10 @@ export default function Dashboard({ user, setUser }) {
   return <AppContext.Provider value={{ user, theme, page, date: route.date, photo, setProfileSex,
     canManage, setUser, go, modal, open, close, done, revision }}>
     <Navigation/>
-    <main className="frame content" key={page}><View/></main>
+    <main className={'frame content' + (page === 'ai-record' ? ' desktop-chat-page' : '')}>
+      {View && <View key={page}/>}
+      {!user.readOnly && <DesktopRecord onSaved={() => setRevision(value => value + 1)}/>}
+    </main>
     <Overlay key={modal?.type}/>
     {toast && <div className="toast" role="status"><CheckCircle2 size={19}/>{toast.message}</div>}
   </AppContext.Provider>;

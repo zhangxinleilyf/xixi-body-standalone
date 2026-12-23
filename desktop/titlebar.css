@@ -1,0 +1,22 @@
+:root {
+  --loopbody-titlebar-height: env(titlebar-area-height, 0px);
+  padding-top: var(--loopbody-titlebar-height);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  z-index: 100;
+  inset: 0 0 auto;
+  height: var(--loopbody-titlebar-height);
+  background: var(--paper, #121616);
+  -webkit-app-region: drag;
+}
+
+.topbar {
+  top: var(--loopbody-titlebar-height);
+}
+
+.desktop-chat-page.frame {
+  max-height: calc(100dvh - 81px - var(--loopbody-titlebar-height));
+}

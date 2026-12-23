@@ -1,0 +1,453 @@
+import { app, BrowserWindow, ipcMain, safeStorage } from 'electron';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile, rm } from 'node:fs/promises';
+import { hostname } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { desktopCodexAuth, desktopTurn, createDesktopRuntime } from '../scripts/desktop-codex-poc.mjs';
+import { draftRequest, shapeResult } from './schemas.mjs';
+import { listCodexCandidates } from './find-codex.mjs';
+
+let panel;
+let bodyWindow;
+let session;
+let connection;
+let detection;
+let candidates = [];
+let checked = new Map();
+const execFileAsync = promisify(execFile);
+let configured = { site: '', binary: null };
+const codexMissing = '未检测到本机 Codex。请安装 Codex CLI，在终端运行 codex login 完成登录，再点击检测并连接。';
+let status = '未连接';
+let phase = 'offline';
+const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url));
+const iconPath = fileURLToPath(new URL('./icon.ico', import.meta.url));
+const isWindows = process.platform === 'win32';
+const titleBarStyles = isWindows
+  ? await readFile(new URL('./titlebar.css', import.meta.url), 'utf8')
+  : '';
+const titleBarColors = {
+  dark: { color: '#121616', symbolColor: '#fafafa' },
+  light: { color: '#f6f5f2', symbolColor: '#202324' },
+};
+const sitePath = () => join(app.getPath('userData'), 'site.txt');
+const bindingPath = () => join(app.getPath('userData'), 'binding.dat');
+
+function notify(message, next = phase) {
+  status = message;
+  phase = next;
+  panel?.webContents.send('desktop:status', { message, phase });
+  const contents = bodyWindow?.webContents;
+  if (contents && isSiteUrl(contents.getURL())) contents.send('connector:phase', phase);
+}
+
+function origin(value) {
+  const url = new URL(value);
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) ||
+      url.username || url.password || url.search || url.hash) {
+    throw new Error('请填写 NAS 的 HTTPS 站点地址（可含部署子路径）。');
+  }
+  return url.origin + url.pathname.replace(/\/+$/, '');
+}
+
+function isSiteUrl(value) {
+  try {
+    const url = new URL(value);
+    const site = new URL(configured.site + '/');
+    return url.origin === site.origin && url.pathname.startsWith(site.pathname);
+  } catch { return false; }
+}
+
+async function api(site, path, data, { token, signal } = {}) {
+  const response = await fetch(site + '/api/desktop' + path, {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error(response.status === 401 || response.status === 403 ?
+      '设备授权已失效，请重新连接。' : 'NAS 请求失败（' + response.status + '）。'), { status: response.status });
+  }
+  return response.json();
+}
+
+async function browserApi(path, data) {
+  if (!bodyWindow || bodyWindow.isDestroyed() ||
+      !isSiteUrl(bodyWindow.webContents.getURL())) {
+    throw new Error('请先在 Windows 版 LoopBody 中登录账号。');
+  }
+  const response = await bodyWindow.webContents.session.fetch(configured.site + '/api/desktop' + path, {
+    method: 'POST', credentials: 'include', redirect: 'error',
+    headers: { 'Content-Type': 'application/json', Origin: new URL(configured.site).origin },
+    body: JSON.stringify(data), signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ?
+    '请先登录当前 LoopBody 账号，再连接。' : '连接服务不可用（' + response.status + '）。');
+  return response.json();
+}
+
+function openLoopBody(site, hash = '') {
+  if (bodyWindow) {
+    if (bodyWindow.isMinimized()) bodyWindow.restore();
+    void bodyWindow.loadURL(site + '/' + hash).catch(() => {});
+    bodyWindow.focus();
+    return;
+  }
+  const window = new BrowserWindow({
+    width: 1160, height: 880, title: 'LoopBody',
+    backgroundColor: titleBarColors.dark.color,
+    ...(isWindows && {
+      icon: iconPath,
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { ...titleBarColors.dark, height: 32 },
+    }),
+    webPreferences: {
+      sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'persist:loopbody-web',
+      preload: fileURLToPath(new URL('./connector-preload.cjs', import.meta.url)),
+    },
+  });
+  bodyWindow = window;
+  const withinSite = (event, url) => {
+    if (!isSiteUrl(url)) event.preventDefault();
+  };
+  window.webContents.on('will-navigate', withinSite);
+  window.webContents.on('will-redirect', withinSite);
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.session.setPermissionRequestHandler((_contents, permission, reply, info) => {
+    reply(permission === 'media' && isSiteUrl(info.requestingUrl) &&
+      info.mediaTypes?.length === 1 && info.mediaTypes[0] === 'video');
+  });
+  window.removeMenu();
+  if (isWindows) {
+    window.webContents.on('dom-ready', () => {
+      void window.webContents.insertCSS(titleBarStyles).catch(() => {});
+    });
+  }
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.isAutoRepeat || input.alt || input.meta || input.shift) return;
+    if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) {
+      event.preventDefault();
+      window.webContents.reload();
+    }
+    if (input.control && input.key === ',') {
+      event.preventDefault();
+      showSetup(false);
+    }
+  });
+  window.on('closed', () => { bodyWindow = undefined; app.quit(); });
+  void window.loadURL(site + '/' + hash).catch(() => {});
+
+}
+
+function stop() {
+  connection?.abort();
+  connection = undefined;
+}
+
+function goOffline() {
+  stop();
+  if (session) {
+    return api(session.site, '/offline', {}, { token: session.token }).catch(() => {});
+  }
+}
+
+async function connect() {
+  if (!session || connection) throw new Error('连接已启动。');
+  const { site, token, binary } = session;
+  const controller = new AbortController();
+  connection = controller;
+  const { signal } = controller;
+  notify('正在检查 Codex', 'starting');
+  let runtime;
+  try {
+    const auth = await desktopCodexAuth(binary);
+    if (signal.aborted) return;
+    if (!auth) throw new Error('请先登录 Codex。');
+    const warm = onStage => createDesktopRuntime(binary, { signal, home: auth.home, site, token, onStage });
+    runtime = await warm(message => notify(message, 'starting'));
+    if (signal.aborted) return;
+    while (!signal.aborted) {
+      await browserApi('/connection/check', { deviceToken: token });
+      const { job } = await api(site, '/poll', {}, { token, signal });
+      if (signal.aborted) return;
+      if (phase === 'starting') notify('在线', 'online');
+      if (job) {
+        notify('正在处理消息', 'busy');
+        let result;
+        const turn = new AbortController();
+        const turnSignal = AbortSignal.any([signal, turn.signal]);
+        let awaitingHeartbeat = false;
+        const heartbeat = setInterval(async () => {
+          if (awaitingHeartbeat || signal.aborted) return;
+          awaitingHeartbeat = true;
+          try {
+            await browserApi('/connection/check', { deviceToken: token });
+            const state = await api(site, '/poll', { busy: true, jobId: job.id }, { token, signal: turnSignal });
+            if (state.cancelled) turn.abort();
+          } catch {
+            if (signal.aborted || turn.signal.aborted) return;
+            // A switched account or revoked device cannot keep executing a remote job.
+            turn.abort();
+            controller.abort();
+            void api(site, '/offline', {}, { token }).catch(() => {});
+            notify('连接授权已失效，请重新连接。', 'error');
+          } finally {
+            awaitingHeartbeat = false;
+          }
+        }, 2000);
+        try {
+          if (job.auto_save) {
+            let partial = '';
+            let sequence = 0;
+            let lastProgress = 0;
+            let progressTimer;
+            const steps = new Map();
+            function publish() {
+              clearTimeout(progressTimer);
+              if (turnSignal.aborted) return;
+              lastProgress = Date.now();
+              const events = [...steps.values()].slice(-24).map(({ kind, text }) => ({ kind, text }));
+              void api(site, '/progress/' + encodeURIComponent(job.id), { reply: partial, events, sequence: ++sequence },
+                { token, signal: turnSignal }).catch(() => {});
+            }
+            function schedule() {
+              clearTimeout(progressTimer);
+              if (Date.now() - lastProgress >= 400) publish();
+              else progressTimer = setTimeout(publish, 400 - (Date.now() - lastProgress));
+            }
+            const onProgress = event => {
+              if (!event || !['step', 'summary', 'tool'].includes(event.kind)) return;
+              const previous = steps.get(event.key);
+              steps.set(event.key, { kind: event.kind,
+                text: ((event.append ? previous?.text || '' : '') + event.text).slice(0, 1200) });
+              if (steps.size > 24) steps.delete(steps.keys().next().value);
+              schedule();
+            };
+            const onDelta = delta => { partial = (partial + delta).slice(0, 6000); schedule(); };
+            onProgress({ kind: 'step', key: 'setup', text: job.image ? '已连接 Codex，正在读取图片' : '正在向已连接的 Codex 发送消息' });
+            let reply;
+            try {
+              if (!runtime?.healthy) {
+                await runtime?.close();
+                onProgress({ kind: 'step', key: 'reconnect', text: '上个会话已结束，正在重新建立连接' });
+                runtime = await warm(text => onProgress({ kind: 'step', key: 'reconnect', text }));
+              }
+              reply = await runtime.turn(job, { signal: turnSignal, onDelta, onProgress });
+            } finally { clearTimeout(progressTimer); }
+            result = { viaMcp: true, reply };
+          } else {
+            const options = draftRequest(job);
+            result = shapeResult(job, await desktopTurn(binary, options.job, { ...options, signal: turnSignal, home: auth.home }));
+          }
+        } catch (error) {
+          const reason = typeof error.message === 'string' && [
+            'Codex 当前账号不支持所选模型', 'Codex 额度不足', '本机 Codex 未返回可用模型',
+            '本机 Codex 登录已失效', 'LoopBody MCP 连接检查失败',
+          ].some(prefix => error.message.startsWith(prefix)) ? error.message
+            : 'Codex 未能处理消息，请检查本机登录状态、额度与模型。';
+          result = { viaMcp: Boolean(job.auto_save), error: reason + ' 已写入的记录请先核对后再重试。' };
+        } finally {
+          clearInterval(heartbeat);
+        }
+        if (!signal.aborted) {
+          if (!turn.signal.aborted) await api(site, '/results/' + encodeURIComponent(job.id), result, { token, signal });
+          if (!signal.aborted) notify('在线', 'online');
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 1_400));
+    }
+  } catch (error) {
+    if (!signal.aborted) { await api(site, '/offline', {}, { token }).catch(() => {}); notify(error.message, 'error'); }
+  } finally {
+    await runtime?.close().catch(() => {});
+    if (connection === controller) connection = undefined;
+  }
+}
+
+function handle(name, action) {
+  ipcMain.handle('desktop:' + name, (event, data) => {
+    if (event.sender !== panel?.webContents || event.senderFrame !== panel.webContents.mainFrame) {
+      throw new Error('不支持的请求。');
+    }
+    return action(data);
+  });
+}
+
+function showSetup(firstRun, theme) {
+  if (panel) {
+    if (theme) panel.webContents.send('desktop:theme', theme);
+    if (panel.isMinimized()) panel.restore();
+    panel.show();
+    panel.focus();
+    return;
+  }
+  panel = new BrowserWindow({
+    width: firstRun ? 540 : 620, height: firstRun ? 350 : 570,
+    minWidth: 420, minHeight: firstRun ? 330 : 500, autoHideMenuBar: true,
+    title: 'Loop Body', backgroundColor: '#f6f5f2',
+    ...(isWindows && { icon: iconPath }),
+    webPreferences: {
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+      preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)),
+    },
+  });
+  panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  panel.webContents.on('will-navigate', event => event.preventDefault());
+  panel.webContents.on('will-redirect', event => event.preventDefault());
+  panel.removeMenu();
+  panel.on('closed', () => {
+    detection?.abort();
+    panel = undefined;
+    if (!bodyWindow) app.quit();
+  });
+  void panel.loadFile(panelPath, { query: { setup: firstRun ? 'site' : 'ai', theme: theme || 'auto' } });
+}
+
+let quitting = false;
+app.on('before-quit', event => {
+  if (quitting) return;
+  event.preventDefault();
+  quitting = true;
+  detection?.abort();
+  void Promise.race([goOffline(), new Promise(resolve => setTimeout(resolve, 2000))]).finally(() => app.quit());
+});
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(async () => {
+  try {
+    configured.site = origin((await readFile(sitePath(), 'utf8')).trim());
+  } catch {
+    // First launch asks for a LoopBody site.
+  }
+  try {
+    session = JSON.parse(safeStorage.decryptString(await readFile(bindingPath())));
+    configured = { site: origin(session.site), binary: session.binary };
+    notify('电脑离线', 'offline');
+  } catch {
+    session = undefined;
+  }
+  for (const name of ['state', 'open', 'theme']) {
+    ipcMain.handle('connector:' + name, (event, theme) => {
+      const frame = event.senderFrame;
+      if (!frame || event.sender !== bodyWindow?.webContents || frame !== event.sender.mainFrame ||
+          !isSiteUrl(frame.url)) throw new Error('不支持的请求。');
+      if (name === 'state') return phase;
+      const validTheme = theme === 'light' || theme === 'dark' ? theme : undefined;
+      if (name === 'theme') {
+        if (isWindows) bodyWindow.setTitleBarOverlay(titleBarColors[validTheme ?? 'dark']);
+        return;
+      }
+      showSetup(false, validTheme);
+    });
+  }
+  async function scanCandidates() {
+    const found = await listCodexCandidates(configured.binary);
+    return found.map(candidate => ({ ...candidate, id: createHash('sha256').update(candidate.path).digest('hex').slice(0, 16),
+      state: 'unchecked', version: '', reason: '等待检测' }));
+  }
+  function emitCandidates() {
+    if (panel && !panel.isDestroyed()) panel.webContents.send('desktop:candidates', candidates);
+  }
+  handle('state', async () => {
+    if (!detection && !connection) {
+      checked.clear();
+      candidates = await scanCandidates();
+    }
+    return { ...configured, status, phase, codexMissing, candidates };
+  });
+  handle('detect', async () => {
+    if (detection || connection || starting) return;
+    const controller = new AbortController();
+    detection = controller;
+    checked.clear();
+    try {
+      candidates = await scanCandidates();
+      emitCandidates();
+      for (const candidate of candidates) {
+        if (controller.signal.aborted) break;
+        candidate.state = 'checking';
+        candidate.reason = '检查版本和本机登录';
+        emitCandidates();
+        try {
+          const output = await execFileAsync(candidate.path, ['--version'], { windowsHide: true, timeout: 10000,
+            signal: controller.signal, maxBuffer: 4096 });
+          candidate.version = output.stdout.trim().slice(0, 80);
+          const auth = await desktopCodexAuth(candidate.path);
+          if (!auth) throw new Error('未登录：请在该 CLI 登录后重新检测');
+          candidate.reason = '验证实际模型回复（会消耗少量额度）';
+          emitCandidates();
+          const reply = await desktopTurn(candidate.path, { text: 'Reply exactly OK. Do not call any tools.' }, {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
+            home: auth.home, requireLogin: true, plain: true,
+            instruction: 'Return exactly OK. Do not call tools or read or write any files.',
+          });
+          if (!reply || !reply.trim()) throw new Error('未收到有效模型回复');
+          candidate.state = 'ready';
+          candidate.reason = '登录、会话和模型回复均通过';
+          checked.set(candidate.id, { path: candidate.path, at: Date.now() });
+        } catch (error) {
+          candidate.state = 'failed';
+          const message = String(error.message || '');
+          candidate.reason = ['未登录', 'Codex 当前账号', 'Codex 额度不足', '本机 Codex', '此 Codex 版本', '无法隔离', '检测到非 LoopBody', 'LoopBody MCP'].some(prefix => message.startsWith(prefix))
+            ? message : '无法完成检测（超时或 CLI 不兼容）';
+        }
+        emitCandidates();
+      }
+    } finally { if (detection === controller) detection = undefined; }
+  });
+  handle('open', async ({ value, chat }) => {
+    const firstRun = !bodyWindow;
+    const site = session?.site ?? origin(String(value));
+    await writeFile(sitePath(), site, 'utf8');
+    configured.site = site;
+    openLoopBody(site, chat ? '#ai-record' : '');
+    if (firstRun) panel?.close();
+  });
+  let starting = false;
+  handle('start', async (id) => {
+    if (starting || connection || detection) return;
+    starting = true;
+    notify('正在检测本机 Codex CLI…', 'starting');
+    try {
+      const choice = checked.get(id);
+      checked.clear();
+      if (!choice || Date.now() - choice.at > 300_000) throw new Error('请先重新检测并选择通过的 CLI。');
+      configured.binary = choice.path;
+      const auth = await desktopCodexAuth(configured.binary);
+      if (!auth) throw new Error('本机 Codex 尚未登录，请在终端执行 codex login，然后重新连接。');
+      if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据保护不可用。');
+      notify('正在绑定当前 LoopBody 账号…', 'starting');
+      const claimed = await browserApi('/connect', {
+        name: hostname().slice(0, 80),
+        ...(session?.site === configured.site ? { previousToken: session.token } : {}),
+      });
+      if (!claimed.token || !claimed.deviceId) throw new Error('NAS 未返回设备凭据。');
+      const binding = { site: configured.site, token: claimed.token, binary: configured.binary };
+      await writeFile(bindingPath(), safeStorage.encryptString(JSON.stringify(binding)));
+      session = binding;
+      void connect();
+    } catch (error) {
+      notify(error.message, 'error');
+    } finally { starting = false; }
+  });
+  handle('stop', async () => { await goOffline(); checked.clear(); candidates = await scanCandidates(); emitCandidates(); notify('电脑离线', 'offline'); });
+  handle('forget', async () => {
+    await goOffline();
+    session = undefined;
+    await rm(bindingPath(), { force: true });
+    notify('电脑离线', 'offline');
+  });
+  if (configured.site) openLoopBody(configured.site);
+  else showSetup(true);
+});
+
+app.on('second-instance', () => {
+  const window = bodyWindow ?? panel;
+  if (window?.isMinimized()) window.restore();
+  window?.focus();
+});
+

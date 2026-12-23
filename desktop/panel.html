@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:">
+  <title>Loop Body · 本机 AI 配置</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand"><svg width="24" height="24" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M32 6H55L32 58Q25 74 51 68C26 94 -4 88 12 52Z M51 34C80 17 112 40 84 75C72 89 52 95 24 92C65 86 84 37 51 34Z"/></svg></span>
+      <div><small>Loop Body</small><h1>本机 AI 连接器</h1></div>
+      <span id="status" role="status">正在检查</span>
+    </header>
+    <p class="notice" id="notice" role="alert" hidden></p>
+    <section class="site">
+      <label for="site">Loop Body 站点</label>
+      <div class="controls">
+        <input id="site" type="url" placeholder="https://loopbody.example.com" required>
+        <button id="open" type="button">打开 AI 记录</button>
+      </div>
+    </section>
+    <section class="codex">
+      <div class="row">
+        <div>
+          <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>本机 Codex</h2>
+          <p class="hint" id="loginHint">正在检查 Codex 登录状态…</p>
+        </div>
+      </div>
+      <div id="candidates" class="cli-list" role="group" aria-label="本机 Codex CLI"></div>
+      <div class="controls"><button id="detect" type="button" class="primary">一键检测</button></div>
+      <p class="hint" id="binary">检测会发送少量测试消息；只有检测通过的 CLI 可以连接。</p>
+    </section>
+    <section class="link">
+      <h2>连接 Codex</h2>
+      <p class="hint" id="help">先一键检测，再选择通过的 CLI 连接当前 LoopBody 账号。</p>
+      <div class="controls">
+        <button class="primary" id="start" type="button" disabled>连接所选 CLI</button>
+        <button class="primary" id="stop" type="button" hidden>断开连接</button>
+      </div>
+    </section>
+    <footer>文字和照片由所选模型服务处理。退出 Loop Body 后，本机将停止接收消息。</footer>
+  </main>
+  <script src="panel.js"></script>
+</body>
+</html>

@@ -436,7 +436,8 @@ def bootstrap():
     from .phone import sms_provider
     sms_provider()
     if totp.enabled():
-        if not hardened():
+        dev_totp = os.getenv("BODY_TOTP_DEV_MODE") == "true" and not os.getenv("BODY_PUBLIC_ORIGIN")
+        if not hardened() and not dev_totp:
             raise RuntimeError("BODY_TOTP_REQUIRED requires public HTTPS mode")
         totp.cipher()
     with connection() as db:

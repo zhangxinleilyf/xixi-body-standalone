@@ -1,4 +1,4 @@
-﻿"""Stateless JSON MCP endpoint for the private body-log tools."""
+"""Stateless JSON MCP endpoint for the private body-log tools."""
 import base64
 import json
 import os
@@ -278,6 +278,7 @@ def rpc(request_id, result=None, error=None, status=200):
 MCP_METHODS = ["POST", "GET", "DELETE", "PUT", "PATCH", "HEAD", "OPTIONS"]
 
 
+@router.api_route("/mcp/desktop", methods=MCP_METHODS)
 @router.api_route("/mcp/agent", methods=MCP_METHODS)
 @router.api_route("/mcp", methods=MCP_METHODS)
 async def mcp(request: Request):
@@ -285,7 +286,10 @@ async def mcp(request: Request):
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43,128})", supplied)
     principal = None
     resource = None
-    if request.scope["path"] == "/mcp/agent":
+    if request.scope["path"] == "/mcp/desktop":
+        from .desktop import desktop_mcp_principal
+        principal = await run_in_threadpool(desktop_mcp_principal, request)
+    elif request.scope["path"] == "/mcp/agent":
         resource = configured_resource()
         if match:
             principal = await run_in_threadpool(authenticate_agent, match[1], resource)
@@ -340,7 +344,18 @@ async def mcp(request: Request):
     if method == "ping":
         return rpc(request_id, {})
     if method == "tools/list":
-        return rpc(request_id, {"tools": tool_list(principal["scopes"])})
+        tools = tool_list(principal["scopes"])
+        if request.scope["path"] == "/mcp/desktop":
+            for tool in tools:
+                if tool["name"] == "add_library_image":
+                    tool["inputSchema"]["required"] = [
+                        field for field in tool["inputSchema"]["required"] if field != "imageBase64"
+                    ]
+                    tool["description"] += " 当前消息已上传图片时可省略 imageBase64，服务端使用该照片。"
+        return rpc(request_id, {"tools": tools})
     if method == "tools/call":
+        if request.scope["path"] == "/mcp/desktop":
+            from .desktop import desktop_mcp_call
+            return rpc(request_id, await run_in_threadpool(desktop_mcp_call, request, params))
         return rpc(request_id, await run_in_threadpool(run_tool, principal["owner_id"], principal["scopes"], params))
     return rpc(request_id, error=(-32601, "Method not found"))

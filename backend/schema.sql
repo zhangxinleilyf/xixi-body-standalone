@@ -298,3 +298,46 @@ CREATE TABLE IF NOT EXISTS diet_training_plan (
 ALTER TABLE workout ADD COLUMN IF NOT EXISTS duration_minutes DOUBLE PRECISION;
 -- NULL shares the original session duration. Zero means an extra untimed set.
 ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS extra_minutes DOUBLE PRECISION;
+
+CREATE TABLE IF NOT EXISTS desktop_device (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    seen_at TIMESTAMPTZ
+);
+
+ALTER TABLE desktop_device ADD COLUMN IF NOT EXISTS session_token_hash TEXT;
+
+CREATE TABLE IF NOT EXISTS desktop_pair (
+    code TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    secret_hash TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    device_id TEXT REFERENCES desktop_device(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS desktop_message (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    date TEXT NOT NULL,
+    text TEXT NOT NULL,
+    image TEXT,
+    status TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at TIMESTAMPTZ,
+    reply TEXT,
+    error TEXT,
+    draft JSONB,
+    receipt JSONB
+);
+
+CREATE INDEX IF NOT EXISTS desktop_message_owner_idx ON desktop_message(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS desktop_message_device_idx ON desktop_message(device_id, status, created_at);
+ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS confirm_hash TEXT;
+ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS auto_save BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS client_request_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS desktop_message_client_request_idx
+    ON desktop_message(owner_id, client_request_id);
