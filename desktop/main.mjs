@@ -9,12 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { desktopCodexAuth, desktopTurn, createDesktopRuntime, desktopGenerateExerciseImage, probeDesktopImageCapability } from '../scripts/desktop-codex-poc.mjs';
 import { draftRequest, shapeResult } from './schemas.mjs';
 import { listCodexCandidates } from './find-codex.mjs';
+import { createConnectionSupervisor } from './reconnect.mjs';
 
 let panel;
 let embeddedPanel;
 let bodyWindow;
 let session;
-let connection;
 let detection;
 let candidates = [];
 let checked = new Map();
@@ -44,9 +44,10 @@ const bindingPath = () => join(app.getPath('userData'), 'binding.dat');
 function notify(message, next = phase) {
   status = message;
   phase = next;
-  panelContents()?.send('desktop:status', { message, phase });
+  const panelView = panelContents();
+  if (panelView && !panelView.isDestroyed()) panelView.send('desktop:status', { message, phase, hasBinding: Boolean(session) });
   const contents = bodyWindow?.webContents;
-  if (contents && isSiteUrl(contents.getURL())) contents.send('connector:phase', phase);
+  if (contents && !contents.isDestroyed() && isSiteUrl(contents.getURL())) contents.send('connector:phase', phase);
 }
 
 function origin(value) {
@@ -81,7 +82,10 @@ async function api(site, path, data, { token, signal } = {}) {
   return response.json();
 }
 
-async function browserApi(path, data) {
+async function browserApi(path, data, signal) {
+  if (path === '/connection/check' && bodyWindow && !bodyWindow.isDestroyed()
+      && bodyWindow.webContents.isLoadingMainFrame() && !isSiteUrl(bodyWindow.webContents.getURL()))
+    throw Object.assign(new Error('站点正在重新加载'), { status: 503 });
   if (!bodyWindow || bodyWindow.isDestroyed() ||
       !isSiteUrl(bodyWindow.webContents.getURL())) {
     throw new Error('请先在 Windows 版 LoopBody 中登录账号。');
@@ -89,10 +93,10 @@ async function browserApi(path, data) {
   const response = await bodyWindow.webContents.session.fetch(configured.site + '/api/desktop' + path, {
     method: 'POST', credentials: 'include', redirect: 'error',
     headers: { 'Content-Type': 'application/json', Origin: new URL(configured.site).origin },
-    body: JSON.stringify(data), signal: AbortSignal.timeout(12_000),
+    body: JSON.stringify(data), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
   });
-  if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ?
-    '请先登录当前 LoopBody 账号，再连接。' : '连接服务不可用（' + response.status + '）。');
+  if (!response.ok) throw Object.assign(new Error(response.status === 401 || response.status === 403 ?
+    '当前账号登录或设备授权已失效，请重新检测并绑定。' : '连接服务不可用（' + response.status + '）。'), { status: response.status });
   return response.json();
 }
 
@@ -151,28 +155,38 @@ function openLoopBody(site, hash = '') {
 
 }
 
-function stop() {
-  connection?.abort();
-  connection = undefined;
+const reconnect = createConnectionSupervisor({
+  attempt: connectAttempt,
+  onReady: () => notify('在线', 'online'),
+  onRetry: ms => notify('连接暂时中断，' + Math.ceil(ms/1000) + ' 秒后自动重连。', 'reconnecting'),
+  onError: error => notify(error.message || '连接失败，请重新检测。', 'error'),
+});
+
+async function saveAutoReconnect(enabled) {
+  if (!session) return;
+  const next = { ...session, autoReconnect: enabled };
+  if (!enabled) session = next;
+  await writeFile(bindingPath(), safeStorage.encryptString(JSON.stringify(next)));
+  session = next;
 }
 
-function goOffline() {
-  stop();
-  if (session) {
-    return api(session.site, '/offline', {}, { token: session.token }).catch(() => {});
-  }
+async function goOffline() {
+  await reconnect.stop();
+  if (session) await api(session.site, '/offline', {}, { token: session.token }).catch(() => {});
 }
 
-async function connect() {
-  if (!session || connection) throw new Error('连接已启动。');
-  const { site, token, binary } = session;
+async function connectAttempt(parentSignal, ready) {
+  if (!session) throw new Error('请先登录并连接 Codex。');
+  const { site, token, binary, codexOptions } = session;
   const controller = new AbortController();
-  connection = controller;
-  const { signal } = controller;
+  const signal = AbortSignal.any([parentSignal, controller.signal]);
   notify('正在检查 Codex', 'starting');
-  let runtime;
+  let runtime, heartbeatFailure;
+  let connected = false;
   try {
-    const auth = await desktopCodexAuth(binary, session.codexOptions);
+    // Revalidate the same account and token on every automatic attempt, never rebind silently.
+    await browserApi('/connection/check', { deviceToken: token }, signal);
+    const auth = await desktopCodexAuth(binary, codexOptions);
     if (signal.aborted) return;
     if (!auth) throw new Error('请先登录 Codex。');
     const warm = onStage => createDesktopRuntime(binary, { signal, ...auth, site, token, onStage });
@@ -184,30 +198,35 @@ async function connect() {
       .then(value => { if (!signal.aborted) imageGenerationSupported = value.ready === true; })
       .catch(() => {});
     while (!signal.aborted) {
-      await browserApi('/connection/check', { deviceToken: token });
+      if (!runtime?.healthy) {
+        await browserApi('/connection/check', { deviceToken: token }, signal);
+        await runtime?.close().catch(() => {});
+        runtime = await warm(message => notify(message, 'starting'));
+      }
+      await browserApi('/connection/check', { deviceToken: token }, signal);
       const { job } = await api(site, '/poll', { imageGenerationSupported }, { token, signal });
-      if (signal.aborted) return;
-      if (phase === 'starting') notify('在线', 'online');
+      if (signal.aborted) break;
+      if (!connected || phase === 'starting') { connected = true; ready(); }
       if (job) {
         notify('正在处理消息', 'busy');
         let result;
         const turn = new AbortController();
         const turnSignal = AbortSignal.any([signal, turn.signal]);
         let awaitingHeartbeat = false;
+        let heartbeatActive = true;
         const heartbeat = setInterval(async () => {
-          if (awaitingHeartbeat || signal.aborted) return;
+          if (!heartbeatActive || awaitingHeartbeat || signal.aborted || turn.signal.aborted) return;
           awaitingHeartbeat = true;
           try {
-            await browserApi('/connection/check', { deviceToken: token });
+            await browserApi('/connection/check', { deviceToken: token }, turnSignal);
             const state = await api(site, '/poll', { busy: true, jobId: job.id, imageGenerationSupported }, { token, signal: turnSignal });
-            if (state.cancelled) turn.abort();
-          } catch {
-            if (signal.aborted || turn.signal.aborted) return;
-            // A switched account or revoked device cannot keep executing a remote job.
+            if (heartbeatActive && state.cancelled) turn.abort();
+          } catch (error) {
+            if (!heartbeatActive || signal.aborted || turn.signal.aborted) return;
+            // Cancel this uncertain job; never replay it or continue a revoked account.
+            heartbeatFailure = error;
             turn.abort();
-            controller.abort();
-            void api(site, '/offline', {}, { token }).catch(() => {});
-            notify('连接授权已失效，请重新连接。', 'error');
+            controller.abort(error);
           } finally {
             awaitingHeartbeat = false;
           }
@@ -286,6 +305,7 @@ async function connect() {
             ? { error: imageReason + ' 原图未修改。' }
             : { viaMcp: Boolean(job.auto_save), error: reason + ' 已写入的记录请先核对后再重试。' };
         } finally {
+          heartbeatActive = false;
           clearInterval(heartbeat);
         }
         if (!signal.aborted) {
@@ -294,13 +314,12 @@ async function connect() {
           if (!signal.aborted) notify('在线', 'online');
         }
       }
-      await new Promise(resolve => setTimeout(resolve, 1_400));
+      if (!signal.aborted) await new Promise(resolve => setTimeout(resolve, 1_400));
     }
-  } catch (error) {
-    if (!signal.aborted) { await api(site, '/offline', {}, { token }).catch(() => {}); notify(error.message, 'error'); }
+    if (heartbeatFailure && !parentSignal.aborted) throw heartbeatFailure;
   } finally {
+    controller.abort();
     await runtime?.close().catch(() => {});
-    if (connection === controller) connection = undefined;
   }
 }
 
@@ -444,14 +463,14 @@ else app.whenReady().then(async () => {
     panelContents()?.send('desktop:candidates', candidates);
   }
   handle('state', async () => {
-    if (!detection && !connection) {
+    if (!detection && !reconnect.running) {
       checked.clear();
       candidates = await scanCandidates();
     }
-    return { ...configured, status, phase, codexMissing, candidates, codexOptions: session?.codexOptions || {} };
+    return { ...configured, status, phase, codexMissing, candidates, codexOptions: session?.codexOptions || {}, hasBinding: Boolean(session) };
   });
   handle('detect', async (requested = {}) => {
-    if (detection || connection || starting) return;
+    if (detection || reconnect.running || starting) return;
     const controller = new AbortController();
     detection = controller;
     const codexOptions = { localProvider: requested.localProvider === true, home: typeof requested.home === 'string' ? requested.home.trim() : '' };
@@ -504,7 +523,7 @@ else app.whenReady().then(async () => {
   });
   let starting = false;
   handle('start', async (id) => {
-    if (starting || connection || detection) return;
+    if (starting || reconnect.running || detection) return;
     starting = true;
     notify('正在检测本机 Codex CLI…', 'starting');
     try {
@@ -521,16 +540,30 @@ else app.whenReady().then(async () => {
         ...(session?.site === configured.site ? { previousToken: session.token } : {}),
       });
       if (!claimed.token || !claimed.deviceId) throw new Error('NAS 未返回设备凭据。');
-      const binding = { site: configured.site, token: claimed.token, binary: configured.binary, codexOptions: choice.codexOptions };
+      const binding = { site: configured.site, token: claimed.token, binary: configured.binary, codexOptions: choice.codexOptions, autoReconnect: true };
       await writeFile(bindingPath(), safeStorage.encryptString(JSON.stringify(binding)));
       session = binding;
-      void connect();
+      reconnect.start();
     } catch (error) {
       notify(error.message, 'error');
     } finally { starting = false; }
   });
-  handle('stop', async () => { await goOffline(); checked.clear(); candidates = await scanCandidates(); emitCandidates(); notify('电脑离线', 'offline'); });
+  handle('reconnect', async () => {
+    if (starting || detection || !session || ['online','busy','starting'].includes(phase)) return;
+    await saveAutoReconnect(true);
+    checked.clear();
+    reconnect.retryNow();
+  });
+  handle('stop', async () => {
+    if (starting) return;
+    // Disable retry before contacting NAS. Stop waits for cleanup, so no stale
+    // offline call can race a newly connected session.
+    await reconnect.stop();
+    try { await saveAutoReconnect(false); }
+    finally { await goOffline(); checked.clear(); candidates = await scanCandidates(); emitCandidates(); notify('电脑离线', 'offline'); }
+  });
   handle('forget', async () => {
+    if (starting) return;
     await goOffline();
     session = undefined;
     await rm(bindingPath(), { force: true });
@@ -543,8 +576,13 @@ else app.whenReady().then(async () => {
       if (preset) configured.site = origin(preset);
     } catch { /* Generic builds still ask for a site on first launch. */ }
   }
-  if (configured.site) openLoopBody(configured.site);
-  else showSetup(true);
+  if (configured.site) {
+    openLoopBody(configured.site);
+    if (session?.autoReconnect === true) {
+      const w = bodyWindow;
+      w?.webContents.once('did-finish-load', () => { if (session?.autoReconnect === true && !quitting) reconnect.start(); });
+    }
+  } else showSetup(true);
 });
 
 app.on('second-instance', () => {

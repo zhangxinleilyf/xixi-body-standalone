@@ -24,7 +24,25 @@ createRoot(document.getElementById('root')).render(<AppContext.Provider value={{
 `,resolveDir:root,loader:'jsx'},bundle:true,jsx:'automatic',outdir:work,entryNames:'app',loader:{'.svg':'dataurl','.woff2':'dataurl','.png':'dataurl','.webp':'dataurl'},write:false});
 const contents=Object.fromEntries(outputFiles.map(f=>[f.path.split(/[\\/]/).at(-1),f.contents]));
 const html='<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>';
-const server=createServer((req,res)=>{let k=req.url.slice(1); if(k===''){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);}
+const panelHtml = (await readFile(join(root,'desktop/panel.html'),'utf8')).replace('<script src="panel.js"></script>','<script src="panel-fixture.js"></script><script src="panel.js"></script>');
+const panelScript = await readFile(join(root,'desktop/panel.js'));
+const panelCss = await readFile(join(root,'desktop/panel.css'));
+const panelFixture = String.raw`
+window.manualCalls=0; window.stopCalls=0;
+let listener;
+window.emitStatus=(phase,hasBinding=true)=>listener?.({phase,message:'test status '+phase,hasBinding});
+window.loopBodyDesktop={
+ state:async()=>({site:'https://example.invalid',phase:'reconnecting',status:'test retry',hasBinding:true,candidates:[]}),
+ onStatus:cb=>{listener=cb},onCandidates:()=>{},onTheme:()=>{},
+ reconnect:async()=>{window.manualCalls++;window.emitStatus('starting');},
+ stop:async()=>{window.stopCalls++;window.emitStatus('offline');},
+ open:async()=>{},close:async()=>{},detect:async()=>{},start:async()=>{}
+};
+`;
+const server=createServer((req,res)=>{let k=req.url.split('?')[0].slice(1); if(k===''){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);}
+ else if(k==='panel.html'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(panelHtml);}
+ else if(k==='panel.js'||k==='panel-fixture.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(k==='panel.js'?panelScript:panelFixture);}
+ else if(k==='panel.css'){res.setHeader('Content-Type','text/css');res.end(panelCss);}
  else if(contents[k]){res.setHeader('Content-Type',k.endsWith('.css')?'text/css':'text/javascript');res.end(contents[k]);}
  else{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -86,4 +104,19 @@ try{
  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  assert.equal(await evaluate('window.modalCloseCount'),2);
  console.log('Desktop: mouse drag, wheel and backdrop click preserve the form; explicit close and Escape still work.');
+ await call('Page.navigate',{url:url+'/panel.html?setup=embedded'});
+ for(let i=0;i<80;i++){try{if(await evaluate("document.querySelector('#status')?.textContent==='自动重连中'"))break;}catch{}await sleep(100);}
+ const panelResult=await evaluate(`(async()=>{const tick=()=>new Promise(r=>setTimeout(r,40)); const by=id=>document.getElementById(id);
+ const initial={retry:!by('reconnect').hidden,stop:!by('stop').hidden,detectDisabled:by('detect').disabled};
+ by('reconnect').click();await tick();const manual=window.manualCalls;
+ window.emitStatus('online');await tick();const onlineHidden=by('reconnect').hidden;
+ window.emitStatus('reconnecting');await tick();by('stop').click();await tick();
+ const stopped=window.stopCalls,stoppedRetryVisible=!by('reconnect').hidden;
+ window.emitStatus('error',false);await tick();const noBindingHidden=by('reconnect').hidden;
+ return {initial,manual,onlineHidden,stopped,stoppedRetryVisible,noBindingHidden};})()`);
+ console.log(panelResult);
+ assert.deepEqual(panelResult.initial,{retry:true,stop:true,detectDisabled:true});
+ assert.equal(panelResult.manual,1);assert.equal(panelResult.onlineHidden,true);assert.equal(panelResult.stopped,1);
+ assert.equal(panelResult.stoppedRetryVisible,true);assert.equal(panelResult.noBindingHidden,true);
+ console.log('Trusted connector panel: manual reconnect, stop, and binding-dependent button states passed.');
 }finally{ws?.close();child.kill();await new Promise(r=>server.close(r));await sleep(300);if(resolve(work).startsWith(resolve(tmpdir())+ '\\'))await rm(work,{recursive:true,force:true}).catch(()=>{});}
