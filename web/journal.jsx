@@ -140,7 +140,7 @@ function MealNote({ note }) {
 }
 
 export function Meals({ day }) {
-  const { user, open } = useApp();
+  const { user, open, go, date } = useApp();
   return <section className="card meal-card">
     <div className="card-head"><h2>饮食记录</h2><small>共 {day.count} 条</small></div>
     {Object.entries(mealNames).map(([key, label]) => {
@@ -158,7 +158,8 @@ export function Meals({ day }) {
         </div>
         {meal.items.length > 0 && <MealMacros values={meal} items={meal.items} className="meal-macros"/>}
         {meal.items.map(item => <div className={'meal-item' + (user.readOnly ? '' : ' editable')} key={item.id}>
-          <Thumb src={item.image} icon={Utensils}/>
+          <button type="button" className="record-catalog-thumb" aria-label={'查看食物库详情：'+item.food_name}
+              title="查看食物库详情" onClick={()=>go('foods',date,{entry:item.id})}><Thumb src={item.image} icon={Utensils}/></button>
           <div className="meal-desc"><b>{item.food_name}</b><small>{item.amount} {unitNames[item.unit] || item.unit}</small></div>
           <span className="item-energy">{fmt(item.kcal)} <small>kcal</small></span>
           {!user.readOnly && <IconButton size={16} icon={PencilLine} label={'编辑' + item.food_name} onClick={() => open('meal', { meal: key, item })}/>}
@@ -287,12 +288,13 @@ function CardioLog({ ex, workout }) {
 }
 
 function Exercise({ ex, workout }) {
-  const { user, open } = useApp();
+  const { user, open, go, date } = useApp();
   const cardio=ex.muscle==='有氧';
   const timing=cardio?cardioSegments(ex):null;
   return <div className="exercise">
     <div className="exercise-head">
-      <Thumb src={ex.image} icon={Dumbbell}/>
+      <button type="button" className="record-catalog-thumb" aria-label={'查看动作库详情：'+ex.name}
+        title="查看动作库详情" onClick={()=>go('library',date,{workout:workout.id,exercise:ex.exercise_id})}><Thumb src={ex.image} icon={Dumbbell}/></button>
       <div className="grow">
         <h3>{ex.name} {!cardio && ex.isPr && <span className="tag warm"><Trophy size={13}/>新纪录</span>}</h3>
         <small>{[ex.muscle, ex.equipment, ex.met && 'MET ' + ex.met].filter(Boolean).join(' · ')}</small>

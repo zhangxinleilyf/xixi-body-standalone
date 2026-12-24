@@ -467,7 +467,7 @@ function ExerciseReference({exercise}) {
 }
 
 export function Library() {
-  const { user, open, go, done } = useApp();
+  const { user, open, go, done, recordLink } = useApp();
   const [adding, setAdding] = useState(false);
   const canAdmin = user.role === 'admin' && !user.readOnly;
   const [catalogScope,setCatalogScope] = useState('public');
@@ -481,6 +481,20 @@ export function Library() {
   const [editingMuscles, setEditingMuscles] = useState(false);
   const [adminAction,setAdminAction] = useState(null);
   const exercises = state.data?.exercises || [];
+  const linked = useData(recordLink?.kind==='exercise' ? '/record-catalog-link?' + new URLSearchParams(recordLink) : null);
+  const linkHandled=useRef(false);
+  const [linkError,setLinkError]=useState('');
+  useEffect(()=>{
+    const target=linked.data;
+    if (!target || linkHandled.current) return;
+    if(catalogScope!==target.scope){setCatalogScope(target.scope);setTrained(false);return;}
+    if(!state.data || trained)return;
+    const item=state.data.exercises.find(ex=>target.scope==='personal'?ex.id===target.targetId:
+      (adminMode?ex.id:ex.public_exercise_id)===target.targetId);
+    linkHandled.current=true;
+    if(item){setCurrent(item);setFocusName(item.name);}
+    else setLinkError('原训练动作已不在可用动作库中，历史记录仍保留。');
+  },[linked.data,catalogScope,state.data,trained,adminMode]);
   return <>
     <Heading title="动作库" description={adminMode?'按肌群和器械查找动作。管理员可维护全用户共享的公共动作和配图。':'按肌群和器械查找动作，查看示范及训练数据。'}>
       <Segments label="动作库范围" options={{public:'公共动作库',personal:'我的动作库'}} selected={catalogScope}
@@ -488,6 +502,7 @@ export function Library() {
       <label className="inline"><input type="checkbox" checked={trained}
         onChange={event=>{setTrained(event.target.checked);setFocusName('');}}/>仅看练过的</label>
     </Heading>
+    <Message error={linked.error || linkError}/>{recordLink?.kind==='exercise'&&!linked.data&&!linked.error&&<Message>正在查找原训练动作…</Message>}
     {adding && canAdd && <CatalogForm library="exercise" adminMode={adminMode} onClose={() => setAdding(false)}
       onSaved={name=>{setTrained(false);setFocusName(name);}}/>}
     <Load state={state}>{() => <ExerciseLibraryLayout exercises={exercises} onSelect={setCurrent}
@@ -532,7 +547,7 @@ export function Library() {
 }
 
 export function FoodLibrary() {
-  const { user, open } = useApp();
+  const { user, open, recordLink } = useApp();
   const [generating,setGenerating] = useState(false);
   const [foodAction,setFoodAction] = useState(null);
   const [adding, setAdding] = useState(false);
@@ -541,6 +556,13 @@ export function FoodLibrary() {
   const [page, setPage] = useState(1);
   const [current, setCurrent] = useState(null);
   const state = useData('/food-library?' + new URLSearchParams({ q: query.trim(), page, scope }));
+  const linked = useData(recordLink?.kind==='food' ? '/record-catalog-link?' + new URLSearchParams(recordLink) : null);
+  const linkHandled=useRef(false);
+  useEffect(()=>{
+    if(!linked.data || linkHandled.current)return;
+    linkHandled.current=true;
+    setScope(linked.data.scope);setPage(1);setQuery(linked.data.item.name);setCurrent(linked.data.item);
+  },[linked.data]);
   const nutrients = [
     ['热量', 'kcal', 'kcal'], ['蛋白质', 'protein', 'g'], ['碳水化合物', 'carbs', 'g'], ['脂肪', 'fat', 'g']
   ];
@@ -554,6 +576,7 @@ export function FoodLibrary() {
       {!user.readOnly && scope==='personal' && <Button icon={Plus} onClick={() => setAdding(true)}>新增食物</Button>}
       <div className="input-box exercise-search"><Search size={18}/><input type="search" placeholder="搜索米饭、鸡蛋等" aria-label="搜索食物" maxLength={120} value={query} onChange={e => search(e.target.value)}/></div>
     </Heading>
+    <Message error={linked.error}/>{recordLink?.kind==='food'&&!linked.data&&!linked.error&&<Message>正在查找原饮食条目…</Message>}
     {adding && scope==='personal' && !user.readOnly && <CatalogForm library="food" onClose={() => setAdding(false)}
       onSaved={name => search(name)}/>}
     <Load state={state}>{({ foods, total, page: currentPage, pages }) => <>

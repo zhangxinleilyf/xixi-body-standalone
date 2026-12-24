@@ -269,3 +269,10 @@
 @media(max-width:1140px) { .cardio-log-volume { display:none; } }
 .cardio-log-mobile-summary { display:none; }
 @media(max-width:1140px) { .cardio-log-mobile-summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px; } }
+
+.record-catalog-thumb { display:grid; place-items:center; padding:0; border:0; background:none; cursor:pointer; border-radius:10px; flex-shrink:0; }
+.record-catalog-thumb:hover { outline:2px solid var(--accent); outline-offset:2px; }
+.record-catalog-thumb:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.meal-item .record-catalog-thumb { grid-column:1; grid-row:1 / span 2; min-height:44px; }
+.meal-item { grid-template-columns:44px minmax(0,1fr) auto; }
+.meal-item.editable { grid-template-columns:44px minmax(0,1fr) auto auto; }

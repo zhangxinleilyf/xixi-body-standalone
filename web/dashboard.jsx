@@ -73,7 +73,11 @@ function readRoute() {
   const [name, date] = path.split('/');
   const page = name === 'ai-record' && new URLSearchParams(query).has('code') ? 'assistants' : name;
   const valid = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && shift(date, 0) === date;
-  return { page: Object.hasOwn(pages, page) ? page : 'home', date: valid ? date : today() };
+  const params = new URLSearchParams(query);
+  const recordLink = page === 'foods' && params.has('entry') ? {kind:'food',entry:params.get('entry')}
+    : page === 'library' && params.has('workout') && params.has('exercise')
+      ? {kind:'exercise',workout:params.get('workout'),exercise:params.get('exercise')} : null;
+  return { page: Object.hasOwn(pages, page) ? page : 'home', date: valid ? date : today(), recordLink };
 }
 
 function NavItem({ id, short }) {
@@ -193,7 +197,7 @@ export default function Dashboard({ user, setUser }) {
   const View = pages[page][2];
   function close() { setModal(null); }
   function open(type, props = {}) { setModal({ ...props, type }); }
-  function go(name, date = route.date) { close(); location.hash = name + '/' + date; }
+  function go(name, date = route.date, params = null) { close(); location.hash = name + '/' + date + (params ? '?' + new URLSearchParams(params) : ''); }
   function done(message = '记录已保存') {
     close();
     setRevision(value => value + 1);
@@ -233,10 +237,10 @@ export default function Dashboard({ user, setUser }) {
   }, [toast]);
   const photo = pagePhoto(page, profileSex, route.date);
   return <AppContext.Provider value={{ user, theme, page, date: route.date, photo, setProfileSex,
-    canManage, setUser, go, modal, open, close, done, revision }}>
+    canManage, setUser, go, modal, open, close, done, revision, recordLink:route.recordLink }}>
     <Navigation/>
     <main className={'frame content' + (page === 'ai-record' ? ' desktop-chat-page' : '')}>
-      {View && <View key={page}/>}
+      {View && <View key={page + (route.recordLink ? JSON.stringify(route.recordLink) : '')}/>}
       {!user.readOnly && <DesktopRecord onSaved={() => setRevision(value => value + 1)}/>}
     </main>
     <Overlay key={modal?.type}/>

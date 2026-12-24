@@ -230,17 +230,80 @@ def scoped_food_rows(owner, scope):
     return result
 
 
+def food_catalog_item(key, row):
+    return {**row, "catalogKey": key,
+            "hasNutrition": all(isinstance(row.get(field), (int, float))
+                                for field in ("kcal", "protein", "carbs", "fat"))}
+
+
+def record_catalog_link(owner, query):
+    """Resolve only a current-account historical record, not arbitrary names or accounts."""
+    kind = query.get("kind")
+    def record_id(key):
+        raw = query.get(key, "")
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", raw) or int(raw) > 9223372036854775807:
+            raise HTTPException(422, "无效的记录编号")
+        return int(raw)
+    if kind == "food":
+        with connection() as db:
+            entry = db.execute("""SELECT food_id,food_name FROM meal_entry
+                WHERE id=%s AND owner_id=%s AND deleted_at IS NULL""",(record_id("entry"),owner)).fetchone()
+            if not entry:
+                raise HTTPException(404,"未找到本人的饮食记录")
+            linked = db.execute("SELECT id,name,source,archived FROM food WHERE id=%s AND owner_id=%s",
+                                (entry["food_id"],owner)).fetchone() if entry["food_id"] else None
+            if entry["food_id"] and not linked:
+                raise HTTPException(404,"此食物关联已不存在，历史饮食记录仍保留")
+            if linked and linked["archived"]:
+                raise HTTPException(409,"此食物已归档，历史饮食记录仍保留")
+            if linked and (linked["source"] == "custom" or linked["source"].startswith("custom:")):
+                scope = "personal"
+                key = food_key(linked["name"])
+            elif linked and linked["source"] == "builtin":
+                scope = "public"
+                key = food_key(linked["name"])
+            elif linked:
+                raise HTTPException(404,"此食物未关联可用的公共或个人食物库")
+            else:
+                # Older manual entries can use a unique exact public canonical name,
+                # but not an alias, a fuzzy image match, or a private same-name row.
+                scope = "public"
+                key = food_key(entry["food_name"])
+                private = db.execute("SELECT name,source FROM food WHERE owner_id=%s",(owner,)).fetchall()
+                if any(food_key(row["name"]) == key and row["source"] != "builtin" for row in private):
+                    raise HTTPException(409,"原饮食记录没有食物编号，存在同名个人条目，无法确认对应食物")
+        row = scoped_food_rows(owner,scope).get(key)
+        if not row or (scope=="personal" and row.get("id") != linked["id"]):
+            raise HTTPException(404,"原饮食记录没有对应的可用食物，历史饮食记录仍保留")
+        return {"scope":scope, "item":food_catalog_item(key,row),
+                "renamed":bool(linked and linked["name"] != entry["food_name"])}
+    if kind == "exercise":
+        with connection() as db:
+            row = db.execute("""SELECT e.id,e.name,e.archived,e.reference_imported,e.merged_into_id,
+                    e.public_exercise_id,p.archived AS public_archived
+                FROM exercise e JOIN workout_set s ON s.exercise_id=e.id JOIN workout w ON w.id=s.workout_id
+                LEFT JOIN public_exercise p ON p.id=e.public_exercise_id
+                WHERE w.id=%s AND e.id=%s AND w.owner_id=%s AND e.owner_id=%s LIMIT 1""",
+                (record_id("workout"),record_id("exercise"),owner,owner)).fetchone()
+        if not row:
+            raise HTTPException(404,"未找到本人的训练动作记录")
+        if row["archived"] or row["merged_into_id"] is not None or row["public_archived"]:
+            raise HTTPException(409,"此动作已归档或合并，历史训练记录仍保留")
+        if row["public_exercise_id"] is not None and row["public_archived"] is not None:
+            return {"scope":"public","targetId":row["public_exercise_id"],"name":row["name"]}
+        if row["public_exercise_id"] is None and not row["reference_imported"]:
+            return {"scope":"personal","targetId":row["id"],"name":row["name"]}
+        raise HTTPException(404,"此动作未关联可用的公共或个人动作库")
+    raise HTTPException(422,"无效的资料库类型")
+
+
 def food_catalog(owner, term, page, filter_name, scope="all"):
     rows = scoped_food_rows(owner, scope)
     query = food_key(term)
     matches = []
     for key, row in rows.items():
         if any(query in food_key(value) for value in (row["name"], row.get("alias")) if value):
-            matches.append({
-                **row, "catalogKey": key,
-                "hasNutrition": all(isinstance(row.get(field), (int, float))
-                                    for field in ("kcal", "protein", "carbs", "fat")),
-            })
+            matches.append(food_catalog_item(key,row))
     counts = {
         "all": len(matches),
         "pending": sum(not row["hasNutrition"] for row in matches),
@@ -280,6 +343,8 @@ def panel_date(request):
 
 
 def panel_reads(endpoint, owner, date, query):
+    if endpoint == "record-catalog-link":
+        return record_catalog_link(owner,query)
     if endpoint == "day":
         day = repo.day_summary(owner, date)
         images = image_index(owner, "food")
