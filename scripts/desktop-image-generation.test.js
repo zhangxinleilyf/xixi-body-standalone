@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile, truncate, utimes, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sessionArgs, desktopGenerateExerciseImage } from './desktop-codex-poc.mjs';
+import { sessionArgs, desktopGenerateExerciseImage, probeDesktopImageCapability } from './desktop-codex-poc.mjs';
 import {
   EXERCISE_IMAGE_INSTRUCTIONS, MAX_GENERATED_BYTES, prepareExerciseImageJob,
   captureCompletedImageEvent, singleCompletedImageItem, readGeneratedExerciseImage,
@@ -142,4 +142,12 @@ test('public entrypoint rejects bad requests, and cancellation before spawn does
   const signal = new AbortController();
   signal.abort();
   await assert.rejects(desktopGenerateExerciseImage('never-started',{name:'侧平举'}, {signal:signal.signal}),/取消/);
+});
+
+
+test('third-party recording mode never advertises or silently falls back to official image generation', async () => {
+  assert.deepEqual(await probeDesktopImageCapability('not-a-binary',{localProvider:true}),
+    {ready:false,reason:'第三方服务未验证原生生图能力'});
+  await assert.rejects(desktopGenerateExerciseImage('not-a-binary',{name:'坐姿划船'},{localProvider:true}),/第三方模型服务/);
+  assert.throws(()=>sessionArgs(new Set(['image_generation']),{},[],null,'custom',null,{imageOnly:true,provider:'custom'}));
 });

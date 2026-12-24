@@ -96,3 +96,25 @@ test('persistent MCP relay binds each tool call to exactly the active job', asyn
     assert.ok(passed.every(x=>x.path==='/loop-body/mcp/desktop'&&x.auth==='Bearer server-token'));
   } finally { await relay.close(); }
 });
+
+
+import { providerEnvironment, providerFingerprint, isOfficialProvider, codexEnvironment } from '../scripts/desktop-codex-poc.mjs';
+test('proxy mode preserves exact model provider and restricts credential environment', () => {
+  const config = { model_provider:'my-proxy', model_providers: {'my-proxy': {base_url:'https://proxy.example.test/v1', env_key:'CUSTOM_API_KEY', wire_api:'responses'}} };
+  const env = providerEnvironment(config, {CODEX_HOME:'test'}, {CUSTOM_API_KEY:'test-key',OPENAI_API_KEY:'other-key',LOOPBODY_MCP_TOKEN:'private',NODE_OPTIONS:'bad',HTTPS_PROXY:'http://127.0.0.1:7890'});
+  assert.deepEqual(env, {CODEX_HOME:'test',CUSTOM_API_KEY:'test-key',HTTPS_PROXY:'http://127.0.0.1:7890'});
+  assert.ok(sessionArgs(new Set(),config,[],null,'my-model',null,{provider:'my-proxy'}).includes('model_provider="my-proxy"'));
+  assert.ok(sessionArgs(new Set(),{},[],null,null,null).includes('model_provider="openai"'));
+  assert.notEqual(providerFingerprint(config,env),providerFingerprint({...config,model_provider:'openai'},env));
+  assert.notEqual(providerFingerprint(config,env),providerFingerprint(config,{...env,HTTPS_PROXY:'http://127.0.0.1:8888'}));
+  const unsafe = {...config,model_providers:{'my-proxy':{env_key:'LOOPBODY_MCP_TOKEN'}}};
+  assert.equal(providerEnvironment(unsafe,{}, {LOOPBODY_MCP_TOKEN:'private'}).LOOPBODY_MCP_TOKEN,undefined);
+  assert.equal(codexEnvironment('test').OPENAI_API_KEY, undefined);
+});
+test('official mode refuses custom provider or endpoints unless explicitly selected',()=>{
+  assert.equal(isOfficialProvider({model_provider:'openai'},{}),true);
+  assert.equal(isOfficialProvider({model_provider:'OpenAI'},{}),false);
+  assert.equal(isOfficialProvider({model_provider:'openai',openai_base_url:'https://proxy.example.test'},{}),false);
+  assert.equal(isOfficialProvider({model_provider:'openai'},{OPENAI_BASE_URL:'https://api.openai.com/v1'}),true);
+  assert.equal(isOfficialProvider({model_provider:'openai'},{OPENAI_BASE_URL:'https://api.openai.com.evil.test'}),false);
+});

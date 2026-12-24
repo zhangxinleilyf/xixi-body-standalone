@@ -25,6 +25,8 @@ function render() {
   const connected = ['online', 'busy'].includes(phase);
   const starting = phase === 'starting';
   site.readOnly = !setupSite || working;
+  byId('localProvider').disabled = working || connected || detecting || starting;
+  byId('codexHome').disabled = working || connected || detecting || starting;
   byId('status').textContent = { offline: '未连接', starting: '连接中', online: '已连接',
     busy: '已连接 · 处理中', error: '连接异常', loading: '正在检查' }[phase] || '未连接';
   byId('status').classList.toggle('online', connected);
@@ -93,13 +95,14 @@ function drawCandidates(rows) {
 api.onCandidates(drawCandidates);
 action('detect', async () => {
   selected = null; detecting = true; drawCandidates(candidates);
-  try { await api.detect(); }
+  try { await api.detect({ localProvider: byId('localProvider').checked, home: byId('codexHome').value }); }
   finally {
     detecting = false;
     selected = candidates.find(row => row.state === 'ready')?.id || null;
     drawCandidates(candidates);
   }
 });
+for (const key of ['localProvider','codexHome']) byId(key).addEventListener('change', () => { selected = null; drawCandidates(candidates.map(row => ({...row, state: 'unchecked', reason: '配置已修改，请重新检测'}))); });
 action('start', async () => {
   const id = selected;
   selected = null;
@@ -110,6 +113,8 @@ render();
 api.onStatus(update);
 api.state().then(state => {
   site.value = state.site;
+  byId('localProvider').checked = state.codexOptions?.localProvider === true;
+  byId('codexHome').value = state.codexOptions?.home || '';
   drawCandidates(state.candidates);
   byId('loginHint').textContent = '点击一键检测，逐个验证 CLI 能否实际回复。';
   update({ message: state.status, phase: state.phase });

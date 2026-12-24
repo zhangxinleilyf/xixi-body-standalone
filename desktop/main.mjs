@@ -172,15 +172,15 @@ async function connect() {
   notify('正在检查 Codex', 'starting');
   let runtime;
   try {
-    const auth = await desktopCodexAuth(binary);
+    const auth = await desktopCodexAuth(binary, session.codexOptions);
     if (signal.aborted) return;
     if (!auth) throw new Error('请先登录 Codex。');
-    const warm = onStage => createDesktopRuntime(binary, { signal, home: auth.home, site, token, onStage });
+    const warm = onStage => createDesktopRuntime(binary, { signal, ...auth, site, token, onStage });
     runtime = await warm(message => notify(message, 'starting'));
     if (signal.aborted) return;
     let imageGenerationSupported = false;
     // The probe does not consume image quota, and must not delay normal recording.
-    void probeDesktopImageCapability(binary, { signal, home: auth.home })
+    void probeDesktopImageCapability(binary, { signal, ...auth })
       .then(value => { if (!signal.aborted) imageGenerationSupported = value.ready === true; })
       .catch(() => {});
     while (!signal.aborted) {
@@ -218,7 +218,7 @@ async function connect() {
             notify('Codex 正在生成动作示意图', 'busy');
             const generated = await desktopGenerateExerciseImage(binary,
               { ...job.imageGeneration, referenceImage: job.image || null },
-              { signal: turnSignal, home: auth.home });
+              { signal: turnSignal, ...auth });
             let picture = nativeImage.createFromDataURL(generated.image);
             if (picture.isEmpty()) throw new Error('Codex 未返回有效图片。');
             const size = picture.getSize();
@@ -269,7 +269,7 @@ async function connect() {
             result = { viaMcp: true, reply };
           } else {
             const options = draftRequest(job);
-            result = shapeResult(job, await desktopTurn(binary, options.job, { ...options, signal: turnSignal, home: auth.home }));
+            result = shapeResult(job, await desktopTurn(binary, options.job, { ...options, signal: turnSignal, ...auth }));
           }
         } catch (error) {
           const reason = typeof error.message === 'string' && [
@@ -448,12 +448,13 @@ else app.whenReady().then(async () => {
       checked.clear();
       candidates = await scanCandidates();
     }
-    return { ...configured, status, phase, codexMissing, candidates };
+    return { ...configured, status, phase, codexMissing, candidates, codexOptions: session?.codexOptions || {} };
   });
-  handle('detect', async () => {
+  handle('detect', async (requested = {}) => {
     if (detection || connection || starting) return;
     const controller = new AbortController();
     detection = controller;
+    const codexOptions = { localProvider: requested.localProvider === true, home: typeof requested.home === 'string' ? requested.home.trim() : '' };
     checked.clear();
     try {
       candidates = await scanCandidates();
@@ -467,23 +468,24 @@ else app.whenReady().then(async () => {
           const output = await execFileAsync(candidate.path, ['--version'], { windowsHide: true, timeout: 10000,
             signal: controller.signal, maxBuffer: 4096 });
           candidate.version = output.stdout.trim().slice(0, 80);
-          const auth = await desktopCodexAuth(candidate.path);
+          const auth = await desktopCodexAuth(candidate.path, codexOptions);
           if (!auth) throw new Error('未登录：请在该 CLI 登录后重新检测');
           candidate.reason = '验证实际模型回复（会消耗少量额度）';
           emitCandidates();
+          let fingerprint;
           const reply = await desktopTurn(candidate.path, { text: 'Reply exactly OK. Do not call any tools.' }, {
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
-            home: auth.home, requireLogin: true, plain: true,
+            ...auth, requireLogin: true, plain: true, onProvider: value => { fingerprint = value; },
             instruction: 'Return exactly OK. Do not call tools or read or write any files.',
           });
           if (!reply || !reply.trim()) throw new Error('未收到有效模型回复');
           candidate.state = 'ready';
-          candidate.reason = '登录、会话和模型回复均通过';
-          checked.set(candidate.id, { path: candidate.path, at: Date.now() });
+          candidate.reason = codexOptions.localProvider ? '本机模型服务、会话和实际回复均通过' : '登录、会话和模型回复均通过';
+          checked.set(candidate.id, { path: candidate.path, at: Date.now(), codexOptions: { ...codexOptions, home: auth.home, providerFingerprint: fingerprint } });
         } catch (error) {
           candidate.state = 'failed';
           const message = String(error.message || '');
-          candidate.reason = ['未登录', 'Codex 当前账号', 'Codex 额度不足', '本机 Codex', '此 Codex 版本', '无法隔离', '检测到非 LoopBody', 'LoopBody MCP'].some(prefix => message.startsWith(prefix))
+          candidate.reason = ['未登录', 'Codex 当前账号', 'Codex 额度不足', 'Codex 模型服务认证失败', '本机 Codex', '此 Codex 版本', '无法隔离', '检测到非 LoopBody', 'LoopBody MCP'].some(prefix => message.startsWith(prefix))
             ? message : '无法完成检测（超时或 CLI 不兼容）';
         }
         emitCandidates();
@@ -510,7 +512,7 @@ else app.whenReady().then(async () => {
       checked.clear();
       if (!choice || Date.now() - choice.at > 300_000) throw new Error('请先重新检测并选择通过的 CLI。');
       configured.binary = choice.path;
-      const auth = await desktopCodexAuth(configured.binary);
+      const auth = await desktopCodexAuth(configured.binary, choice.codexOptions);
       if (!auth) throw new Error('本机 Codex 尚未登录，请在终端执行 codex login，然后重新连接。');
       if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据保护不可用。');
       notify('正在绑定当前 LoopBody 账号…', 'starting');
@@ -519,7 +521,7 @@ else app.whenReady().then(async () => {
         ...(session?.site === configured.site ? { previousToken: session.token } : {}),
       });
       if (!claimed.token || !claimed.deviceId) throw new Error('NAS 未返回设备凭据。');
-      const binding = { site: configured.site, token: claimed.token, binary: configured.binary };
+      const binding = { site: configured.site, token: claimed.token, binary: configured.binary, codexOptions: choice.codexOptions };
       await writeFile(bindingPath(), safeStorage.encryptString(JSON.stringify(binding)));
       session = binding;
       void connect();

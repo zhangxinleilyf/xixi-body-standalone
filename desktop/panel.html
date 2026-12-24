@@ -30,6 +30,9 @@
           <p class="hint" id="loginHint">正在检查 Codex 登录状态…</p>
         </div>
       </div>
+      <label class="cli-candidate"><input type="checkbox" id="localProvider"><span>使用本机配置的模型服务（含第三方代理）<small>仅信任你配置的服务时开启。饮食、训练、照片及 AI 查询结果会发送给该模型服务。</small></span></label>
+      <label class="hint" for="codexHome">Codex 配置目录（可选，默认使用 CODEX_HOME 或 .codex）</label>
+      <div class="controls"><input id="codexHome" type="text" placeholder="例如 C:\Users\用户名\.codex-vscode"></div>
       <div id="candidates" class="cli-list" role="group" aria-label="本机 Codex CLI"></div>
       <div class="controls"><button id="detect" type="button" class="primary">一键检测</button></div>
       <p class="hint" id="binary">检测会发送少量测试消息；只有检测通过的 CLI 可以连接。</p>

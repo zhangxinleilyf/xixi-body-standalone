@@ -2,10 +2,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { basename, extname, join, resolve } from 'node:path';
+import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { createMcpRelay } from '../desktop/mcp-relay.mjs';
 import { EXERCISE_IMAGE_INSTRUCTIONS, prepareExerciseImageJob, readGeneratedExerciseImage,
@@ -46,7 +46,7 @@ const imageDisabled = features => [...new Set([...requiredDisabled, ...hookFlags
   ...imageOnlyExtraDisabled.filter(name => features.has(name))])];
 const restrictionArgs = ['--disable', 'shell_tool', '--disable', 'apps', '--disable', 'plugins'];
 const restrictedConfig = ['-c', 'web_search="disabled"', '-c', 'notify=[]', '-c', 'project_doc_max_bytes=0',
-  '-c', 'model_provider="openai"', '-c', 'developer_instructions=""', '-c', 'instructions=""'];
+  '-c', 'developer_instructions=""', '-c', 'instructions=""'];
 const localHome = () => resolve(process.env.CODEX_HOME || join(homedir(), '.codex'));
 const quoted = value => JSON.stringify(value);
 const flag = (key, value) => ['-c', key + '=' + value];
@@ -58,14 +58,14 @@ export function chooseModel(configured, catalog) {
     : name(available.find(item => item.isDefault) ?? available[0] ?? {});
 }
 
-export function sessionArgs(features, config, skills, mcp, model, effort, { imageOnly = false } = {}) {
-  if (imageOnly && (!features.has('image_generation') || mcp))
+export function sessionArgs(features, config, skills, mcp, model, effort, { imageOnly = false, provider = "openai" } = {}) {
+  if (imageOnly && (!features.has('image_generation') || mcp || provider !== 'openai'))
     throw new Error('本机 Codex 不支持独立生图，或会话包含不允许的 MCP。');
   const disabledFeatures = imageOnly ? imageDisabled(features)
     : [...requiredDisabled, ...hookFlags(features), ...optionalDisabled.filter(name => features.has(name))];
   const args = disabledFeatures.flatMap(name => ['--disable', name]);
   if (imageOnly) args.push('--enable', 'image_generation');
-  args.push(...restrictedConfig);
+  args.push(...restrictedConfig, ...flag('model_provider', quoted(provider)));
   if (features.has('skip_host_skill_discovery')) args.push('--enable', 'skip_host_skill_discovery');
   if (model) args.push(...flag('model', quoted(model)));
   if (effort) args.push(...flag('model_reasoning_effort', quoted(effort)));
@@ -206,30 +206,41 @@ async function runServer(binary, cwd, env, inputs, options) {
       clientInfo: { name: 'loopbody_desktop_poc', title: 'LoopBody Desktop PoC', version: '0.1.0' },
     });
     child.stdin.write('{"method":"initialized"}\n');
+    if (options?.configOnly) {
+      const { config } = await request('config/read', { includeLayers: false, cwd });
+      return config;
+    }
     if (options?.discover) {
       const account = await request('account/read', { refreshToken: false });
-      if (!account.account) throw new Error('本机 Codex 登录已失效，请重新登录。');
+      if (!account.account && !options.localProvider) throw new Error('本机 Codex 登录已失效，请重新登录。');
       const { config } = await request('config/read', { includeLayers: false, cwd });
       const { data } = await request('skills/list', { cwds: [cwd] });
       const catalog = [];
       let cursor;
-      do {
-        const page = await request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) });
-        catalog.push(...(page.data || []));
-        cursor = page.nextCursor;
-      } while (cursor && catalog.length < 500);
-      const model = chooseModel(config.model, catalog);
+      // Third-party Responses providers may not expose the official model catalog.
+      // Respect the configured model and verify its availability via a real test turn.
+      if (!(options.localProvider && config.model)) {
+        do {
+          const page = await request('model/list', { limit: 100, ...(cursor ? { cursor } : {}) });
+          catalog.push(...(page.data || []));
+          cursor = page.nextCursor;
+        } while (cursor && catalog.length < 500);
+      }
+      const model = options.localProvider && config.model ? config.model : chooseModel(config.model, catalog);
       if (!model) throw new Error('本机 Codex 未返回可用模型，请检查账号权限。');
       const selected = catalog.find(item => (item.model ?? item.id) === model);
       const supported = (selected?.supportedReasoningEfforts || []).map(item => item.reasoningEffort ?? item);
       // A logging / lookup assistant should use a low-latency effort when available.
-      const effort = supported.includes('low') ? 'low' : undefined;
+      const effort = options.localProvider ? config.model_reasoning_effort ?? undefined : supported.includes('low') ? 'low' : undefined;
       return { config, model, effort, skills: (data || []).flatMap(entry => entry.skills || []) };
     }
     if (options?.remote) {
       const account = await request('account/read', { refreshToken: false });
-      if (!account.account) throw new Error('本机 Codex 登录已失效，请重新登录。');
+      if (!account.account && !options.localProvider) throw new Error('本机 Codex 登录已失效，请重新登录。');
       const { config } = await request('config/read', { includeLayers: false, cwd });
+      if (!options.localProvider && options.remote && !isOfficialProvider(config, env)) throw new Error('本机 Codex 使用自定义模型服务，请重新检测。');
+      if (options.provider && config.model_provider !== options.provider) throw new Error('本机 Codex 模型服务已变更，请重新检测。');
+      if (options.providerFingerprint && providerFingerprint(config, env) !== options.providerFingerprint) throw new Error('本机 Codex 代理配置已变更，请重新检测。');
       if ((options?.imageOnly ? options.imageDisabled : [...requiredDisabled, ...options.hooks])
             .some(name => config.features?.[name] !== false) ||
           (options?.imageOnly && (config.features?.image_generation !== true ||
@@ -296,6 +307,8 @@ async function runServer(binary, cwd, env, inputs, options) {
           const detail = String(turn.error?.message || '');
           if (/model_not_found|model_not_in_accessible_catalog|model is not supported/i.test(detail))
             throw new Error('Codex 当前账号不支持所选模型，请检查模型权限。');
+          if (/401|403|unauthorized|forbidden|invalid.api.key|authentication/i.test(detail))
+            throw new Error('Codex 模型服务认证失败，请检查代理/API Key 配置。');
           if (/rate_limit|usage_limit|quota|insufficient_quota|usage limit/i.test(detail))
             throw new Error('Codex 额度不足或触发限流，请稍后再试。');
           throw new Error('Codex 未完成回复（' + turn.status + '），请重试。');
@@ -333,12 +346,53 @@ export function codexDirectory() {
   return join(process.env.LOCALAPPDATA || homedir(), 'LoopBodyDesktopPoC', 'codex');
 }
 
-function codexEnvironment(home) {
+export function codexEnvironment(home) {
   return {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) =>
       /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|APPDATA|LOCALAPPDATA|USERPROFILE|HOME|PROGRAMDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|SYSTEMDRIVE|HOMEDRIVE|HOMEPATH)$/i.test(name))),
     CODEX_HOME: home,
   };
+}
+
+// Only selected provider credentials enter the restricted child environment. Never
+// inherit arbitrary variables, LoopBody credentials or process-injection settings.
+export function providerEnvironment(config, env, source = process.env) {
+  const selected = config.model_provider || 'openai';
+  const declared = config.model_providers?.[selected]?.env_key;
+  const allowed = ['OPENAI_BASE_URL', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'];
+  if (!declared) allowed.push('OPENAI_API_KEY', 'CODEX_API_KEY');
+  if (declared && /^[A-Za-z_][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)$/i.test(declared)
+      && !/^(?:LOOPBODY|LOOP_BODY|CODEX_HOME|NODE_|LD_|DYLD_)/i.test(declared)) allowed.push(declared);
+  for (const key of allowed) {
+    const actual = Object.keys(source).find(name => name.toUpperCase() === key.toUpperCase());
+    if (actual && source[actual]) env[key] = source[actual];
+  }
+  return env;
+}
+
+export function providerFingerprint(config, env) {
+  const provider = config.model_provider || 'openai';
+  const p = config.model_providers?.[provider] || {};
+  return createHash('sha256').update(JSON.stringify([provider, p.base_url, p.env_key, p.wire_api,
+    p.requires_openai_auth, config.openai_base_url, config.chatgpt_base_url, env.OPENAI_BASE_URL,
+    env.HTTP_PROXY, env.HTTPS_PROXY, env.ALL_PROXY, env.NO_PROXY])).digest('hex');
+}
+
+export function isOfficialProvider(config, env = {}) {
+  if ((config.model_provider || 'openai') !== 'openai' || config.model_providers?.openai) return false;
+  const urls = [config.openai_base_url, config.chatgpt_base_url, env.OPENAI_BASE_URL].filter(Boolean);
+  return urls.every(value => {
+    try {
+      const u = new URL(value);
+      return u.protocol === 'https:' && !u.username && !u.password &&
+        ['api.openai.com', 'chatgpt.com'].includes(u.hostname) && (!u.port || u.port === '443');
+    } catch { return false; }
+  });
+}
+
+function configuredHome(value) {
+  if (value && (typeof value !== 'string' || !isAbsolute(value))) throw new Error('本机 Codex 配置目录必须是绝对路径。');
+  return value ? resolve(value) : localHome();
 }
 
 async function localCodexCommand(binary, args, { cwd, env, signal }) {
@@ -352,8 +406,14 @@ async function localCodexCommand(binary, args, { cwd, env, signal }) {
   return { code, raw };
 }
 
-export async function desktopCodexAuth(binary) {
-  const home = localHome();
+export async function desktopCodexAuth(binary, { localProvider = false, home: chosenHome, providerFingerprint: expected } = {}) {
+  const home = configuredHome(chosenHome);
+  // API-key providers need not have a ChatGPT login. Actual connection is
+  // validated with the selected provider during detection, not by login status.
+  if (localProvider) {
+    if (!(await stat(home).catch(() => null))?.isDirectory()) throw new Error('本机 Codex 配置目录不存在。');
+    return { home, localProvider: true, providerFingerprint: expected };
+  }
   try {
     const { code } = await localCodexCommand(binary, ['login', 'status'], {
       cwd: tmpdir(), env: codexEnvironment(home),
@@ -365,22 +425,36 @@ export async function desktopCodexAuth(binary) {
   return null;
 }
 
-async function prepareDesktop(binary, cwd, env, { signal, requireLogin, mcp, imageOnly = false }) {
+async function prepareDesktop(binary, cwd, env, { signal, requireLogin, mcp, imageOnly = false, localProvider = false, providerFingerprint: expected }) {
   const localCommand = args => localCodexCommand(binary, args, { cwd, env, signal });
-  if (requireLogin && (await localCommand(['login', 'status'])).code !== 0)
+  if (requireLogin && !localProvider && (await localCommand(['login', 'status'])).code !== 0)
     throw new Error('请先在终端执行 codex login。');
   const { code, raw } = await localCommand(['features', 'list']);
   const features = new Set(raw.split(/\r?\n/).map(line => line.trim().split(/\s+/)[0]));
   if (code !== 0 || requiredDisabled.some(name => !features.has(name)) || !hookFlags(features).length)
     throw new Error('本机 Codex 版本不支持安全连接，请升级 CLI。');
+  if (imageOnly && localProvider) throw new Error('本机 Codex 第三方模型服务未验证生图能力，请选择官方模式。');
   if (imageOnly && (!features.has('image_generation') || mcp))
     throw new Error('本机 Codex 版本不支持独立生图，请升级 CLI。');
   const discoveryDisabled = imageOnly ? [...imageDisabled(features), 'image_generation']
     : [...requiredDisabled, ...hookFlags(features)];
+  const discoveryArgs = [...discoveryDisabled.flatMap(name => ['--disable', name]), ...restrictedConfig];
+  let provider = 'openai';
+  let fingerprint;
+  const original = await runServer(binary, cwd, env, [], { configOnly: true, signal, args: discoveryArgs });
+  if (!localProvider && !isOfficialProvider(original, process.env))
+    throw new Error('本机 Codex 使用自定义模型服务，请勾选使用本机配置的模型服务后重新检测。');
+  if (localProvider) {
+    provider = original.model_provider || 'openai';
+    providerEnvironment(original, env);
+    fingerprint = providerFingerprint(original, env);
+    if (expected && expected !== fingerprint) throw new Error('本机 Codex 代理配置已变更，请重新检测。');
+  }
   const { config, skills, model, effort } = await runServer(binary, cwd, env, [], {
-    discover: true, signal,
-    args: [...discoveryDisabled.flatMap(name => ['--disable', name]), ...restrictedConfig],
+    discover: true, signal, localProvider,
+    args: [...discoveryArgs, ...flag('model_provider', quoted(provider))],
   });
+  if (localProvider && providerFingerprint(config, env) !== fingerprint) throw new Error('本机 Codex 代理配置已变更，请重新检测。');
   let integration;
   if (mcp) {
     const url = mcp.url ? new URL(mcp.url) : new URL('mcp/desktop', mcp.site.replace(/\/+$/, '') + '/');
@@ -388,7 +462,7 @@ async function prepareDesktop(binary, cwd, env, { signal, requireLogin, mcp, ima
     integration = { name: 'loopbody_' + randomUUID().replaceAll('-', ''), url: url.href };
     env.LOOPBODY_MCP_TOKEN = mcp.token;
   }
-  return { remote: true, args: sessionArgs(features, config, skills, integration, model, effort, { imageOnly }),
+  return { remote: true, localProvider, provider, providerFingerprint: fingerprint, args: sessionArgs(features, config, skills, integration, model, effort, { imageOnly, provider }),
     mcp: integration, model, hooks: hookFlags(features), effort,
     ...(imageOnly ? {imageOnly: true, imageDisabled: imageDisabled(features)} : {}) };
 }
@@ -406,11 +480,12 @@ async function inputForJob(cwd, job) {
   return { input, photo };
 }
 
-export async function desktopTurn(binary, job, { signal, schema, instruction, requireLogin = false, home = localHome(), mcp, onDelta, onProgress, plain = false } = {}) {
+export async function desktopTurn(binary, job, { signal, schema, instruction, requireLogin = false, home = localHome(), mcp, onDelta, onProgress, plain = false, localProvider = false, providerFingerprint: expected, onProvider } = {}) {
   const env = codexEnvironment(home);
   const cwd = await mkdtemp(join(tmpdir(), 'loopbody-desktop-poc-'));
   try {
-    const options = await prepareDesktop(binary, cwd, env, { signal, requireLogin, mcp });
+    const options = await prepareDesktop(binary, cwd, env, { signal, requireLogin, mcp, localProvider, providerFingerprint: expected });
+    onProvider?.(options.providerFingerprint);
     const { input } = await inputForJob(cwd, job);
     const [result] = await runServer(binary, cwd, env, job ? [input] : [], {
       ...options, signal, schema, instruction, onDelta, onProgress, plain,
@@ -423,7 +498,8 @@ export async function desktopTurn(binary, job, { signal, schema, instruction, re
 
 // Dedicated ephemeral one-shot runtime; never reuses the warm record thread or
 // its MCP token. Output is read only from an actual scoped imageGeneration event.
-export async function probeDesktopImageCapability(binary, { signal, home = localHome() } = {}) {
+export async function probeDesktopImageCapability(binary, { signal, home = localHome(), localProvider = false } = {}) {
+  if (localProvider) return { ready: false, reason: '第三方服务未验证原生生图能力' };
   const env = codexEnvironment(home);
   const cwd = await mkdtemp(join(tmpdir(), 'loopbody-image-probe-'));
   try {
@@ -436,7 +512,8 @@ export async function probeDesktopImageCapability(binary, { signal, home = local
   }
 }
 
-export async function desktopGenerateExerciseImage(binary, job, { signal, home = localHome(), onProgress } = {}) {
+export async function desktopGenerateExerciseImage(binary, job, { signal, home = localHome(), onProgress, localProvider = false } = {}) {
+  if (localProvider) throw new Error('本机 Codex 第三方模型服务未验证生图能力，请选择官方模式。');
   const prepared = prepareExerciseImageJob(job);
   if (signal?.aborted) throw new Error('Codex 生图已取消。');
   const env = codexEnvironment(home);
@@ -469,7 +546,7 @@ export const RECORD_INSTRUCTIONS = '你是 LoopBody 健身饮食助手，只使�
 // The connector owns one warm App Server and ephemeral thread per connected device.
 // Its private relay keeps the permanent MCP URL stable and binds each tool call to
 // the current NAS job; no credential is sent to the model or stored in chat history.
-export async function createDesktopRuntime(binary, { site, token, home = localHome(), signal, onStage } = {}) {
+export async function createDesktopRuntime(binary, { site, token, home = localHome(), signal, onStage, localProvider = false, providerFingerprint: expected } = {}) {
   const env = codexEnvironment(home);
   const cwd = await mkdtemp(join(tmpdir(), 'loopbody-desktop-session-'));
   let relay;
@@ -488,7 +565,7 @@ export async function createDesktopRuntime(binary, { site, token, home = localHo
     onStage?.('检查本机 CLI 与模型');
     relay = await createMcpRelay({ site, token, signal });
     const options = await prepareDesktop(binary, cwd, env, {
-      signal, requireLogin: true, mcp: { url: relay.url, token: relay.secret },
+      signal, requireLogin: true, localProvider, providerFingerprint: expected, mcp: { url: relay.url, token: relay.secret },
     });
     onStage?.('初始化常驻 Codex 会话与 MCP');
     runtime = await runServer(binary, cwd, env, [], {
