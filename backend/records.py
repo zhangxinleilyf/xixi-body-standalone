@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from . import repo
 from .db import connection
-from .cardio import valid_metrics_shape, GROUPS
+from .cardio import valid_metrics_shape
 
 MEALS = ("breakfast", "lunch", "dinner", "snack")
 UNITS = ("g", "ml", "serving")
@@ -92,8 +92,10 @@ def valid_record(kind, data):
             and optional(item.get("inclinePercent"), 0, 30)
             and optional(item.get("speedKmh"), 0.1, 30)
             and valid_metrics_shape(item.get("cardioMetrics"))
-            and (item.get("inclinePercent") is None and item.get("speedKmh") is None and item.get("cardioMetrics") is None or item["name"].strip() in GROUPS)
-            and listed(item.get("sets"), 100) and all(valid_set(entry) for entry in item["sets"])
+            and listed(item.get("sets"), 100) and all(
+                valid_set(entry) and not any(entry.get(key) is not None for key in
+                    ("cardioMetrics","durationMinutes","inclinePercent","speedKmh"))
+                for entry in item["sets"])
             for item in exercises
         )
     if kind == "body":

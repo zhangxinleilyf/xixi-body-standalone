@@ -37,7 +37,7 @@ class CardioRecord(unittest.TestCase):
         day=self.log(speedKmh=7,inclinePercent=15)
         self.assertEqual(day["workouts"][0]["exercises"][0]["sets"][-1]["cardio_estimate_source"],"legacy_met")
         execute("UPDATE exercise SET alias=? WHERE owner_id=? AND name=?", "斜坡步行",self.owner,"爬坡")
-        for fields in ({"name":"斜坡步行","inclinePercent":15},{"inclinePercent":-1},{"speedKmh":-1},{"speedKmh":True},
+        for fields in ({"inclinePercent":-1},{"speedKmh":-1},{"speedKmh":True},
                        {"name":"卧推","muscle":"胸","inclinePercent":15},
                        {"name":"快走","inclinePercent":15},{"name":"跑步机爬坡走","inclinePercent":15},
                        {"name":"跑步","inclinePercent":15}):
@@ -108,3 +108,44 @@ class CardioRecord(unittest.TestCase):
             value,actual=estimate({"name":name,"muscle":"有氧","met":5},metrics,30,65.6)
             self.assertEqual(actual,source)
             self.assertAlmostEqual(value,kcal,delta=1)
+
+
+    def test_registered_alias_is_canonicalized_without_guessing(self):
+        execute("UPDATE exercise SET alias=? WHERE owner_id=? AND name=?", "专用坡走代称", self.owner,"爬坡")
+        args={"date":self.date,"requestId":uuid4().hex,"title":"精确别名","exercises":[
+            {"name":"专用坡走代称","durationMinutes":40,"cardioMetrics":{"speed_kmh":5.3,"incline_percent":15},
+             "sets":[{"weight":0,"reps":1}]}]}
+        result=mcp.run_tool(self.owner,["read","write"],{"name":"log_workout","arguments":args})
+        self.assertFalse(result.get("isError"),result)
+        day=workouts.workout_day(self.owner,self.date)
+        exercise=day["workouts"][0]["exercises"][0]
+        self.assertEqual(exercise["name"],"爬坡")
+        self.assertEqual(exercise["sets"][0]["cardio_estimate_source"],"acsm_walk")
+        # Browser/API path uses the same existing catalogue lookup; it must also resolve a unique alias.
+        records.record(self.owner,"workouts",uuid4().hex,{**args,"title":"API别名"})
+        for unknown in ("专用坡走","未存在动作"):
+            result=mcp.run_tool(self.owner,["read","write"],{"name":"log_workout","arguments":{
+                **args,"requestId":uuid4().hex,"exercises":[{**args["exercises"][0],"name":unknown}]}})
+            self.assertTrue(result.get("isError"))
+            self.assertIsNone(self.conn.execute("SELECT id FROM exercise WHERE owner_id=%s AND name=%s",(self.owner,unknown)).fetchone())
+        execute("UPDATE exercise SET alias=? WHERE owner_id=? AND name=?", "专用坡走代称",self.owner,"快走")
+        result=mcp.run_tool(self.owner,["read","write"],{"name":"log_workout","arguments":{**args,"requestId":uuid4().hex}})
+        self.assertTrue(result.get("isError"))
+
+
+    def test_unknown_or_wrong_group_rolls_back_normal_record(self):
+        from fastapi import HTTPException
+        for name in ("未存在的有氧","卧推"):
+            args={"date":self.date,"title":"回滚-"+name,"exercises":[
+                {"name":name,"muscle":"有氧","durationMinutes":40,"cardioMetrics":{"speed_kmh":5.3,"incline_percent":15},
+                 "sets":[{"weight":0,"reps":1}]}]}
+            with self.assertRaises(HTTPException):
+                records.record(self.owner,"workouts",uuid4().hex,args)
+            self.assertIsNone(self.conn.execute("SELECT id FROM workout WHERE owner_id=%s AND title=%s",(self.owner,args["title"])).fetchone())
+        self.assertIsNone(self.conn.execute("SELECT id FROM exercise WHERE owner_id=%s AND name=%s",(self.owner,"未存在的有氧")).fetchone())
+
+
+    def test_nested_metrics_not_silently_dropped(self):
+        data={"date":self.date,"title":"nested","exercises":[
+            {"name":"爬坡","sets":[{"weight":0,"reps":1,"cardioMetrics":{"speed_kmh":5.3}}]}]}
+        self.assertFalse(records.valid_record("workouts",data))

@@ -56,8 +56,8 @@ def parameters(item, exercise):
     if supplied is None and grade is None and speed is None:
         return None
     group=cardio_group(exercise["name"],exercise["muscle"])
-    if not group or (item.get("name",exercise["name"]) or "").strip()!=exercise["name"]:
-        raise HTTPException(422,"有氧结构化参数必须使用受支持的完整动作名称")
+    if not group:
+        raise HTTPException(422,"有氧结构化参数必须对应受支持的已解析动作")
     if not valid_metrics_shape(supplied):
         raise HTTPException(422,"有氧参数无效，请检查单位及范围")
     result={k:v for k,v in (supplied or {}).items() if v is not None}
