@@ -60,13 +60,13 @@ try{
  const strength=await evaluate("document.querySelectorAll('.exercise')[1].innerText");
  assert.match(strength,/重量/);assert.match(strength,/次数/);assert.match(strength,/e1RM/);
  for(const [i,metric] of [[2,'120 W'],[3,'25 m']]){const content=await evaluate("document.querySelectorAll('.exercise')["+i+"].innerText");assert.ok(content.includes(metric));assert.doesNotMatch(content,/重量|e1RM|组/);}
- await evaluate("document.querySelectorAll('.exercise')[0].querySelectorAll('.cardio-log-segment button')[1].click()");
+ await evaluate("document.querySelectorAll('.exercise')[0].querySelectorAll('.cardio-log-segment button[aria-label^=编辑]')[1].click()");
  await waitFor("Boolean(document.querySelector('dialog input[name=cardio_incline_percent]'))");
  assert.equal(await evaluate("document.querySelector('dialog input[name=durationMinutes]').value"),'');
  assert.equal(await evaluate("document.querySelector('dialog input[name=cardio_incline_percent]').value"),'');
  assert.equal(await evaluate("Boolean(document.querySelector('dialog input[name=weight0]'))"),false);
  await evaluate("document.querySelector('dialog button[aria-label=关闭]').click()");
- await evaluate("document.querySelectorAll('.exercise')[0].querySelectorAll('.cardio-log-segment button')[0].click()");
+ await evaluate("document.querySelectorAll('.exercise')[0].querySelectorAll('.cardio-log-segment button[aria-label^=编辑]')[0].click()");
  await waitFor("Boolean(document.querySelector('dialog input[name=cardio_speed_kmh]'))");
  assert.equal(await evaluate("document.querySelector('dialog input[name=durationMinutes]').value"),'40');
  assert.equal(await evaluate("document.querySelector('dialog input[name=cardio_incline_percent]').value"),'15');

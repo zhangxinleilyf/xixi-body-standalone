@@ -268,6 +268,19 @@ export function Kpi({ label, value, unit, note }) {
   </div>;
 }
 
+function RecordSetActions({ex,workout,set,index,cardio=false}) {
+  const {open}=useApp();
+  const label='第 '+(index+1)+(cardio?' 段':' 组');
+  return <div className="record-set-actions">
+    <IconButton label={'编辑'+label} size={16} icon={PencilLine} onClick={()=>open('set',{workout,ex,set})}/>
+    <IconButton label={'删除'+label} size={16} icon={Trash2} onClick={()=>open('confirm',{
+      title:'删除'+(cardio?'这段有氧记录？':'这一组训练记录？'),
+      text:'仅删除「'+ex.name+'」'+label+'记录。其他组、动作及本次训练均保留，此操作无法撤销。',
+      action:()=>request('/sets/'+set.id,{method:'DELETE',data:{}})
+    })}/>
+  </div>;
+}
+
 function CardioLog({ ex, workout }) {
   const { user, open } = useApp();
   const {segments,minutes,incomplete}=cardioSegments(ex);
@@ -277,7 +290,7 @@ function CardioLog({ ex, workout }) {
       <div className="cardio-log-segment-head">
         <div><small>第 {i+1} 段</small><b>{minutes==null?'时长未记录':fmt(minutes)+' 分钟'}</b></div>
         {set.cardio_net_kcal!=null && <small>净消耗约 {fmt(set.cardio_net_kcal,0)} kcal</small>}
-        {!user.readOnly&&<IconButton label={'编辑第 '+(i+1)+' 段'} size={16} icon={PencilLine} onClick={()=>open('set',{workout,ex,set})}/>}
+        {!user.readOnly&&<RecordSetActions {...{ex,workout,set,index:i,cardio:true}}/>}
       </div>
       {!!values.length && <div className="cardio-log-values">{values.map(({key,label,value,unit})=>
         <span key={key}><small>{label}</small><b>{typeof value==='number'?fmt(value,key==='distance_km'?3:1):value}{unit?' '+unit:''}</b></span>)}</div>}
@@ -315,7 +328,7 @@ function Exercise({ ex, workout }) {
       <tbody>{ex.sets.map((set, i) => <tr key={set.id}>
         <td>{i + 1}</td><td>{set.bodyweight_kg != null ? set.bodyweight_kg + ' + ' : ''}{set.weight_kg}</td>
         <td>{set.reps}</td><td>{set.rpe ?? '—'}</td><td>{fmt(set.effective_kg * (1 + Math.min(set.reps, 10) / 30))}</td>
-        {!user.readOnly && <td><IconButton label={'编辑第 ' + (i + 1) + ' 组'} size={16} icon={PencilLine} onClick={() => open('set', { workout, ex, set })}/></td>}
+        {!user.readOnly && <td><RecordSetActions {...{ex,workout,set,index:i}}/></td>}
       </tr>)}</tbody>
     </table>}
   </div>;
