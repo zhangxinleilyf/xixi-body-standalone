@@ -95,7 +95,9 @@ class CatalogIntegration(unittest.TestCase):
             exercise = {"name": "测试肩推" + suffix, "requestId": uuid4().hex, "muscle": "肩",
                         "equipment": "哑铃", "primary_muscles": ["front_delts"], "secondary_muscles": ["triceps"]}
             self.assertEqual(client.post(panel + "/exercises", json=exercise, headers=sessions[owner, 1]).status_code, 403)
-            created = call("add_exercise", exercise)["structuredContent"]
+            self.assertTrue(call("add_exercise", exercise)["isError"])
+            lookup=call("search_exercises", {"query":exercise["name"]})["structuredContent"]
+            created = call("add_exercise", {**exercise,"confirmed":True,"createPlanToken":lookup["createPlanToken"]})["structuredContent"]
             self.assertTrue(created["added"])
             self.assertIsNone(created["item"]["met"])
             replay = client.post(panel + "/exercises", json=exercise, headers=headers)

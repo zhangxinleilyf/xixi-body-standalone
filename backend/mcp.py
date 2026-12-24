@@ -139,6 +139,21 @@ class WorkoutExerciseReplacementApply(WorkoutExerciseReplacement):
         description="先调用 preview_workout_exercise_replacement 获取；该预览范围须经用户确认")]
 
 
+class ExerciseSearch(Input):
+    query: NAME
+    limit: Annotated[int, Field(ge=1, le=20)] = 8
+
+
+class MCPFoodCreate(FoodInput):
+    confirmed: Literal[True] | None = None
+    createPlanToken: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
+class MCPExerciseCreate(ExerciseInput):
+    confirmed: Literal[True] | None = None
+    createPlanToken: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
 class PersonalCatalogPreview(Input):
     library: Literal["food", "exercise"]
     name: NAME
@@ -196,18 +211,20 @@ class LibraryImage(Input):
 
 
 TOOLS = {
+    "search_foods": (ExerciseSearch, None, "新增食物或补图前查询公共和本人食物库；精确名称/别名与近似候选分开并注明来源、每100g营养或未知。品牌/做法近似不等于同款，先让用户选择；明确要求自建后才使用 createPlanToken 与 confirmed=true。"),
+    "search_exercises": (ExerciseSearch, None, "记录训练、新增动作、补图前优先查询公共及本人动作库：精确完整名称或别名，返回近似候选及原因。近似项不可自动代替；须由用户选择。无精确项且用户确认无合适候选并授权新建后，使用返回的 createPlanToken 和 confirmed=true 创建个人动作。"),
     "preview_personal_catalog_delete": (PersonalCatalogPreview, None, "只读预览本人创建的非公共动作或食物按精确名称软归档的影响；保留所有历史训练和饮食记录。返回短期 planToken，先展示给用户并取得明确确认后才可应用。"),
     "delete_personal_exercise": (PersonalCatalogDelete, "catalog_delete", "仅软归档本人创建的私有动作，禁止归档公共、引用导入、他人动作。调用前必须预览并取得用户明确确认，提交相同名称及 planToken，confirmed=true。绝不删除训练历史。"),
     "delete_personal_food": (PersonalCatalogDelete, "catalog_delete", "仅软归档本人创建的私有食物，禁止归档公共及他人食物。调用前必须预览并取得用户明确确认，提交相同名称及 planToken，confirmed=true。绝不删除饮食历史。"),
-    "add_food": (FoodInput, "food_library", "为当前账号新增食物库条目（不是饮食记录）。热量 kcal 和碳水、蛋白、脂肪均为每100g参考值，准确提供，不能把未知填0；可选别名、每份克重和来源。重复名称或别名不覆盖，重试复用 requestId。"),
-    "add_exercise": (ExerciseInput, "exercise_library", "为当前账号新增动作库条目（不记录训练组），指定名称、部位、器械及主/辅肌群 ID（有氧可明确空，辅助可省略），MET 可省略待补；重复名称或别名不覆盖，重试复用 requestId。"),
+    "add_food": (MCPFoodCreate, "food_library", "仅在 search_foods 无精确项且用户看过候选、明确同意自建时新增本人食物（不是饮食记录）；confirmed=true、createPlanToken 必填。热量 kcal 和碳水、蛋白、脂肪均为每100g参考值，准确提供，不能把未知填0；可选别名、每份克重和来源。重复名称或别名不覆盖，重试复用 requestId。"),
+    "add_exercise": (MCPExerciseCreate, "exercise_library", "仅在 search_exercises 无精确候选且用户已看过近似候选、明确同意新建本人动作时调用：confirmed=true、createPlanToken。重复项不覆盖，不能为了配图创建动作；重试复用 requestId。"),
     "list_missing_images": (MissingImages, None, "查询当前账号食物库 food 或动作库 exercise 的缺图清单。补图后从 offset=0 重新查。"),
-    "add_library_image": (LibraryImage, "image", "仅为缺图清单中的完整名称补一张图，不覆盖已有图。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
+    "add_library_image": (LibraryImage, "image", "仅为已有缺图清单中的完整名称补一张图，不覆盖已有图，也不得为画图新建动作。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
     "log_meal": (Meal, "meals", "追加用户确认吃过的食物。逐项填写实际份量的钠 sodium_mg（mg）和糖 sugar_g（g），按份量换算标签值，未知时省略。重试复用 requestId。"),
     "update_meal_nutrients": (MealNutrients, "nutrients", "先用 get_day 核对日期和食物记录 ID。按用户确认的总量补录或更正钠（mg）或糖（g），只替换传入项，不新增食物。"),
     "preview_workout_exercise_replacement": (WorkoutExerciseReplacement, None, "只读预览本人历史训练动作替换。必须使用完整动作名称，明确 scope=all 全历史或 date_range 并填起止日期。返回影响组数、训练数、目标动作信息、metadataMismatch、planToken 与阻塞原因；默认阻止器械/MET差异，若用户确认是同义动作，可显式设置 allowMetadataMismatch=true 重新预览；若目标不存在且用户明确需要新建同参数动作，可设置 createTargetIfMissing=true。先向用户说明范围，不修改数据。"),
     "replace_workout_exercise": (WorkoutExerciseReplacementApply, "workout_edit", "替换本人历史训练组的动作名称，不删除或重建训练组，保留原 ID、日期、重量、次数、RPE、备注和时长。必须先调用 preview_workout_exercise_replacement，并在用户已明确授权该范围后提交同样的参数及 planToken。精确匹配，不改公共动作定义或其他账号；允许差异时保留原组有效 MET 与器械，不允许跨部位或自重/负重转换；参数或历史已变化时重新预览，不盲目重试。"),
-    "log_workout": (Workout, "workouts", "追加已完成的训练。重量用千克，开始/结束时间用 Unix 毫秒；实际时长可提供 durationMinutes（分钟），优先按动作填写。"),
+    "log_workout": (Workout, "workouts", "追加已完成的训练，只使用 search_exercises 中精确完整名称或唯一精确别名；缺项或歧义先向用户确认，禁止自动新建。重量千克，时长 durationMinutes 分钟；有氧动作使用 cardioMetrics 中适用的实际参数（速度km/h、坡度%、距离km、配速秒/公里或秒/500米或秒/100米、功率W、时长分钟），每段一组 weight=0/reps=1；未知省略，不猜测。"),
     "get_body_profile": (Input, None, "查询本人的身高、性别、出生日期、活动量、训练目标和目标体重。"),
     "update_body_profile": (ProfileUpdate, "profile", "只更新用户明确指定的档案字段。身高 cm，目标体重 kg，出生日期 YYYY-MM-DD，cut 减脂、maintain 维持、bulk 增肌。实测体重用 log_body_metrics。"),
     "log_body_metrics": (BodyMetrics, "body", "按日期录入实测体重 kg、体脂率 %、腰围 waist、胸围 chest、臂围 arm、臀围 hip、大腿围 thigh（围度均为 cm）。同日仅更新提供的指标。"),
@@ -288,9 +305,18 @@ def tool_service(owner, name, kind, data):
     if name in ("delete_personal_exercise", "delete_personal_food"):
         from .personal_catalog_delete import apply
         return apply(owner, "exercise" if name.endswith("exercise") else "food", data)
-    if name in ("add_food", "add_exercise"):
-        from .catalog import add
-        return add(owner, "food" if name == "add_food" else "exercise", data)
+    if name == "search_foods":
+        from .food_lookup import search
+        return search(owner, **data)
+    if name == "search_exercises":
+        from .exercise_lookup import search
+        return search(owner, **data)
+    if name == "add_exercise":
+        from .exercise_lookup import create_personal
+        return create_personal(owner,data)
+    if name == "add_food":
+        from .food_lookup import create_personal
+        return create_personal(owner, data)
     if name in ("list_missing_images", "add_library_image"):
         from . import library_images
         action = library_images.add if kind else library_images.missing
@@ -298,7 +324,7 @@ def tool_service(owner, name, kind, data):
     if kind:
         from .records import record
 
-        status, saved = record(owner, kind, "mcp:" + data.pop("requestId"), data)
+        status, saved = record(owner, kind, "mcp:" + data.pop("requestId"), data, strict_exercises=kind=="workouts")
         info = {"ok": True, "kind": kind, "date": data["date"], "replayed": status == 200}
         if kind == "meals":
             result = saved["result"]

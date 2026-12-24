@@ -105,7 +105,7 @@ def valid_record(kind, data):
     return type(data.get("ml")) is int and number(data["ml"], 0, 30000) and data.get("mode", "add") in ("add", "set")
 
 
-def record(owner, kind, key, data):
+def record(owner, kind, key, data, *, strict_exercises=False):
     if kind not in ("meals", "workouts", "body", "water"):
         raise HTTPException(404, "未找到接口")
     if not text(key, 128) or not re.fullmatch(r"[-:\w.]+", key, re.ASCII):
@@ -128,7 +128,11 @@ def record(owner, kind, key, data):
         if kind == "meals":
             value = repo.add_meal(owner, {**data, "source": "standalone", "sessionId": "standalone:" + key})
         elif kind == "workouts":
-            value = repo.log_workout(owner, data)
+            if strict_exercises:
+                from .exercise_lookup import canonicalize_workout
+                value = repo.log_workout(owner, canonicalize_workout(conn,owner,data))
+            else:
+                value = repo.log_workout(owner, data)
         elif kind == "body":
             value = repo.log_body(owner, data["date"], data)
         else:

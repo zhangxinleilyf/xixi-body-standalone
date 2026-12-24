@@ -89,6 +89,8 @@ class ReviewRegressions(unittest.TestCase):
         date = "2025-01-01"
         execute("INSERT INTO body_metric(owner_id,local_date,weight_kg,created_at) VALUES (?,?,70,0)", self.owner, date)
         call = lambda name, args: mcp.run_tool(self.owner,{"read","write"},{"name":name,"arguments":args})
+        execute("INSERT INTO exercise(owner_id,name,muscle,equipment,created_at) VALUES (?,?,?,?,0)",self.owner,"Incline walk","有氧","跑步机")
+        self.add_exercise("Untimed exercise")
         exercise = {"name":"Incline walk","muscle":"有氧","equipment":"跑步机","sets":[{"weight":0,"reps":1}],"durationMinutes":40}
         args = {"date":date,"requestId":"review-duration","title":"Cardio","exercises":[exercise]}
         self.assertFalse(call("log_workout",args).get("isError",False))

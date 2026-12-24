@@ -240,9 +240,12 @@ class DesktopIntegration(unittest.TestCase):
             self.assertEqual(post("/poll", {}, bearer)["job"]["id"], catalog_job["id"])
             food = {"name": "测试资料库" + uuid4().hex, "requestId": "first", "kcal": 100,
                     "carbs": 10, "protein": 10, "fat": 2}
-            added = tool("add_food", food, job_id=catalog_job["id"])["structuredContent"]
+            self.assertTrue(tool("add_food", food, job_id=catalog_job["id"])["isError"])
+            lookup=tool("search_foods", {"query":food["name"]}, job_id=catalog_job["id"])["structuredContent"]
+            approved_food={**food,"confirmed":True,"createPlanToken":lookup["createPlanToken"]}
+            added = tool("add_food", approved_food, job_id=catalog_job["id"])["structuredContent"]
             self.assertTrue(added["added"])
-            self.assertTrue(tool("add_food", {**food, "requestId": "retry"}, job_id=catalog_job["id"])
+            self.assertTrue(tool("add_food", {**approved_food, "requestId": "retry"}, job_id=catalog_job["id"])
                             ["structuredContent"]["replayed"])
             saved = post("/results/" + catalog_job["id"], {"viaMcp": True, "reply": "已新增食物库"}, bearer)
             self.assertEqual(saved["receipt"]["kind"], "food_library")

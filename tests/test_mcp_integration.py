@@ -78,6 +78,9 @@ class McpIntegration(unittest.TestCase):
             self.assertEqual((item['sodium_mg'], item['sugar_g'], item['kcal']), (105, 6.2, 108))
             # Actual authenticated HTTP MCP path: preview with read scope, then apply with write scope.
             source_name, target_name = '测试站姿侧平举', '测试侧平举'
+            with db.connection() as conn:
+                for name in (source_name,target_name):
+                    conn.execute("INSERT INTO exercise(owner_id,name,muscle,equipment,created_at) VALUES ('master',%s,'肩','哑铃',0)",(name,))
             workout = {'date':args['date'], 'requestId':uuid4().hex, 'title':'测试历史替换',
                        'exercises':[{'name':source_name,'muscle':'肩','equipment':'哑铃',
                                      'sets':[{'weight':15,'reps':10,'rpe':8}]},
