@@ -220,7 +220,7 @@ def workout_day(owner, date):
     for workout, items in batches:
         grouped = {}
         for item in sorted(items, key=lambda row: (row["name"], row["set_index"])):
-            item.pop("note")
+            # Preserve original cardio notes; unknown metrics remain unknown.
             item["duration_minutes"] = item.pop("extra_minutes")
             exercise = grouped.setdefault(item["name"], {
                 **{key: item[key] for key in ("exercise_id", "name", "muscle", "equipment", "met", "public_exercise_id")},
@@ -342,8 +342,15 @@ def fix_workout_set(owner, data):
         execute("DELETE FROM workout_set WHERE id=?", set_id)
     else:
         if any(key in data for key in ("inclinePercent","speedKmh","durationMinutes","cardioMetrics")):
-            if not cardio_group(item["name"],item["muscle"]):
-                raise HTTPException(422,"仅支持指定有氧动作的分段参数")
+            group=cardio_group(item["name"],item["muscle"])
+            if not group:
+                if item["muscle"]!="有氧" or any(key in data for key in ("inclinePercent","speedKmh","cardioMetrics")):
+                    raise HTTPException(422,"仅支持指定有氧动作的分段参数")
+                # Other historical aerobic actions can still edit actual duration without fabricating a metric group.
+                if item["cardio_metrics"] is not None or item["cardio_net_kcal"] is not None:
+                    raise HTTPException(409,"历史有氧参数已冻结，不能按其他动作重新计算")
+                execute("UPDATE workout_set SET extra_minutes=? WHERE id=?",data.get("durationMinutes"),set_id)
+                return {"ok":True,"day":workout_day(owner,item["local_date"])}
             values=dict(item["cardio_metrics"] or {})
             for key,column in (("incline_percent","incline_percent"),("speed_kmh","speed_kmh")):
                 if item[column] is not None: values.setdefault(key,item[column])
@@ -356,15 +363,20 @@ def fix_workout_set(owner, data):
                     if data[field] is None: values.pop(key,None)
                     else: values[key]=data[field]
             duration=data.get("durationMinutes",item["extra_minutes"])
+            if any(key in data and data[key] is not None and data[key] != item[column]
+                   for key,column in (("weight","weight_kg"),("reps","reps"))):
+                raise HTTPException(422,"编辑有氧参数不能修改原始负重或次数")
             metrics=parameters({"cardioMetrics":values,"durationMinutes":duration if duration else None,
-                   "sets":[{"weight": data.get("weight", item["weight_kg"]), "reps":data.get("reps",item["reps"]),
-                            "warmup":bool(item["is_warmup"])}]},item)
+                   "sets":[{"weight":0,"reps":1,"warmup":bool(item["is_warmup"])}]},item)
             snapshot_weight=item["cardio_weight_kg"]
             if snapshot_weight is None:
                 measured=one("""SELECT weight_kg FROM body_metric WHERE owner_id=? AND local_date<=?
                     AND weight_kg BETWEEN 20 AND 500 ORDER BY local_date DESC LIMIT 1""",owner,item["local_date"])
                 snapshot_weight=measured["weight_kg"] if measured else None
             snapshot,source=estimate(item,metrics,duration,snapshot_weight)
+            # Old records may have a legacy load value; never interpret it as unloaded ACSM walking.
+            if item["weight_kg"] or item["bodyweight_kg"]:
+                snapshot,source=estimate({**item,"name":""},metrics,duration,snapshot_weight)
             execute("""UPDATE workout_set SET incline_percent=?,speed_kmh=?,extra_minutes=?,cardio_weight_kg=?,cardio_net_kcal=?,
                   cardio_metrics=?,cardio_estimate_source=? WHERE id=?""",metrics.get("incline_percent"),metrics.get("speed_kmh") if (metrics.get("speed_kmh") or 0)<=12 else None,
                   duration,snapshot_weight,snapshot,Jsonb(metrics),source,set_id)

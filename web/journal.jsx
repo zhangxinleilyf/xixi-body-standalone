@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { useApp, useData, today, shortDate, shift, weekday, pct, fmt, mealNames, unitNames, request } from './api';
 import { Button, Heading, IconButton, Load, LinkButton, Empty, Thumb } from './ui';
+import { cardioSegments } from './cardio-log';
 
 function DateBar() {
   const { page, date, go, open, user } = useApp();
@@ -213,8 +214,8 @@ function SessionSummary({ day }) {
     <div className="card-head"><h2>训练记录</h2><LinkButton onClick={() => go('training')}>训练日志</LinkButton></div>
     <div className="row">
       <div className="tile"><Dumbbell size={22}/></div>
-      <div className="grow"><b>{day.burn?.sets ? day.burn.sets + ' 组训练' : '暂无训练记录'}</b>
-        <small>{day.burn?.sets ? '约 ' + day.burn.minutes + ' 分钟' + (day.burn.estimatedDuration ? '（含估算）' : '') + (day.burn.kcal != null ? ' · 净消耗约 ' + day.burn.kcal + ' kcal' : '') : '记录动作、重量和次数'}</small>
+      <div className="grow"><b>{day.burn?.sets ? day.burn.sets + ' 条训练记录' : '暂无训练记录'}</b>
+        <small>{day.burn?.sets ? '约 ' + day.burn.minutes + ' 分钟' + (day.burn.estimatedDuration ? '（含估算）' : '') + (day.burn.kcal != null ? ' · 净消耗约 ' + day.burn.kcal + ' kcal' : '') : '记录力量或有氧训练'}</small>
       </div>
       {!user.readOnly && <IconButton icon={Plus} label="添加训练" onClick={() => open('training')}/>}
     </div>
@@ -266,32 +267,55 @@ export function Kpi({ label, value, unit, note }) {
   </div>;
 }
 
+function CardioLog({ ex, workout }) {
+  const { user, open } = useApp();
+  const {segments,minutes,incomplete}=cardioSegments(ex);
+  return <div className="cardio-log-segments" aria-label={ex.name+'有氧分段记录'}>
+    <div className="cardio-log-mobile-summary"><b>{minutes==null?'时长未记录':fmt(minutes)+' 分钟'+(incomplete?'（部分）':'')}</b>{ex.burn!=null&&<small>估算净消耗 {fmt(ex.burn,0)} kcal</small>}</div>
+    {segments.map(({set,values,minutes},i)=><div className="cardio-log-segment" key={set.id}>
+      <div className="cardio-log-segment-head">
+        <div><small>第 {i+1} 段</small><b>{minutes==null?'时长未记录':fmt(minutes)+' 分钟'}</b></div>
+        {set.cardio_net_kcal!=null && <small>净消耗约 {fmt(set.cardio_net_kcal,0)} kcal</small>}
+        {!user.readOnly&&<IconButton label={'编辑第 '+(i+1)+' 段'} size={16} icon={PencilLine} onClick={()=>open('set',{workout,ex,set})}/>}
+      </div>
+      {!!values.length && <div className="cardio-log-values">{values.map(({key,label,value,unit})=>
+        <span key={key}><small>{label}</small><b>{typeof value==='number'?fmt(value,key==='distance_km'?3:1):value}{unit?' '+unit:''}</b></span>)}</div>}
+      {!values.length&&<small className="hint">暂无专项参数记录</small>}
+      {set.note&&<p className="hint cardio-log-note">{set.note}</p>}
+    </div>)}
+  </div>;
+}
+
 function Exercise({ ex, workout }) {
   const { user, open } = useApp();
+  const cardio=ex.muscle==='有氧';
+  const timing=cardio?cardioSegments(ex):null;
   return <div className="exercise">
     <div className="exercise-head">
       <Thumb src={ex.image} icon={Dumbbell}/>
       <div className="grow">
-        <h3>{ex.name} {ex.isPr && <span className="tag warm"><Trophy size={13}/>新纪录</span>}</h3>
+        <h3>{ex.name} {!cardio && ex.isPr && <span className="tag warm"><Trophy size={13}/>新纪录</span>}</h3>
         <small>{[ex.muscle, ex.equipment, ex.met && 'MET ' + ex.met].filter(Boolean).join(' · ')}</small>
       </div>
-      <div className="ex-volume"><b>{fmt(ex.volume)} kg</b><small>{ex.sets.length} 组{ex.burn ? ' · 约 ' + ex.burn + ' kcal' : ''}</small></div>
+      {cardio? <div className="ex-volume cardio-log-volume"><b>{timing.minutes==null?'时长未记录':fmt(timing.minutes)+' 分钟'+(timing.incomplete?'（部分）':'')}</b>
+        {ex.burn!=null&&<small>估算净消耗 {fmt(ex.burn,0)} kcal</small>}</div>:
+      <div className="ex-volume"><b>{fmt(ex.volume)} kg</b><small>{ex.sets.length} 组{ex.burn ? ' · 约 ' + ex.burn + ' kcal' : ''}</small></div>}
       {!user.readOnly && <div className="exercise-actions">
-        <IconButton label={'为' + ex.name + '加一组'} icon={Plus} onClick={() => open('set', { workout, ex })}/>
+        <IconButton label={'为' + ex.name + (cardio?'添加有氧段':'加一组')} icon={Plus} onClick={() => open('set', { workout, ex })}/>
         {ex.exercise_id != null && <IconButton label={'删除动作 ' + ex.name} icon={Trash2} onClick={() => open('confirm', {
-          title: '删除这个训练动作？', text: '仅移除本次训练中的「' + ex.name + '」及其全部训练组（含热身组）。其他动作、训练和动作库不受影响。此操作无法撤销。',
+          title: '删除这个训练动作？', text: '仅移除本次训练中的「' + ex.name + '」及其全部训练记录。其他动作、训练和动作库不受影响。此操作无法撤销。',
           action: () => request('/workouts/' + workout.id + '/exercises/' + ex.exercise_id, { method: 'DELETE', data: {} })
         })}/>}
       </div>}
     </div>
-    <table className="set-table">
+    {cardio?<CardioLog ex={ex} workout={workout}/>:<table className="set-table">
       <thead><tr><th>组</th><th>重量 (kg)</th><th>次数</th><th>RPE</th><th>e1RM</th>{!user.readOnly && <th>操作</th>}</tr></thead>
       <tbody>{ex.sets.map((set, i) => <tr key={set.id}>
         <td>{i + 1}</td><td>{set.bodyweight_kg != null ? set.bodyweight_kg + ' + ' : ''}{set.weight_kg}</td>
         <td>{set.reps}</td><td>{set.rpe ?? '—'}</td><td>{fmt(set.effective_kg * (1 + Math.min(set.reps, 10) / 30))}</td>
         {!user.readOnly && <td><IconButton label={'编辑第 ' + (i + 1) + ' 组'} size={16} icon={PencilLine} onClick={() => open('set', { workout, ex, set })}/></td>}
       </tr>)}</tbody>
-    </table>
+    </table>}
   </div>;
 }
 
@@ -305,8 +329,8 @@ export function Training() {
     <Load state={state}>{({ workout: day }) => <div className="stack">
       <div className="card columns-4 kpis training-summary">
         <Kpi label="训练次数" value={day.workouts.length} unit="次"/>
-        <Kpi label="有效组数" value={day.sets} unit="组"/>
-        <Kpi label="训练容量" value={fmt(day.volume * 1000)} unit="kg"/>
+        <Kpi label="力量组数" value={day.workouts.flatMap(w=>w.exercises).filter(e=>e.muscle!=='有氧').reduce((n,e)=>n+e.sets.length,0)} unit="组"/>
+        <Kpi label="力量容量" value={fmt(day.workouts.flatMap(w=>w.exercises).filter(e=>e.muscle!=='有氧').reduce((n,e)=>n+e.volume,0))} unit="kg"/>
         <Kpi label="估算消耗" value={fmt(day.burn?.kcal)} unit="kcal"/>
         {photo && <img src={photo} alt=""/>}
       </div>
@@ -320,21 +344,21 @@ export function Training() {
           {!user.readOnly && <div className="row">
             <Button kind="soft" icon={Plus} onClick={() => open('training', { title: w.title })}>添加动作</Button>
             <IconButton icon={Trash2} label="删除本次训练" onClick={() => open('confirm', {
-              title: '删除本次训练？', text: '将移除「' + (w.title || '训练') + '」及其全部训练组。此操作无法撤销。',
+              title: '删除本次训练？', text: '将移除「' + (w.title || '训练') + '」及其全部训练记录。此操作无法撤销。',
               action: () => request('/workouts/' + w.id, { method: 'DELETE', data: {} })
             })}/>
           </div>}
         </div>
         {w.note && <p className="hint">{w.note}</p>}
         {w.exercises.map(ex => <Exercise key={ex.name} ex={ex} workout={w}/>)}
-        {!w.exercises.length && <p className="hint">还没有正式组。</p>}
+        {!w.exercises.length && <p className="hint">还没有训练记录。</p>}
       </section>)}
       <section className="card">
         <div className="card-head"><h2>本周训练部位</h2><LinkButton onClick={() => go('library')}>动作库</LinkButton></div>
-        <div className="inline">{Object.entries(parts).map(([name, count]) => <span key={name} className="tag">{name} · {count} 组</span>)}
+        <div className="inline">{Object.entries(parts).map(([name, count]) => <span key={name} className="tag">{name} · {count} {name==='有氧'?'段':'组'}</span>)}
           {!Object.keys(parts).length && <small>截至所选日期，本周暂无训练。</small>}
         </div>
-        <p className="hint training-note">RPE 表示主观用力程度。e1RM 是根据重量和次数估算的单次最大重量，单位为 kg。</p>
+        <p className="hint training-note">有氧仅展示已记录的专项参数；未录时长或参数不补造。RPE 为主观用力程度，e1RM 仅适用于力量训练。</p>
       </section>
     </div>}</Load>
   </>;

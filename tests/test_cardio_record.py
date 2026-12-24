@@ -149,3 +149,19 @@ class CardioRecord(unittest.TestCase):
         data={"date":self.date,"title":"nested","exercises":[
             {"name":"爬坡","sets":[{"weight":0,"reps":1,"cardioMetrics":{"speed_kmh":5.3}}]}]}
         self.assertFalse(records.valid_record("workouts",data))
+
+    def test_legacy_cardio_segment_edit_keeps_raw_values_and_note(self):
+        data={"date":self.date,"title":"旧爬坡","exercises":[
+            {"name":"爬坡","sets":[{"weight":0,"reps":10,"note":"原备注：旧训练"}]}]}
+        records.record(self.owner,"workouts",uuid4().hex,data)
+        day=workouts.workout_day(self.owner,self.date)
+        item=day["workouts"][0]["exercises"][0]["sets"][0]
+        self.assertEqual(item["note"],"原备注：旧训练")
+        self.assertIsNone(item["duration_minutes"])
+        revised=workouts.fix_workout_set(self.owner,{"id":item["id"],"durationMinutes":40,
+            "cardioMetrics":{"speed_kmh":5.3,"incline_percent":15}})
+        item=revised["day"]["workouts"][0]["exercises"][0]["sets"][0]
+        self.assertEqual((item["reps"],item["weight_kg"],item["note"]),(10,0,"原备注：旧训练"))
+        self.assertEqual(item["cardio_estimate_source"],"acsm_walk")
+        self.assertEqual(item["duration_minutes"],40)
+        self.assertAlmostEqual(item["cardio_net_kcal"],428.8,delta=.1)

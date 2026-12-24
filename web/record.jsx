@@ -279,7 +279,7 @@ export function TrainingForm() {
   const exercises = useData('/exercises');
   const matched = selected ?? exercises.data?.exercises.find(ex => ex.name === name.trim());
   const group = cardioGroup(name.trim(), matched?.muscle);
-  const walking = Boolean(group);
+  const walking = matched?.muscle === '有氧';
   async function save(fields) {
     if (!name.trim()) throw new Error('请输入动作名称');
     const title = fields.title.trim() || '日常训练';
@@ -289,7 +289,7 @@ export function TrainingForm() {
       exercises: [{
         durationMinutes: toNumber(fields.durationMinutes) ?? null,
         name: name.trim(), muscle: exercise?.muscle || (walking ? '有氧' : fields.muscle) || '', equipment: exercise?.equipment || (walking ? '有氧器械' : fields.equipment) || '',
-        ...(walking ? { cardioMetrics: readCardio(fields, group) } : {}),
+        ...(walking && group ? { cardioMetrics: readCardio(fields, group) } : {}),
         sets: walking ? [{ weight: 0, reps: 1 }] : sets.map((_, i) => readSet(fields, i))
       }]
     });
@@ -314,7 +314,7 @@ export function TrainingForm() {
         <Field label="器械" hint="选填"><input name="equipment" maxLength={40} placeholder="例如，哑铃、自重"/></Field>
       </div>}
     {walking ? <div className="stack">
-      <CardioFields key={group} group={group}/>
+      {group&&<CardioFields key={group} group={group}/>}
       <p className="hint">只填真实测量值，未知留空。系统按适用的 ACSM 公式或已发布 MET 估算净热量，档位不等于实际功率；饮食回补规则不变。</p>
     </div> : <div className="stack training-set-editor" ref={editor}>
       <div className="workout-sets">
@@ -327,7 +327,7 @@ export function TrainingForm() {
         setSets([...sets, { id: sets.at(-1).id + 1, ...values }]);
       }}>再加一组</Button>
     </div>}
-    <p className="hint">同日同名训练会合并。自重动作只填额外负重，RPE 为 0 至 10 的主观用力程度。</p>
+    <p className="hint">同日同名训练会合并。{walking?'有氧按实际分段记录。':'自重动作只填额外负重，RPE 为 0 至 10 的主观用力程度。'}</p>
   </FormModal>;
 }
 
@@ -335,12 +335,12 @@ function SetForm() {
   const { modal: { workout, ex, set }, done } = useApp();
   const last = set || ex.sets.at(-1);
   const group = cardioGroup(ex.name, ex.muscle);
-  const walking = Boolean(group);
-  const oldMetrics = {...(set?.cardio_metrics || {}), ...(set?.incline_percent != null ? {incline_percent:set.incline_percent} : {}), ...(set?.speed_kmh != null ? {speed_kmh:set.speed_kmh} : {})};
+  const walking = ex.muscle === '有氧';
+  const oldMetrics = {...(set?.rpe!=null?{rpe:set.rpe}:{}), ...(set?.cardio_metrics || {}), ...(set?.incline_percent != null ? {incline_percent:set.incline_percent} : {}), ...(set?.speed_kmh != null ? {speed_kmh:set.speed_kmh} : {})};
   function walkingFields(fields) {
     const duration = toNumber(fields.durationMinutes) ?? null;
-    const values = readCardio(fields, group);
-    if (!set) return {weight:0,reps:1,durationMinutes:duration,cardioMetrics:values};
+    const values = group?readCardio(fields, group):{};
+    if (!set) return {weight:0,reps:1,durationMinutes:duration,...(group?{cardioMetrics:values}:{})};
     const changes=Object.fromEntries(Object.entries(values).filter(([key,value]) => value !== (oldMetrics[key] ?? null)));
     return {...(duration !== (set.duration_minutes || null) ? {durationMinutes:duration} : {}),
       ...(Object.keys(changes).length ? {cardioMetrics:changes} : {})};
@@ -349,14 +349,14 @@ function SetForm() {
     await request(set ? '/sets/' + set.id : '/sets', {
       method: set ? 'PATCH' : 'POST', data: { ...(walking ? walkingFields(fields) : readSet(fields, 0)), workoutId: workout.id, name: ex.name }
     });
-    done(set ? '训练组已更新' : '已增加一组');
+    done(walking ? (set?'有氧记录已更新':'已增加有氧段') : (set ? '训练组已更新' : '已增加一组'));
   }} secondary={set && <Remove label={walking?"删除有氧段":"删除训练组"} path={'/sets/' + set.id} text={walking?'将移除本段'+ex.name+'。':'将移除' + ex.name + ' ' + set.weight_kg + ' kg × ' + set.reps + ' 次。'}/>}>
     {walking ? <div className="stack">
       <NumberField label="实际时长（选填）" name="durationMinutes" min={1} max={600} step={1} unit="分钟" defaultValue={set?.duration_minutes || ''}/>
-      <CardioFields group={group} defaults={oldMetrics}/>
+      {group&&<CardioFields group={group} defaults={oldMetrics}/>}
     </div> : <div className="single-set"><SetFields index={0} defaults={{ weight: last?.weight_kg ?? 0, reps: last?.reps ?? 10, rpe: last?.rpe }}/></div>}
     {!set && !walking && <p className="hint">新增一组按 3 分钟估算。</p>}
-    <p className="hint">RPE 为 0 至 10 的主观用力程度。{ex.equipment === '自重' ? '自重动作只填额外负重。' : ''}</p>
+    <p className="hint">RPE 为 0 至 10 的主观用力程度。{!walking && ex.equipment === '自重' ? '自重动作只填额外负重。' : ''}</p>
   </FormModal>;
 }
 
