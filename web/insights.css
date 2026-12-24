@@ -147,3 +147,35 @@
 .exercise-reference summary { cursor:pointer; font-weight:650; padding-block:8px; }
 .exercise-reference ol { margin:5px 0 12px; padding-inline-start:22px; color:var(--muted); }
 .exercise-reference li { margin-bottom:7px; overflow-wrap:anywhere; }
+/* One compact period navigator rather than three equal-weight action buttons. */
+.review-period-tools { display: flex; align-items: center; gap: 9px; flex: 0 1 auto; min-width: 0; }
+.review-period-nav { display: grid; grid-template-columns: 42px minmax(146px, 1fr) 42px; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 3px; }
+.review-period-arrow { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; color: var(--muted); }
+.review-period-arrow:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.review-period-arrow:disabled { opacity: .3; cursor: default; }
+.review-period-date { position: relative; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 42px; padding-inline: 9px; border-radius: 10px; cursor: pointer; }
+.review-period-date:hover { background: var(--hover); }
+.review-period-date:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.review-period-date > svg { color: var(--muted); flex: 0 0 auto; }
+.review-period-label { min-width: 0; display: grid; gap: 2px; text-align: center; line-height: 1.25; }
+.review-period-label strong { color: var(--ink); font-size: 14px; font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.review-period-label small { color: var(--muted); font-size: 11px; }
+.review-period-label small.is-current { color: var(--link); font-weight: 650; }
+.review-period-date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; min-width: 0; }
+.review-current-link { color: var(--link); flex-shrink: 0; white-space: nowrap; font-size: 13px; font-weight: 650; min-height: 42px; padding-inline: 5px; border-radius: 9px; }
+.review-current-link:hover { background: var(--soft); }
+.page-actions:has(.review-period-tools) { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .page-actions:has(.review-period-tools) { display: grid; width: 100%; grid-template-columns: 1fr auto; gap: 10px; }
+  .review-period-tools { grid-row: 2; grid-column: 1 / -1; }
+  .review-period-nav { flex: 1; }
+  .review-period-date { gap: 7px; }
+  .review-period-label strong { font-size: 15px; }
+  .page-actions:has(.review-period-tools) > .btn { white-space: nowrap; }
+}
+@media (max-width: 340px) {
+  .review-period-nav { grid-template-columns: 38px minmax(116px, 1fr) 38px; }
+  .review-period-arrow { width: 38px; }
+  .review-period-label strong { font-size: 12px; }
+  .review-period-date { padding-inline: 4px; }
+}

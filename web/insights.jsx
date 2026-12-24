@@ -336,17 +336,59 @@ export function NoteForm({ range, anchor, facts, close }) {
   </Modal>;
 }
 
+// Keep the visible date range consistent with the backend's Monday-based weeks
+// and calendar months; current periods end today, not in the future.
+export function reviewBounds(range, anchor, limit = today()) {
+  const day = new Date(anchor + 'T00:00:00Z');
+  const start = new Date(day);
+  if (range === 'week') start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
+  else start.setUTCDate(1);
+  const end = new Date(start);
+  if (range === 'week') end.setUTCDate(end.getUTCDate() + 6);
+  else { end.setUTCMonth(end.getUTCMonth() + 1); end.setUTCDate(0); }
+  const from = start.toISOString().slice(0,10), fullEnd = end.toISOString().slice(0,10);
+  return { from, to: fullEnd > limit ? limit : fullEnd, current: from <= limit && fullEnd >= limit };
+}
+
+export function ReviewPeriodNavigation({ range, anchor, onChange }) {
+  const limit = today(), {from,to,current} = reviewBounds(range,anchor,limit);
+  const month = range === 'month';
+  const title = month ? `${from.slice(0,4)} 年 ${Number(from.slice(5,7))} 月`
+    : `${shortDate(from)} – ${shortDate(to)}`;
+  const subtitle = current ? (month ? '本月' : '本周') : (month ? '历史月份' : `${from.slice(0,4)} 年 · 历史周`);
+  function move(delta) {
+    const d = new Date(from + 'T00:00:00Z');
+    if (month) d.setUTCMonth(d.getUTCMonth()+delta);
+    else d.setUTCDate(d.getUTCDate()+delta*7);
+    const next = d.toISOString().slice(0,10);
+    onChange(next > limit ? limit : next);
+  }
+  return <div className="review-period-tools">
+    <div className="review-period-nav" role="group" aria-label="切换评估周期">
+      <button className="review-period-arrow" type="button" aria-label={month?'上一月':'上一周'} title={month?'上一月':'上一周'} onClick={()=>move(-1)}><ChevronLeft size={20}/></button>
+      <label className="review-period-date" title="选择历史日期">
+        <span className="review-period-label"><strong>{title}</strong><small className={current?'is-current':''}>{subtitle}</small></span>
+        <CalendarDays size={17} aria-hidden="true"/>
+        <input type="date" aria-label="选择评估日期" value={anchor} max={limit}
+          onClick={e=>{try{e.currentTarget.showPicker?.();}catch{ /* Native date input fallback. */ }}}
+          onChange={e=>{if(e.target.value&&e.target.value<=limit)onChange(e.target.value);}}/>
+      </label>
+      <button className="review-period-arrow" type="button" aria-label={month?'下一月':'下一周'} title={month?'下一月':'下一周'} disabled={current} onClick={()=>move(1)}><ChevronRight size={20}/></button>
+    </div>
+    {!current && <button className="review-current-link" type="button" onClick={()=>onChange(limit)}>{month?'回本月':'回本周'}</button>}
+  </div>;
+}
+
 export function Review() {
   const { user, photo } = useApp();
   const [range, setRange] = useState('week');
   const [note, setNote] = useState(false);
   const [anchor,setAnchor]=useState(today());
   const state = useData('/assessment?'+new URLSearchParams({range,anchor}));
-  function move(delta){const d=new Date(anchor+'T00:00:00Z');if(range==='week')d.setUTCDate(d.getUTCDate()+delta*7);else{d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+delta);}setAnchor(d.toISOString().slice(0,10)>today()?today():d.toISOString().slice(0,10));}
   return <>
     <Heading title="周期评估">
       <Segments label="评估周期" options={{ week: '按周', month: '按月' }} selected={range} onChange={setRange}/>
-      <div className="inline"><Button kind="secondary" onClick={()=>move(-1)}>上期</Button><input type="date" aria-label="选择评估日期" value={anchor} max={today()} onChange={e=>{if(e.target.value&&e.target.value<=today())setAnchor(e.target.value)}}/><Button kind="secondary" disabled={anchor===today()} onClick={()=>move(1)}>下期</Button><Button kind="ghost" onClick={()=>setAnchor(today())}>当前期</Button></div>
+      <ReviewPeriodNavigation range={range} anchor={anchor} onChange={setAnchor}/>
       {!user.readOnly && <Button icon={NotebookPen} onClick={() => setNote(true)}>生成 AI 复盘</Button>}
     </Heading>
     <Load state={state}>{({ facts: f, history }) => {
