@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 // The hosted UI can show the local window and read its coarse status only.
-if (process.isMainFrame && process.platform === 'win32') {
+if (process.isMainFrame && ['win32', 'darwin'].includes(process.platform)) {
   window.addEventListener('DOMContentLoaded', () => {
     const root = document.documentElement;
     const syncTheme = () => {
@@ -12,6 +12,7 @@ if (process.isMainFrame && process.platform === 'win32') {
   }, { once: true });
 
   contextBridge.exposeInMainWorld('loopBodyConnector', {
+    platform: process.platform,
     open: () => ipcRenderer.invoke('connector:open', document.documentElement.dataset.theme),
     state: () => ipcRenderer.invoke('connector:state'),
     subscribe(listener) {

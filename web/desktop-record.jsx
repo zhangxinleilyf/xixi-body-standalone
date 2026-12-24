@@ -3,6 +3,8 @@ import { ArrowRight, ArrowUp, ArrowUpRight, Check, Droplets, Dumbbell, Image as 
   Link2, Maximize2, Mic, Minus, Monitor, RefreshCw, Scale, Settings2, Square, Unplug, Utensils, X } from 'lucide-react';
 import { request, today, useAction, useApp } from './api';
 import { PhotoPicker, PromptInput, useDictation, VoiceWave } from './record-input';
+import { compressRecordImage, sendRecordWithPhoto } from './record-image';
+import { RecordMarkdown } from './record-markdown';
 import { Button, IconButton, Message } from './ui';
 import './desktop-record.css';
 
@@ -14,29 +16,6 @@ const receiptTools = { log_meal: 'meals', log_workout: 'workouts', log_water: 'w
 function receiptLabel(receipt, kind) {
   const labels = (receipt.tools || []).map(tool => kinds[receiptTools[tool]]).filter(Boolean);
   return [...new Set(labels)].join('、') || kinds[receipt.kind || kind] || '资料';
-}
-
-async function readImage(file) {
-  // A phone photo can exceed the server's pixel limit even below 5 MB.
-  const photo = await createImageBitmap(file);
-  try {
-    const scale = Math.min(1, 1920 / Math.max(photo.width, photo.height));
-    if (scale < 1 || file.size > 5 * 1024 * 1024) {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(photo.width * scale));
-      canvas.height = Math.max(1, Math.round(photo.height * scale));
-      canvas.getContext('2d').drawImage(photo, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', .9);
-    }
-  } finally {
-    photo.close();
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('无法读取这张照片'));
-    reader.readAsDataURL(file);
-  });
 }
 
 function useDesktopState(active = true) {
@@ -120,7 +99,7 @@ export function LocalConnector({ connector }) {
   return <section className="local-connector" aria-labelledby="connector-title">
     <ConnectorArt/>
     <div className="connector-caption">
-      <Monitor size={16}/> Windows
+      <Monitor size={16}/> {connector.platform === 'darwin' ? 'macOS' : 'Windows'}
       <span data-phase={phase} role="status">{label}</span>
     </div>
     <h2 id="connector-title">本机 AI 连接器</h2>
@@ -144,7 +123,7 @@ export function DesktopDeviceSettings() {
     {loadError && <Message error={loadError}/>}
     {action.error && <Message error={action.error}/>}
     {!state && !loadError && <p role="status">正在读取连接状态…</p>}
-    {state && !devices.length && <p>暂无连接。请打开 Windows 版 LoopBody，登录相同账号并点击「设置连接器 → 检测并连接」。</p>}
+    {state && !devices.length && <p>暂无连接。请打开 LoopBody 桌面版，登录相同账号并点击「设置连接器 → 检测并连接」。</p>}
     {devices.map(device => <div className="desktop-device" key={device.id}>
       <label><input type="radio" name="desktop-device" checked={selected?.id === device.id}
         onChange={() => selectDevice(device.id)}/><span>{device.name}<small className={device.online ? 'online' : ''}>{device.online ? '已连接' : '电脑离线'}</small></span></label>
@@ -244,7 +223,7 @@ function ConversationItem({ message }) {
             </ol>
           </details>}
         {status === 'cancelled' && <small>已停止，未保存记录</small>}
-        {reply && <p ref={answer} className={typed !== reply ? 'record-typing' : ''} aria-label={reply}>{typed}</p>}
+        {reply && <div ref={answer} className={'record-markdown' + (typed !== reply ? ' record-typing' : '')}><RecordMarkdown text={typed}/></div>}
         {['failed', 'error'].includes(status) && <Message error={error || '处理失败，请检查电脑状态后重试'}/>}
         {receipt && !waiting && typed === reply && <span className="desktop-receipt"><Check size={15}/>已记入{receiptLabel(receipt, message.kind)}</span>}
       </div>
@@ -275,8 +254,8 @@ export function DesktopRecord({ onSaved }) {
   useEffect(() => {
     if (!file) { setImage(''); return; }
     let current = true;
-    readImage(file).then(value => { if (current) setImage(value); })
-      .catch(() => { if (current) { setFileError('无法读取这张照片，请重新选择'); setFile(null); } });
+    compressRecordImage(file).then(value => { if (current) setImage(value); })
+      .catch(error => { if (current) { setFileError(error.message || '无法读取这张照片，请重新选择'); setFile(null); } });
     return () => { current = false; };
   }, [file]);
 
@@ -362,7 +341,11 @@ export function DesktopRecord({ onSaved }) {
       const requestId = previous && Object.keys(payload).every(key => payload[key] === previous.payload[key])
         && payload.image === previous.payload.image ? previous.requestId : crypto.randomUUID();
       sendAttempt.current = { payload, requestId };
-      const result = await request(endpoint + '/messages', { method: 'POST', data: { ...payload, requestId } });
+      const result = await sendRecordWithPhoto({
+        payload, requestId,
+        post: data => request(endpoint + '/messages', { method: 'POST', data }),
+        compress: file ? budget => compressRecordImage(file, budget) : undefined,
+      });
       sendAttempt.current = null;
       setJobId(result.id);
       setText('');
@@ -402,7 +385,7 @@ export function DesktopRecord({ onSaved }) {
       {state && !loadError && !messages.length && <div className="desktop-empty">
         <LoopDot/>
         <strong>{selected ? '想记点什么？' : '先配置 AI 记录'}</strong>
-        <p>{selected ? '发一张照片，或用一句话记下饮食和运动。' : '连接一台运行 Codex CLI 的 Windows 电脑，就能用文字或照片记录饮食和训练。'}</p>
+        <p>{selected ? '发一张照片，或用一句话记下饮食和运动。' : '连接一台运行 Codex CLI 的电脑，就能用文字或照片记录饮食和训练。'}</p>
         {!selected ? <a className="btn primary" href={settings}>去配置 <ArrowRight size={17}/></a> :
           <div className="desktop-prompts">{prompts.map(([Icon, label, prefix]) =>
             <button type="button" key={label} disabled={locked} onClick={() => {
@@ -414,7 +397,7 @@ export function DesktopRecord({ onSaved }) {
     </div>
     {loadError && <div className="desktop-notice"><Message error={loadError}/><Button kind="ghost" icon={RefreshCw} onClick={() => refresh(value => value + 1)}>重试</Button></div>}
     {state && !ready && !loadError && (selected || messages.length > 0) &&
-      <div className="desktop-notice">{selected ? '请在 Windows 端连接 Codex' : '请先在 Windows 端连接 Codex'}<a href={settings}>{selected ? '切换电脑' : '去配置'}</a></div>}
+      <div className="desktop-notice">{selected ? '请在电脑端连接 Codex' : '请先在电脑端连接 Codex'}<a href={settings}>{selected ? '切换电脑' : '去配置'}</a></div>}
     {selected && <form className="desktop-composer" onSubmit={send}>
       <Message error={action.error || fileError}/>
       {voice.hint && <small role="status">{voice.hint}</small>}

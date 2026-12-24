@@ -15,3 +15,11 @@ __pycache__/
 .venv/
 /dist/desktop-configured/
 /.codex-attachments/
+
+/dist/desktop-configured-mac/
+/dist/mac-runtime/
+/dist/source-before-mac/
+/dist/mac-*.log
+/dist/mac-smoke/
+/dist/photo-markdown-fix/
+/dist/desktop-configured-mac-0.1.5/

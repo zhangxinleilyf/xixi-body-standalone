@@ -33,3 +33,16 @@ export ANDROID_SDK_ROOT=/absolute/path/to/android-sdk
 ## 1.0.2 MCP 扫码兼容
 
 同一受信 HTTPS 源可申请摄像头，由 Android 系统请求用户授权。非受信源、音频和其他受保护资源均拒绝。页面进入后台时停止扫码视频流。沿用原签名支持覆盖安装 1.0.1，URL 安全规则 22 项检查及 APK 签名通过；未连接真机，摄像头运行体验仍需实际设备验证。
+
+## 1.0.3 Android AI 记录与更新
+
+- Android WebView 接管图片文件选择；相册通过系统文档选择器，拍照通过系统相机与应用私有、单文件 URI 授权。拒绝非图片文件选择、非受信页面和相册未授权 URI。未开放全相册/存储权限。
+- "更多功能" 的 Android 客户端动态添加 "检查更新"，不依赖 NAS 网页另行部署。同源导航拦截启动原生更新，不通过通用 JS 桥。
+- GitHub Releases（zhangxinleilyf/xixi-body-standalone）筛选正式版本的 LoopBody-x.y.z.apk，语义版本比较；仅同仓库 HTTPS 资产，大小与可用 SHA-256 校验、包名、versionName、versionCode、安装版本证书一致性检查。通过后下载至应用私有目录，并由用户选择保存 APK 至系统文件夹，不自动安装。
+- JobScheduler 注册联网后约每 24 小时后台检查、重启后保留，前台打开时也补检；受 Android 省电与强制停止限制，不能保证严格到点。无需 GitHub Token（公开仓库）。
+- 构建使用 JDK 17、Android SDK API 35、Build Tools 35。默认执行 ./build-apk.sh --release，必须提供原发布者的 .signing/loopbody.p12 和 .signing/password.txt，且证书匹配旧版；不会自动生成另一套正式密钥。./build-apk.sh --unsigned 生成待原签名者签名的包；--test-signing 生成独立测试签名包，仅针对未安装旧版的测试设备，不能覆盖官方 1.0.2，也不能接受官方签名的后续更新。不要为测试而卸载已有正式应用。
+- 本地编译通过、URL 22 项检查与发版版本及 URL 12 项检查通过、测试 APK v2/v3 签名与 ZIP 对齐通过。未连接 Android 真机或模拟器，系统相册/相机、跨进程任务和真实新版本下载仍需真机验收。
+
+## 1.0.4 麦克风和系统听写
+
+Android 新增 RECORD_AUDIO（麦克风硬件可选）。仅受信网站主页面触发的单一相机或音频资源请求获得授权；跨站和其他资源拒绝。网页 AI 记录点击麦克风时，1.0.4 可启动系统语音识别，用户在系统界面确认后将文字回填，取消不会发送记录。需同步部署新版 Web 前端。系统听写服务在部分机型可能不可用，此时可使用输入法语音输入。1.0.4-TEST 沿用 1.0.3-TEST 的独立测试签名；正式包仍需原 1.0.2 发布签名。已通过编译与签名验证，未连接真机。

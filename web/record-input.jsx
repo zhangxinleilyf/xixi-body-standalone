@@ -193,7 +193,7 @@ export function useDictation(active, input, setText) {
   }
   useEffect(() => {
     if (!active) return;
-    function onVisibility() { if (document.hidden) cancel(); }
+    function onVisibility() { if (document.hidden && !session.current?.native) cancel(); }
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
@@ -201,20 +201,59 @@ export function useDictation(active, input, setText) {
       setHint('');
     };
   }, [active]);
-  function toggle() {
+  async function toggle() {
     if (session.current) {
       session.current.stop();
       return;
     }
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Speech || !window.isSecureContext || window.loopBodyConnector) {
-      input.current.focus();
-      setHint(dictationHint);
-      return;
-    }
     const original = input.current.value;
     if (original.length >= 4000) return setHint('消息已达 4000 字，请先删减。');
     before.current = original;
+    if (window.loopBodyAndroidSpeech) {
+      const native = { native: true, abort: () => window.removeEventListener('loopbody-android-speech', handle), stop: () => {} };
+      function handle(event) {
+        if (session.current !== native) return;
+        native.abort(); session.current = null;
+        const next = event.detail?.text || '';
+        if (next) setText((original + next).slice(0, 4000));
+        setHint(event.detail?.error || (next ? '' : '没有听清，请再试一次。'));
+        setListening(false);
+      }
+      window.addEventListener('loopbody-android-speech', handle);
+      session.current = native;
+      setHint(''); setListening(true); setStarted(false); setSpeaking(false);
+      window.location.assign(new URL('__android_dictation', document.baseURI).href);
+      return;
+    }
+    if (window.loopBodyConnector && navigator.mediaDevices?.getUserMedia && window.isSecureContext) {
+      // Ask OS permission explicitly when the microphone button is tapped. The short
+      // permission-probe stream is always released before recognition begins.
+      const pending = { abort: () => {}, stop: () => cancel() };
+      session.current = pending;
+      setStarted(false); setListening(true); setHint('');
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch {
+        if (session.current === pending) {
+          session.current = null; setListening(false);
+          setHint('未获得麦克风权限，请检查系统设置。' + dictationHint);
+        }
+        return;
+      } finally { stream?.getTracks().forEach(track => track.stop()); }
+      if (session.current !== pending) return;
+      session.current = null; setListening(false);
+      if (!Speech) {
+        input.current?.focus();
+        setHint('麦克风权限正常。' + dictationHint);
+        return;
+      }
+    }
+    if (!Speech || !window.isSecureContext) {
+      input.current?.focus(); setHint(dictationHint);
+      return;
+    }
     try {
       const recognition = new Speech();
       session.current = recognition;
@@ -246,6 +285,8 @@ export function useDictation(active, input, setText) {
           'not-allowed': '未获得麦克风权限，请检查浏览器设置。',
           'no-speech': '没有听清，请再试一次。',
           'audio-capture': '麦克风不可用，请检查设备。',
+          'service-not-allowed': '语音识别服务不可用。' + dictationHint,
+          'network': '语音识别网络不可用。' + dictationHint,
         };
         setHint(errors[event.error] || '语音识别暂不可用。' + dictationHint);
       };

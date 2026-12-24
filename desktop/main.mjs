@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, ipcMain, nativeImage, safeStorage } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, nativeImage, safeStorage, Menu, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -10,6 +10,7 @@ import { desktopCodexAuth, desktopTurn, createDesktopRuntime, desktopGenerateExe
 import { draftRequest, shapeResult } from './schemas.mjs';
 import { listCodexCandidates } from './find-codex.mjs';
 import { createConnectionSupervisor } from './reconnect.mjs';
+import { mediaTypeForRequest } from './media-policy.mjs';
 
 let panel;
 let embeddedPanel;
@@ -26,6 +27,7 @@ let phase = 'offline';
 const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url));
 const iconPath = fileURLToPath(new URL('./icon.ico', import.meta.url));
 const isWindows = process.platform === 'win32';
+const isMac = process.platform === 'darwin';
 const titleBarStyles = isWindows
   ? await readFile(new URL('./titlebar.css', import.meta.url), 'utf8')
   : '';
@@ -88,7 +90,7 @@ async function browserApi(path, data, signal) {
     throw Object.assign(new Error('站点正在重新加载'), { status: 503 });
   if (!bodyWindow || bodyWindow.isDestroyed() ||
       !isSiteUrl(bodyWindow.webContents.getURL())) {
-    throw new Error('请先在 Windows 版 LoopBody 中登录账号。');
+    throw new Error('请先在 LoopBody 桌面版中登录账号。');
   }
   const response = await bodyWindow.webContents.session.fetch(configured.site + '/api/desktop' + path, {
     method: 'POST', credentials: 'include', redirect: 'error',
@@ -127,23 +129,29 @@ function openLoopBody(site, hash = '') {
   window.webContents.on('will-navigate', withinSite);
   window.webContents.on('will-redirect', withinSite);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.session.setPermissionRequestHandler((_contents, permission, reply, info) => {
-    reply(permission === 'media' && isSiteUrl(info.requestingUrl) &&
-      info.mediaTypes?.length === 1 && info.mediaTypes[0] === 'video');
+  window.webContents.session.setPermissionRequestHandler((contents, permission, reply, info) => {
+    const kind = mediaTypeForRequest({permission, requestingUrl: info.requestingUrl, mediaTypes: info.mediaTypes, isMainFrame: info.isMainFrame,
+      mainUrl: contents?.getURL(), configuredSite: configured.site, sameContents: contents === window.webContents});
+    if (!kind) {
+      reply(false); return;
+    }
+    if (!isMac) { reply(true); return; }
+    const type = kind === 'audio' ? 'microphone' : 'camera';
+    systemPreferences.askForMediaAccess(type).then(allowed => reply(allowed)).catch(() => reply(false));
   });
-  window.removeMenu();
+  if (!isMac) window.removeMenu();
   if (isWindows) {
     window.webContents.on('dom-ready', () => {
       void window.webContents.insertCSS(titleBarStyles).catch(() => {});
     });
   }
   window.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.isAutoRepeat || input.alt || input.meta || input.shift) return;
-    if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) {
+    if (input.type !== 'keyDown' || input.isAutoRepeat || input.alt || input.shift) return;
+    if (input.key === 'F5' || ((isMac ? input.meta : input.control) && input.key.toLowerCase() === 'r')) {
       event.preventDefault();
       window.webContents.reload();
     }
-    if (input.control && input.key === ',') {
+    if (!isMac && input.control && input.key === ',') {
       event.preventDefault();
       showSetup(false);
     }
@@ -342,7 +350,8 @@ function closeEmbeddedPanel() {
 function resizeEmbeddedPanel() {
   if (!embeddedPanel || !bodyWindow || bodyWindow.isDestroyed()) return;
   const [width, height] = bodyWindow.getContentSize();
-  embeddedPanel.setBounds({ x: 0, y: 32, width, height: Math.max(0, height - 32) });
+  const top = isWindows ? 32 : 0;
+  embeddedPanel.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
 }
 
 function showEmbeddedPanel(theme) {
@@ -383,7 +392,7 @@ function handle(name, action) {
 }
 
 function showSetup(firstRun, theme) {
-  if (isWindows && !firstRun && bodyWindow && !bodyWindow.isDestroyed()) {
+  if ((isWindows || isMac) && !firstRun && bodyWindow && !bodyWindow.isDestroyed()) {
     showEmbeddedPanel(theme);
     return;
   }
@@ -407,7 +416,7 @@ function showSetup(firstRun, theme) {
   panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   panel.webContents.on('will-navigate', event => event.preventDefault());
   panel.webContents.on('will-redirect', event => event.preventDefault());
-  panel.removeMenu();
+  if (!isMac) panel.removeMenu();
   panel.on('closed', () => {
     detection?.abort();
     panel = undefined;
@@ -427,6 +436,20 @@ app.on('before-quit', event => {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(async () => {
+  if (isMac) {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { label: app.name, submenu: [
+        { role: 'about' }, { type: 'separator' },
+        { label: '本机 AI 配置', accelerator: 'Command+,', click: () => {
+          if (bodyWindow && !bodyWindow.isDestroyed()) showSetup(false);
+          else if (panel) panel.focus();
+        } },
+        { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+        { type: 'separator' }, { role: 'quit' },
+      ] },
+      { role: 'editMenu' }, { role: 'windowMenu' },
+    ]));
+  }
   try {
     configured.site = origin((await readFile(sitePath(), 'utf8')).trim());
   } catch {

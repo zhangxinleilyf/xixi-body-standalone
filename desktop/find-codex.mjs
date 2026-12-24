@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, stat, access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 
@@ -43,15 +43,50 @@ export async function listCodexCandidates(previous) {
     }
   }
 
+  if (process.platform === 'darwin') {
+    const home = homedir();
+    const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+    const target = arch === 'arm64' ? 'aarch64' : 'x86_64';
+    // Finder-launched apps normally lack a shell/nvm PATH. Probe only standard CLI locations.
+    for (const apps of ['/Applications', join(home, 'Applications')]) {
+      for (const app of ['ChatGPT.app','Codex.app']) {
+        for (const tail of ['Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+          'Contents/Resources/codex-cli/bin/codex', 'Contents/Resources/codex']) {
+          const path = join(apps,app,tail);
+          if ((await stat(path).catch(() => null))?.isFile()) officialDesktop.push({path,modified:0});
+        }
+      }
+    }
+    const roots = ['/opt/homebrew/bin','/usr/local/bin',join(home,'.local','bin')];
+    const nvm = join(home,'.nvm','versions','node');
+    const nodeVersions = (await readdir(nvm).catch(() => [])).sort((a,b) => b.localeCompare(a,'en',{numeric:true}));
+    for (const version of nodeVersions) roots.push(join(nvm,version,'bin'));
+    for (const root of [...directories,...roots]) {
+      candidates.push(join(root,executable));
+      const modules = join(root,'..','lib','node_modules','@openai');
+      for (const base of [modules,join(modules,'codex','node_modules','@openai')]) {
+        candidates.push(join(base,'codex-darwin-'+arch,'vendor',target+'-apple-darwin','codex','codex'),
+          join(base,'codex-darwin-'+arch,'vendor',target+'-apple-darwin','codex'));
+      }
+    }
+    for (const root of [join(home,'.vscode','extensions'),join(home,'.vscode-insiders','extensions')]) {
+      const extensions = (await readdir(root).catch(() => [])).sort((a,b) => b.localeCompare(a,'en',{numeric:true}));
+      for (const extension of extensions.filter(name => name.startsWith('openai.chatgpt-'))) {
+        candidates.push(join(root,extension,'bin','macos-'+target,executable));
+      }
+    }
+  }
+
   const found = [];
   const seen = new Set();
   for (const path of [...officialDesktop.map(entry => entry.path), ...candidates]) {
     if (!path || !isAbsolute(path) || !(await stat(path).catch(() => null))?.isFile()) continue;
+    if (!windows) { try { await access(path, 1); } catch { continue; } }
     const key = windows ? path.toLowerCase() : path;
     if (seen.has(key)) continue;
     seen.add(key);
     const normalized = key.replaceAll('\\', '/').toLowerCase();
-    const source = normalized.includes('/openai/codex/bin/') ? 'Codex 桌面版'
+    const source = (normalized.includes('/openai/codex/bin/') || normalized.includes('.app/contents/resources/codex')) ? 'Codex 桌面版'
       : normalized.includes('/.vscode') ? 'VS Code 扩展'
       : normalized.includes('/node_modules/') ? 'npm CLI' : '系统 CLI';
     found.push({ path, source });

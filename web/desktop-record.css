@@ -313,3 +313,29 @@
 .desktop-live-progress li { font-size: 12px; line-height: 1.65; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .desktop-live-progress li[data-kind=summary] { opacity: .9; }
 .desktop-progress-label { display: block; font-weight: 600; margin-bottom: 3px; }
+
+/* Model replies are semantic, escaped Markdown (including GFM tables). */
+.record-markdown { min-width: 0; max-width: 100%; line-height: 1.8; overflow-wrap: anywhere; }
+.record-markdown p { white-space: normal; margin: .55em 0; }
+.record-markdown > :first-child { margin-top: 0; }
+.record-markdown > :last-child { margin-bottom: 0; }
+.record-markdown :is(h1,h2,h3,h4,h5,h6) { margin: .9em 0 .35em; line-height: 1.45; font-weight: 750; }
+.record-markdown h1 { font-size: 1.28em; }
+.record-markdown h2 { font-size: 1.15em; }
+.record-markdown :is(h3,h4,h5,h6) { font-size: 1.03em; }
+.record-markdown strong { font-weight: 750; }
+.record-markdown :is(ul,ol) { margin: .45em 0; padding-inline-start: 1.5em; }
+.record-markdown ul { list-style: disc; }
+.record-markdown ol { list-style: decimal; }
+.record-markdown li { margin: .2em 0; }
+.record-markdown li > p { margin: .2em 0; }
+.record-markdown blockquote { border-inline-start: 3px solid var(--outline); padding: .25em .8em; margin: .55em 0; color: var(--muted); background: var(--soft); }
+.record-markdown code { padding: .12em .32em; border-radius: 4px; background: var(--soft); font: .9em/1.65 ui-monospace,SFMono-Regular,Consolas,monospace; }
+.record-markdown pre { margin: .6em 0; max-width: 100%; overflow-x: auto; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.record-markdown pre code { padding: 0; background: transparent; display: block; white-space: pre; }
+.record-markdown .record-md-table { overflow-x: auto; max-width: 100%; margin: .6em 0; }
+.record-markdown table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.record-markdown :is(th,td) { text-align: start; border: 1px solid var(--line); padding: 6px 9px; vertical-align: top; }
+.record-markdown th { background: var(--soft); font-weight: 700; }
+.record-markdown a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.record-markdown hr { margin: .8em 0; border: 0; border-bottom: 1px solid var(--line); }

@@ -24,12 +24,13 @@ try {
 }
 const mode = process.argv[2];
 const script = mode === 'dev' ? 'node_modules/electron/cli.js' : 'node_modules/electron-builder/out/cli/cli.js';
-if (!['dev','build'].includes(mode)) process.exit(2);
-const args = mode === 'dev' ? ['.'] : ['--win','nsis','--x64',
+if (!['dev','build','build-mac'].includes(mode)) process.exit(2);
+const args = mode === 'dev' ? ['.'] : [...(mode === 'build-mac' ? ['--mac','dmg','--arm64','--publish','never'] : ['--win','nsis','--x64']),
   '--config.extraMetadata.loopBodyDefaultSite=' + site,
   '--config.appId=com.loopbody.desktop.configured',
   '--config.productName=LoopBody Desktop Configured',
-  '--config.directories.output=dist/desktop-configured'];
+  '--config.directories.output=' + (mode === 'build-mac' ? (process.env.LOOPBODY_DESKTOP_OUTPUT || 'dist/desktop-configured-mac') : 'dist/desktop-configured')];
+if (mode === 'build-mac' && process.env.LOOPBODY_ELECTRON_DIST) args.push('--config.electronDist=' + process.env.LOOPBODY_ELECTRON_DIST);
 const result = spawnSync(process.execPath,[script,...args],{
   cwd: root, stdio: 'inherit', env: {...process.env, LOOPBODY_DESKTOP_SITE: site}
 });

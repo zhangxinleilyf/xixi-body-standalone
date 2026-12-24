@@ -39,7 +39,7 @@ export async function request(path, { method = 'GET', data, signal, key, headers
     window.dispatchEvent(new Event('session-ended'));
   }
   if (!response.ok || !result?.ok) {
-    const error = new Error(result?.error || '操作失败，请重试');
+    const error = new Error(response.status === 413 ? '上传内容超过服务器限制，请缩小图片或联系管理员调整上传大小。' : result?.error || '操作失败，请重试');
     error.status = response.status;
     throw error;
   }

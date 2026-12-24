@@ -1,6 +1,6 @@
 {
   "name": "xixi-body-standalone",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -16,7 +16,9 @@
     "build": "esbuild web/main.js --bundle --format=esm --jsx=automatic --loader:.js=jsx --loader:.svg=dataurl --loader:.woff2=dataurl --minify --outfile=web/app.js",
     "start": "node server.js",
     "pretest": "npm run build",
-    "test": "node --test scripts/*.test.js"
+    "test": "node --test scripts/*.test.js",
+    "desktop:build:mac": "electron-builder --mac dmg --arm64 --publish never",
+    "desktop:build:configured:mac": "node scripts/desktop-configured.mjs build-mac"
   },
   "build": {
     "appId": "com.loopbody.desktop",
@@ -39,6 +41,26 @@
       "installerIcon": "desktop/icon.ico",
       "uninstallerIcon": "desktop/icon.ico",
       "installerHeaderIcon": "desktop/icon.ico"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "desktop/icon.icns",
+      "category": "public.app-category.healthcare-fitness",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "artifactName": "LoopBody-Desktop-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSCameraUsageDescription": "用于 AI 记录中拍摄食物或其他用户主动提交的照片。",
+        "NSMicrophoneUsageDescription": "仅在用户主动使用 AI 记录的语音输入时申请麦克风。"
+      }
     }
   },
   "dependencies": {
@@ -51,6 +73,9 @@
     "qrcode": "1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "react-markdown": "10.1.0",
+    "remark-breaks": "4.0.0",
+    "remark-gfm": "4.0.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

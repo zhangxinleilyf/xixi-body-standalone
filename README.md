@@ -4,7 +4,7 @@
 
 **把饮食、训练和身体变化，记录成一套真正可持续的数据。**
 
-面向健身爱好者的开源、自托管身体记录工具。支持手机、Web 和 Windows，兼顾手动记录与 AI 助手。
+面向健身爱好者的开源、自托管身体记录工具。支持手机、Web、Windows 和 macOS，兼顾手动记录与 AI 助手。
 
 [![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688.svg)](backend/)
@@ -147,16 +147,16 @@ docker compose ps
 | Web / 手机浏览器 | 打开已部署的 LoopBody 站点即可，服务端升级后自动使用最新版网页。 |
 | iOS / iPadOS | 使用 Safari 将站点添加到主屏幕。 |
 | Android | 轻量 WebView 客户端；已有 APK 与固定站点配套，服务端页面升级通常不需要重新安装。源码及构建见 [Android 客户端](android-client/README.md)。 |
-| Windows | Electron 桌面客户端，与 Web 共用后端，可额外连接本机 Codex CLI。通用版和预置站点的配置版分别构建。 |
+| Windows / macOS | Electron 桌面客户端，与 Web 共用后端，可额外连接本机 Codex CLI。通用版和预置站点的配置版分别构建。 |
 
 安装包与服务端采用独立发布节奏，只有客户端原生功能发生变化才需重新打包。正式版本及安装包（若已上传）可查看 [GitHub Releases](https://github.com/zhangxinleilyf/xixi-body-standalone/releases)。
 
 ## AI 助手
 
-**方式一：Windows 内置连接器**
+**方式一：桌面版内置连接器**
 
 1. 启用服务端 `BODY_DESKTOP_RECORDING_ENABLED=true`，重建服务。
-2. 本机安装并登录官方 Codex CLI，在 Windows LoopBody 中登录同一个账户。
+2. 本机安装并登录官方 Codex CLI，在 LoopBody 桌面版中登录同一个账户。
 3. 打开「AI 记录 → AI 配置 → 设置连接器」，检测并连接可用的 CLI。
 4. 在 AI 记录界面自然语言描述餐食、饮水或训练；核对返回的真实记录回执。
 
@@ -207,3 +207,13 @@ docs/             部署指南、演示截图
 ---
 
 <div align="center">让每一餐、每一次训练，都有迹可循。 · LoopBody</div>
+
+
+## macOS 桌面客户端（Apple Silicon）
+
+- 安装依赖：Node.js 24 或以上，npm ci。
+- 通用版：npm run desktop:build:mac（首次启动填写站点）。
+- 自用配置版：设置 LOOPBODY_DESKTOP_SITE 为已部署的 HTTPS LoopBody 站点，运行 npm run desktop:build:configured:mac。产物位于 dist/desktop-configured-mac。
+- 菜单「本机 AI 配置」或 Cmd+, 打开本机连接器，Cmd+R 刷新。支持发现 ChatGPT 桌面内置 CLI、Homebrew、npm/nvm 及 VS Code 扩展；实际模型检测由用户主动点击，会消耗关联 Codex 账号少量额度。
+- MAC 构建使用本地临时/adhoc 签名，未经过 Apple Developer ID 公证；正式对外分发需配备 Developer ID 签名并完成公证。Windows 原构建入口不变。
+- Web 文案需后续部署网页服务后显示为 macOS/Windows；现有网页可通过同一受限桥使用连接器。
