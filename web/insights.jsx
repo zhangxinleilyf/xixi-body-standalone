@@ -7,7 +7,7 @@ import { CatalogForm, MuscleSelect } from './catalog-form';
 import { MuscleDistribution, ExerciseMuscleMap } from './muscle-distribution';
 import { ExerciseLibraryLayout } from './exercise-library-layout';
 import { ExerciseHistoryTabs } from './exercise-history';
-import { PersonalCatalogEditForm, PersonalCatalogArchiveForm } from './personal-catalog-edit';
+import { PersonalCatalogEditForm, PersonalCatalogArchiveForm, PersonalExercisePublishForm } from './personal-catalog-edit';
 import { AdminExerciseForm, FillExerciseMuscles, ArchiveExerciseForm, ExerciseImageGeneration, FoodImageGeneration, PublicExerciseImageUpload } from './exercise-admin';
 
 const colors = ['var(--accent)','#87c3e5','#ffcb70','#84d3b0','#b6a5ed','#ec93a4','#ded5aa','#91a0ad'];
@@ -500,6 +500,8 @@ export function Library() {
     {current && adminMode && adminAction === 'archive' && <ArchiveExerciseForm exercise={current}
       onClose={()=>setAdminAction(null)} onArchived={()=>{setCurrent(null);setAdminAction(null);}}/>}
     {current && catalogScope === 'personal' && adminAction === 'personalEdit' && <PersonalCatalogEditForm library="exercise" item={current} onClose={()=>setAdminAction(null)} onSaved={()=>{setCurrent(null);setAdminAction(null);state.retry();}}/>}
+    {current && canAdmin && catalogScope === 'personal' && adminAction === 'personalPublish' && <PersonalExercisePublishForm item={current}
+      onClose={()=>setAdminAction(null)} onPublished={result=>{setCurrent(null);setAdminAction(null);setTrained(false);setCatalogScope('public');setFocusName(result.name);}}/>}
     {current && catalogScope === 'personal' && adminAction === 'personalArchive' && <PersonalCatalogArchiveForm library="exercise" item={current} onClose={()=>setAdminAction(null)} onArchived={()=>{setCurrent(null);setAdminAction(null);state.retry();}}/>}
     {current && (adminMode || catalogScope==='personal') && !user.readOnly && adminAction === 'image' && <ExerciseImageGeneration scope={catalogScope} exercise={current}
       onClose={()=>setAdminAction(null)} onPublished={()=>{setFocusName(current.name);setAdminAction(null);setCurrent(null);}}/>}
@@ -522,7 +524,7 @@ export function Library() {
           <Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button>
           <Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button>
           <Button icon={Archive} kind="ghost" disabled={current.locked} onClick={()=>setAdminAction('archive')}>归档动作</Button></> :
-          catalogScope==='personal' && !current.public_exercise_id && <><Button icon={Pencil} kind="secondary" onClick={()=>setAdminAction('personalEdit')}>编辑动作</Button><Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button><Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button><Button icon={Archive} kind="ghost" onClick={()=>setAdminAction('personalArchive')}>删除动作</Button></>}
+          catalogScope==='personal' && !current.public_exercise_id && <><Button icon={Pencil} kind="secondary" onClick={()=>setAdminAction('personalEdit')}>编辑动作</Button><Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button><Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button>{canAdmin&&<Button kind="secondary" onClick={()=>setAdminAction('personalPublish')}>转入公共动作库</Button>}<Button icon={Archive} kind="ghost" onClick={()=>setAdminAction('personalArchive')}>删除动作</Button></>}
         <Button icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
       </ExerciseHistoryTabs>
     </Modal>}

@@ -1,4 +1,6 @@
 """Owner-only edits and explicit soft archive of personally-created catalogue entries."""
+import hashlib
+import json
 from typing import Annotated
 from unicodedata import normalize
 
@@ -7,11 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
-from . import catalog, muscle_groups
-from .admin_exercises import ExercisePatch, _keys
+from . import catalog, muscle_groups, public_exercises
+from .admin_exercises import ExercisePatch, _keys, require_admin
 from .auth import require_user
 from .db import connection
 from .personal_catalog_delete import archive_from_page
+from .personal_exercise_images import current as personal_image
+from .public_exercise_images import fingerprint
 from .store import now
 
 router=APIRouter(prefix="/api/personal/catalog")
@@ -195,3 +199,105 @@ def archive(library:str,item_id:ItemId,body:ArchiveInput,user=Depends(writable))
         if existing["name"]!=body.name:
             raise HTTPException(409,"名称已经变化，请刷新后确认归档")
         return archive_from_page(owner,library,body.name)
+
+
+class PublishInput(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    name: str = Field(min_length=1,max_length=120)
+    confirmed: bool
+    imageDigest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    definitionDigest: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+# Publish only definition fields (no owner, exercise reference history, notes,
+# workout IDs, timestamps or private image revision metadata).
+_PUBLIC_FIELDS=("name","alias","muscle","equipment","met","primary_muscles","secondary_muscles")
+
+
+def _publish_definition(row):
+    return {key:row[key] for key in _PUBLIC_FIELDS}
+
+
+def _definition_digest(row):
+    return hashlib.sha256(json.dumps(_publish_definition(row),ensure_ascii=False,
+        sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def _publish_check(conn,row):
+    if row["archived"]:
+        raise HTTPException(409,"该个人动作已归档，不能发布")
+    if len(row["name"])>120 or len(row["alias"] or "")>240 or any(ord(c)<32 for c in row["name"]):
+        raise HTTPException(422,"动作名称或别名不符合公共库要求，请先在个人库修正")
+    keys=_keys(row["name"],row["alias"])
+    for existing in conn.execute("SELECT name,alias FROM public_exercise").fetchall():
+        if catalog.key(existing["name"])==catalog.key(row["name"]):
+            raise HTTPException(409,"同名公共动作已存在，未覆盖或合并；请另行确认处理方案")
+        if keys&_keys(existing["name"],existing["alias"]):
+            raise HTTPException(409,"动作名称或别名与公共库冲突，未覆盖或合并")
+    # Do not silently acquire another account's unlinked/archived exercise.
+    # Error is generic and never discloses another user's identity or data.
+    if any(keys&_keys(existing["name"],existing["alias"])
+           for existing in conn.execute("SELECT name,alias FROM exercise WHERE id<>%s",(row["id"],)).fetchall()):
+        raise HTTPException(409,"动作名称或别名冲突，未同步、覆盖或合并；请另行确认")
+
+
+@router.get("/exercise/{item_id}/publish")
+def preview_publish_exercise(item_id:ItemId,user=Depends(require_admin)):
+    owner=user["owner_id"]
+    with connection() as conn:
+        row=_lookup(conn,owner,"exercise",item_id)
+        _publish_check(conn,row)
+        image,mime=personal_image(conn,row)
+        digest=fingerprint(image,mime)
+        return {"ok":True,"item":_publish_definition(row),"hasImage":image is not None,
+            "imageDigest":digest,"definitionDigest":_definition_digest(row),
+            "image":f"/api/personal/exercises/{item_id}/image/content?v={digest}" if image is not None else None,
+            "requiresConfirmation":True}
+
+
+@router.post("/exercise/{item_id}/publish")
+def publish_exercise(item_id:ItemId,body:PublishInput,user=Depends(require_admin)):
+    if body.confirmed is not True:
+        raise HTTPException(422,"必须确认当前个人动作及配图将对所有用户公开")
+    owner=user["owner_id"]
+    try:
+        with connection() as conn:
+            # Same global lock/lock ordering as administrator library updates.
+            # Prevent conflicting private/public creation and permit only this
+            # exact definition to be projected to other account catalogues.
+            public_exercises.lock(conn,writes=True)
+            row=_lookup(conn,owner,"exercise",item_id)
+            _publish_check(conn,row)
+            if body.name!=row["name"] or body.definitionDigest!=_definition_digest(row):
+                raise HTTPException(409,"动作信息已变化，请重新预览确认公开")
+            image,mime=personal_image(conn,row)
+            if body.imageDigest!=fingerprint(image,mime):
+                raise HTTPException(409,"个人配图已变化，请重新预览确认公开")
+            values=public_exercises.values({**_publish_definition(row),"reference_imported":0})
+            public=conn.execute("""INSERT INTO public_exercise(name,alias,muscle,equipment,met,
+                primary_muscles,secondary_muscles,reference_id,reference_imported,created_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(*values,now())).fetchone()
+            pid=public["id"]
+            if image is not None:
+                # Existing personal uploads are already image-format validated
+                # and metadata stripped. Copy only the explicitly previewed
+                # current bytes, not personal revision history.
+                if mime not in ("image/jpeg","image/webp","image/gif"):
+                    raise HTTPException(422,"个人配图格式不支持公开")
+                conn.execute("INSERT INTO public_exercise_image(public_exercise_id,image_bytes,media_type) VALUES (%s,%s,%s)",
+                             (pid,image,mime))
+            conn.execute("UPDATE exercise SET public_exercise_id=%s WHERE owner_id=%s AND id=%s",
+                         (pid,owner,item_id))
+            # Target just the newly published definition, not a global seed
+            # pass. The publisher retains the original row and all references;
+            # other users only receive the normal shared-catalog projection.
+            conn.execute("""INSERT INTO exercise(owner_id,name,alias,muscle,equipment,met,
+                primary_muscles,secondary_muscles,reference_id,reference_imported,archived,created_at,public_exercise_id)
+                SELECT u.owner_id,p.name,p.alias,p.muscle,p.equipment,p.met,p.primary_muscles,p.secondary_muscles,
+                    p.reference_id,p.reference_imported,p.archived,%s,p.id
+                FROM standalone_user u JOIN public_exercise p ON p.id=%s WHERE u.owner_id<>%s""",
+                (now(),pid,owner))
+            return {"ok":True,"publicExerciseId":pid,"exerciseId":item_id,"name":row["name"],
+                    "imagePublished":image is not None,"historyPreserved":True}
+    except UniqueViolation as exc:
+        raise HTTPException(409,"动作名称冲突，未覆盖或合并任何数据，请重新预览") from exc

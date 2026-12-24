@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { request, useApp } from './api';
-import { Field, FormModal, NumberField } from './ui';
+import { useEffect, useState } from 'react';
+import { Dumbbell } from 'lucide-react';
+import { request, useApp, useData } from './api';
+import { Field, FormModal, Load, NumberField, Thumb } from './ui';
 import { MuscleSelect } from './catalog-form';
 
 const categories=['胸','背','腿','肩','臂','核心','有氧','全身','其他','拉伸','颈部'];
@@ -73,4 +74,34 @@ export function PersonalCatalogArchiveForm({library,item,onClose,onArchived}) {
     onSave={async()=>{await request(endpoint(library,item)+'/archive',{method:'POST',data:{name:item.name}});onArchived();done('已归档个人'+noun);}}>
     <p>仅从你的个人资料库移除该{noun}，历史{library==='food'?'饮食':'训练'}记录不会被删除，也不影响其他账号。</p>
   </FormModal>
+}
+
+export function PersonalExercisePublishForm({item,onClose,onPublished}) {
+  const {done}=useApp();
+  const path=endpoint('exercise',item)+'/publish';
+  const state=useData(path);
+  const [confirmed,setConfirmed]=useState(false);
+  const preview=state.data;
+  useEffect(()=>setConfirmed(false),[preview?.definitionDigest,preview?.imageDigest]);
+  return <FormModal title="转入公共动作库" submit="确认公开" onClose={onClose}
+    disabled={!preview||!confirmed}
+    onSave={async()=>{
+      if(!preview||!confirmed)throw new Error('请预览并确认公开');
+      const result=await request(path,{method:'POST',data:{name:preview.item.name,confirmed:true,
+        imageDigest:preview.imageDigest,definitionDigest:preview.definitionDigest}});
+      onPublished(result);done('已转入公共动作库，历史训练记录保留');
+    }}>
+    <Load state={state}>{data=><>
+      <div className="exercise-detail">
+        <Thumb src={data.image} icon={Dumbbell} alt={data.item.name+' 当前个人配图'}/>
+        <strong>{data.item.name}</strong>
+        {data.item.alias&&<p className="hint">别名：{data.item.alias}</p>}
+        <p className="hint">训练部位：{data.item.muscle||'待补'} · 器械：{data.item.equipment||'待补'} · MET：{data.item.met??'待补'}</p>
+      </div>
+      <p>动作名称、别名、训练部位、器械、MET、肌群标注{data.hasImage?'和当前这张个人配图':''}将公开给所有用户，并从你的个人动作库移除。</p>
+      <p className="hint">训练组、重量、次数、历史消耗及训练备注不会公开或删除；同名公共动作存在时不会覆盖或自动合并。请确保配图不包含私人或不适合公开的内容。</p>
+      <label className="inline"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} required/>
+        我确认公开此动作{data.hasImage?'及当前配图':''}</label>
+    </>}</Load>
+  </FormModal>;
 }
