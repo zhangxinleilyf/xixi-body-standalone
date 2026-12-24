@@ -682,7 +682,7 @@ def desktop_mcp_call(request, params):
             value = result.get("structuredContent", {})
             if name in ("replace_workout_exercise", "delete_personal_exercise", "delete_personal_food") and not value.get("changed"):
                 return result
-            if name in ("add_library_image", "add_food", "add_exercise") and not value.get("added"):
+            if name in ("add_library_image", "add_public_library_image", "add_food", "add_exercise") and not value.get("added"):
                 return result
             receipt = job["receipt"] or {"kind": definition[1], "date": value.get("date") or job["date"], "tools": []}
             if name not in receipt["tools"]:

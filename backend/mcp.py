@@ -210,7 +210,20 @@ class LibraryImage(Input):
     imageBase64: Annotated[str, Field(min_length=4, max_length=1398104)]
 
 
+class PublicLibraryImage(Input):
+    library: Literal["food", "exercise"]
+    id: Annotated[int, Field(gt=0)] | Annotated[str, Field(min_length=1, max_length=256)]
+    name: Annotated[str, Field(min_length=1, max_length=256)]
+    image: Annotated[str, Field(min_length=4, max_length=7000000)]
+    confirmed: Literal[True]
+
+
+PUBLIC_IMAGE_TOOLS = {"list_missing_public_images", "add_public_library_image"}
+
+
 TOOLS = {
+    "list_missing_public_images": (MissingImages, None, "仅管理员且已获读写授权。查询公共动作或食物缺图清单，返回公共标准 ID、名称，不返回个人信息。"),
+    "add_public_library_image": (PublicLibraryImage, "public_image", "仅管理员且已获读写授权。先取得用户明确同意将新生成或授权使用的非个人图片向全体用户公开，再提交 confirmed=true。精确使用 list_missing_public_images 返回的公共 ID 和名称；只补缺，不覆盖，不发布个人照片。图片为 Data URL，建议原图压缩至 170 KB 以内以兼容反代请求体限制，服务端最大 5 MiB，JPEG/PNG/GIF/WebP；动作支持动图，食物仅静态图。"),
     "search_foods": (ExerciseSearch, None, "新增食物或补图前查询公共和本人食物库；精确名称/别名与近似候选分开并注明来源、每100g营养或未知。品牌/做法近似不等于同款，先让用户选择；明确要求自建后才使用 createPlanToken 与 confirmed=true。"),
     "search_exercises": (ExerciseSearch, None, "记录训练、新增动作、补图前优先查询公共及本人动作库：精确完整名称或别名，返回近似候选及原因。近似项不可自动代替；须由用户选择。无精确项且用户确认无合适候选并授权新建后，使用返回的 createPlanToken 和 confirmed=true 创建个人动作。"),
     "preview_personal_catalog_delete": (PersonalCatalogPreview, None, "只读预览本人创建的非公共动作或食物按精确名称软归档的影响；保留所有历史训练和饮食记录。返回短期 planToken，先展示给用户并取得明确确认后才可应用。"),
@@ -248,7 +261,9 @@ def server_info(origin, resource=None):
     return {"name": "loop-body", "title": "Loop Body", "version": "1.0.0", "icons": icons}
 
 
-def tool_list(scopes):
+def tool_list(scopes, owner=None):
+    from .public_mcp_images import allowed
+    public_access = {"read", "write"}.issubset(scopes) and allowed(owner)
     return [
         {
             "name": name, "description": description, "inputSchema": model.model_json_schema(),
@@ -259,6 +274,7 @@ def tool_list(scopes):
         }
         for name, (model, kind, description) in TOOLS.items()
         if ("write" if kind else "read") in scopes
+        and (name not in PUBLIC_IMAGE_TOOLS or public_access)
     ]
 
 
@@ -317,6 +333,12 @@ def tool_service(owner, name, kind, data):
     if name == "add_food":
         from .food_lookup import create_personal
         return create_personal(owner, data)
+    if name in PUBLIC_IMAGE_TOOLS:
+        from . import public_mcp_images
+        if name == "add_public_library_image":
+            data.pop("confirmed")
+            return public_mcp_images.add(owner, **data)
+        return public_mcp_images.missing(owner, **data)
     if name in ("list_missing_images", "add_library_image"):
         from . import library_images
         action = library_images.add if kind else library_images.missing
@@ -352,6 +374,8 @@ def run_tool(owner, scopes, params):
     if not definition:
         return reply_error("未知工具")
     model, kind, _ = definition
+    if params["name"] in PUBLIC_IMAGE_TOOLS and not {"read","write"}.issubset(scopes):
+        return reply_error("Shared image tools require read and write permission")
     if ("write" if kind else "read") not in scopes:
         return reply_error("当前 AI 连接未获得该操作的权限")
     try:
@@ -425,10 +449,12 @@ async def mcp(request: Request):
         return rpc(None, error=(-32000, "Not Acceptable"), status=406)
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         return rpc(None, error=(-32000, "Unsupported Media Type"), status=415)
+    from .public_mcp_images import allowed
+    public_access = {"read", "write"}.issubset(principal["scopes"]) and await run_in_threadpool(allowed, principal["owner_id"])
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
-        if len(body) > (1450000 if "write" in principal["scopes"] else 65536):
+        if len(body) > (7100000 if public_access else 1450000 if "write" in principal["scopes"] else 65536):
             return rpc(None, error=(-32000, "Request body too large"), status=413)
     try:
         message = json.loads(body)
@@ -448,7 +474,9 @@ async def mcp(request: Request):
     params = message.get("params", {})
     if not isinstance(params, dict):
         return rpc(request_id, error=(-32602, "Invalid params"))
-    if len(body) > 65536 and (method != "tools/call" or params.get("name") != "add_library_image"):
+    image_call = method == "tools/call" and params.get("name") == "add_library_image"
+    shared_call = method == "tools/call" and params.get("name") == "add_public_library_image" and public_access
+    if (len(body) > 65536 and not (image_call or shared_call)) or (len(body) > 1450000 and not shared_call):
         return rpc(None, error=(-32000, "Request body too large"), status=413)
     if method == "initialize":
         version = params.get("protocolVersion")
@@ -460,7 +488,7 @@ async def mcp(request: Request):
     if method == "ping":
         return rpc(request_id, {})
     if method == "tools/list":
-        tools = tool_list(principal["scopes"])
+        tools = tool_list(principal["scopes"], principal["owner_id"])
         if request.scope["path"] == "/mcp/desktop":
             for tool in tools:
                 if tool["name"] == "add_library_image":
