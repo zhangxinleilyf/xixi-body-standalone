@@ -64,18 +64,26 @@ try{
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  async function waitFor(expression){for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(100);}throw Error('timeout '+expression);}
  const button=text=>"[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";
+ async function assertFooter(count){const boxes=await evaluate(`Array.from(document.querySelectorAll('.exercise-detail-footer .btn')).map(b=>{const r=b.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})`);assert.equal(boxes.length,count);const main=boxes.at(-1),aux=boxes.slice(0,-1);assert.ok(aux.every(b=>Math.abs(b.h-aux[0].h)<1));assert.ok(Math.abs(aux[0].w-aux[1].w)<1);assert.ok(Math.abs(aux[0].y-aux[1].y)<1);assert.ok(main.w>aux[0].w*1.9);assert.ok(main.y>=Math.max(...aux.map(b=>b.y+b.h)));}
  await waitFor("Boolean("+button('我的动作库')+")");
  await evaluate(button('我的动作库')+".click()");
  await waitFor("document.body.textContent.includes('测试转公共动作')");
  await evaluate("document.querySelector('.exercise-browser__item').click()");
  await waitFor("Boolean("+button('编辑动作')+")");
  assert.ok(!await evaluate("Boolean("+button('转入公共动作库')+")"));
+ await assertFooter(5);
  await evaluate("window.render('admin')");
  await waitFor("Boolean("+button('我的动作库')+")");
  await evaluate(button('我的动作库')+".click()");
  await waitFor("document.body.textContent.includes('测试转公共动作')");
  await evaluate("document.querySelector('.exercise-browser__item').click()");
  await waitFor("Boolean("+button('转入公共动作库')+")");
+ await assertFooter(6);
+ await call('Emulation.setDeviceMetricsOverride',{width:320,height:760,deviceScaleFactor:1,mobile:true});
+ await assertFooter(6);
+ await call('Emulation.setDeviceMetricsOverride',{width:1000,height:900,deviceScaleFactor:1,mobile:false});
+ await assertFooter(6);
+ await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await evaluate(button('转入公共动作库')+".click()");
  await waitFor("document.body.textContent.includes('我确认公开此动作')");
  assert.ok(await evaluate(button('确认公开')+".disabled"));
@@ -85,5 +93,12 @@ try{
  await waitFor("window.published&&document.body.textContent.includes('测试转公共动作')&&!document.querySelector('dialog')");
  const sent=await evaluate("window.requests.find(x=>x.method==='POST'&&x.path.includes('/publish'))");
  assert.ok(sent);assert.equal(JSON.parse(sent.body).confirmed,true);
+ await evaluate("document.querySelector('.exercise-browser__item').click()");
+ await waitFor("document.querySelectorAll('.exercise-detail-footer .btn').length===5");
+ await assertFooter(5);
+ await call('Emulation.setDeviceMetricsOverride',{width:320,height:760,deviceScaleFactor:1,mobile:true});
+ await assertFooter(5);
+ await call('Emulation.setDeviceMetricsOverride',{width:1000,height:900,deviceScaleFactor:1,mobile:false});
+ await assertFooter(5);
  console.log('Personal exercise publication: member blocked, admin preview, explicit consent, success verified');
 }finally{ws?.close();child.kill();await new Promise(r=>server.close(r));await sleep(300);if(resolve(work).startsWith(resolve(tmpdir())+'\\'))await rm(work,{recursive:true,force:true}).catch(()=>{});}

@@ -518,14 +518,14 @@ export function Library() {
         <p className="hint">MET 为代谢当量；缺失时采用系统默认估算，非该动作的实测值。</p>
       </div>
       {adminMode && current.locked && <p className="hint">已有用户训练数据关联（{current.historySets || 0} 组）；动作名称和属性已锁定，不可归档，但仍可替换公共配图。</p>}
-      {!user.readOnly && <footer className={adminMode || catalogScope==='personal'?'exercise-admin-footer':''}>
+      {!user.readOnly && <footer className="exercise-detail-footer">
         {adminMode ? <><Button icon={Pencil} kind="secondary" disabled={current.locked} onClick={()=>setAdminAction('edit')}>编辑动作</Button>
           {current.canFillMuscles && <Button kind="secondary" onClick={()=>setAdminAction("fill-muscles")}>补充肌群</Button>}
           <Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button>
           <Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button>
           <Button icon={Archive} kind="ghost" disabled={current.locked} onClick={()=>setAdminAction('archive')}>归档动作</Button></> :
           catalogScope==='personal' && !current.public_exercise_id && <><Button icon={Pencil} kind="secondary" onClick={()=>setAdminAction('personalEdit')}>编辑动作</Button><Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button><Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button>{canAdmin&&<Button kind="secondary" onClick={()=>setAdminAction('personalPublish')}>转入公共动作库</Button>}<Button icon={Archive} kind="ghost" onClick={()=>setAdminAction('personalArchive')}>删除动作</Button></>}
-        <Button icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
+        <Button className="exercise-detail-primary" icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
       </ExerciseHistoryTabs>
     </Modal>}
   </>;

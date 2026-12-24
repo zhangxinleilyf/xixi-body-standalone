@@ -44,3 +44,16 @@ dialog:has(.exercise-upload) .exercise-upload-footer { margin-top:16px; display:
   dialog:has(.exercise-upload) .dialog-inner { padding:16px 18px max(18px,env(safe-area-inset-bottom)); }
   .exercise-upload-compare { gap:10px; }
 }
+
+/* Exercise details use equal tracks independently of upload/publish dialog footers. */
+.dialog-inner .exercise-detail-footer {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+  align-items: stretch; grid-auto-rows: minmax(48px,1fr);
+}
+.dialog-inner .exercise-detail-footer > .btn {
+  width: 100%; min-width: 0; height: 100%; padding: 6px 10px;
+  white-space: normal; overflow-wrap: anywhere; justify-content: center;
+  text-align: center; line-height: 1.35;
+}
+.exercise-detail-footer > .btn svg { flex: 0 0 auto; }
+.exercise-detail-footer > .exercise-detail-primary { grid-column: 1/-1; margin-top: 0; }
