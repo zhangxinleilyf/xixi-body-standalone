@@ -41,6 +41,17 @@ class ExercisePatch(BaseModel):
     secondary_muscles: Muscles | None = None
 
 
+class FillMuscles(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    primary_muscles: Muscles
+    secondary_muscles: Muscles
+
+
+def _muscles_missing(row):
+    return (row["primary_muscles"] is None and row["secondary_muscles"] is None
+            and muscle_groups.add_annotations(row)["muscle_status"] == "unmapped")
+
+
 def require_admin(user=Depends(require_user)):
     if user["role"] != "admin" or user.get("read_only"):
         raise HTTPException(403, "仅管理员可维护公共动作库")
@@ -83,6 +94,7 @@ def _present(row, counts, images):
          "secondary_muscles", "reference_id", "archived")})
     item.update(counts.get(row["id"], {"historySets": 0, "locked": False}))
     item["archived"] = bool(item["archived"])
+    item["canFillMuscles"] = bool(item["locked"] and not item["archived"] and _muscles_missing(row))
     item["image"] = images.get(row["id"]) or api.exercise_image(row["image_name"] or row["name"])
     return item
 
@@ -92,8 +104,9 @@ def _images(conn):
             for r in conn.execute("SELECT public_exercise_id,updated_at FROM public_exercise_image").fetchall()}
 
 
-def _validate(data, explicit=False):
-    data["name"] = normalize("NFKC", data["name"]).strip()
+def _validate(data, explicit=False, normalize_name=True):
+    if normalize_name:
+        data["name"] = normalize("NFKC", data["name"]).strip()
     if not 1 <= len(data["name"]) <= 120 or any(ord(c) < 32 for c in data["name"]):
         raise HTTPException(422, "请填写有效动作名称")
     if explicit:
@@ -112,9 +125,14 @@ def _assert_unused(conn, ex_id):
 
 
 @router.get("")
-def list_admin_exercises(q: Annotated[str, Query(max_length=120)] = "", user=Depends(require_admin)):
+def list_admin_exercises(q: Annotated[str, Query(max_length=120)] = "", trained: bool = False, user=Depends(require_admin)):
     with connection() as conn:
-        rows = conn.execute("SELECT * FROM public_exercise WHERE archived=0 ORDER BY reference_imported,muscle,name").fetchall()
+        rows = conn.execute("""SELECT p.* FROM public_exercise p WHERE p.archived=0
+            AND (NOT %s OR EXISTS (SELECT 1 FROM exercise e
+                JOIN workout_set s ON s.exercise_id=e.id
+                JOIN workout w ON w.id=s.workout_id
+                WHERE e.public_exercise_id=p.id AND e.owner_id=%s AND w.owner_id=e.owner_id))
+            ORDER BY p.reference_imported,p.muscle,p.name""", (trained,user["owner_id"])).fetchall()
         counts, images = public_exercises.history_counts(conn), _images(conn)
         term = catalog.key(q)
         return {"ok": True, "exercises": [_present(r, counts, images) for r in rows if not term or
@@ -162,7 +180,7 @@ def update_exercise(exercise_id: ExerciseId, body: ExercisePatch, user=Depends(r
                 raise HTTPException(409, "该动作已归档")
             _assert_unused(conn, exercise_id)
             data = {**row, **patch}
-            _validate(data, explicit=bool({"primary_muscles", "secondary_muscles"} & patch.keys()))
+            _validate(data, explicit=bool({"primary_muscles", "secondary_muscles"} & patch.keys()), normalize_name="name" in patch)
             _check_collisions(conn, data["name"], data["alias"], row)
             # Renaming a packaged definition keeps its original public image.
             # Preserve implicit mapped muscle annotations if not explicitly edited.
@@ -189,6 +207,31 @@ def update_exercise(exercise_id: ExerciseId, body: ExercisePatch, user=Depends(r
             return {"ok": True, "item": _present(row, {}, _images(conn))}
     except UniqueViolation as exc:
         raise HTTPException(409, "动作名称已存在") from exc
+
+
+@router.patch("/{exercise_id}/fill-muscles")
+def fill_muscles(exercise_id: ExerciseId, body: FillMuscles, user=Depends(require_admin)):
+    """Only complete absent fine-grained muscle metadata; historical sets and burn unchanged."""
+    try:
+        primary, secondary = muscle_groups.normalize_selection(body.primary_muscles, body.secondary_muscles)
+        if not primary:
+            raise ValueError("请至少选择一个主要训练肌群")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    with connection() as conn:
+        public_exercises.lock(conn, writes=True)
+        row = _lookup(conn, exercise_id)
+        if row["archived"] or not public_exercises.status(conn, exercise_id)["locked"] or not _muscles_missing(row):
+            raise HTTPException(409, "仅可补充已使用但原本完全未标注肌群的公共动作")
+        projections = conn.execute("""SELECT * FROM exercise WHERE public_exercise_id=%s
+            AND primary_muscles IS NULL AND secondary_muscles IS NULL FOR UPDATE""", (exercise_id,)).fetchall()
+        eligible = [p["id"] for p in projections if _muscles_missing(p)]
+        row = conn.execute("""UPDATE public_exercise SET primary_muscles=%s,secondary_muscles=%s WHERE id=%s RETURNING *""",
+                           (Jsonb(primary), Jsonb(secondary), exercise_id)).fetchone()
+        if eligible:
+            conn.execute("""UPDATE exercise SET primary_muscles=%s,secondary_muscles=%s WHERE id=ANY(%s)
+                AND primary_muscles IS NULL AND secondary_muscles IS NULL""", (Jsonb(primary), Jsonb(secondary), eligible))
+        return {"ok": True, "item": _present(row, public_exercises.history_counts(conn, exercise_id), _images(conn))}
 
 
 @router.delete("/{exercise_id}")
