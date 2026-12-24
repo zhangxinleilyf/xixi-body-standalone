@@ -1,0 +1,160 @@
+"""Explicit, owner-scoped read-only model review jobs (no write tools)."""
+import json
+import re
+from fastapi import APIRouter, Depends, HTTPException, Request
+from psycopg.types.json import Jsonb
+from . import desktop, assessment, repo
+from .auth import require_user, now
+from .db import connection
+from .review_period import review_period
+
+router=APIRouter(prefix="/api/desktop/reviews")
+KIND="assessment_review"
+
+def writer(user=Depends(require_user)):
+    if user.get("read_only"): raise HTTPException(403,"只读账户不能生成复盘")
+    return user
+
+def period_args(body):
+    try: return review_period(body.get("range"), body.get("anchor"))
+    except (ValueError,TypeError): raise HTTPException(422,"请选择有效的非未来周或月")
+
+def snapshot(owner, period, anchor):
+    start,end=period_args({"range":period,"anchor":anchor})
+    meals=repo.range_totals(owner,start,end)
+    with connection() as db:
+        training=db.execute("""SELECT w.local_date AS date,e.name,e.muscle,s.weight_kg,s.bodyweight_kg,s.reps,s.is_warmup,s.rpe,s.extra_minutes
+          FROM workout_set s JOIN workout w ON w.id=s.workout_id JOIN exercise e ON e.id=s.exercise_id
+          WHERE w.owner_id=%s AND e.owner_id=%s AND w.local_date BETWEEN %s AND %s ORDER BY w.local_date,w.id,s.set_index""",
+          (owner,owner,start,end)).fetchall()
+        sessions=db.execute("SELECT local_date AS date,duration_minutes FROM workout WHERE owner_id=%s AND local_date BETWEEN %s AND %s ORDER BY local_date,id",(owner,start,end)).fetchall()
+        foods=db.execute("""SELECT local_date AS date,meal,food_name,grams,kcal,protein,carbs,fat FROM meal_entry
+          WHERE owner_id=%s AND local_date BETWEEN %s AND %s AND deleted_at IS NULL ORDER BY local_date,id""",
+          (owner,start,end)).fetchall()
+    if not foods and not sessions: raise HTTPException(422,"该周期暂无训练或饮食记录")
+    facts=assessment.assessment_facts(owner,period,anchor)
+    # Include only selected dates, no personal notes, IDs, account details, images, config or chat.
+    safe_facts={key:facts[key] for key in ("from","to","days","intake","burn","balance","balanceDays","parts","weight")}
+    payload={"range":period,"from":start,"to":end,"dailyNutrition":meals,"foodRecords":foods,"trainingSets":training,"trainingSessions":sessions,"aggregates":safe_facts}
+    text=json.dumps(payload,ensure_ascii=False)
+    if len(text)>220000: raise HTTPException(422,"该周期数据过多，请选择较短周期")
+    return safe_facts,payload
+
+def select(db,owner,job_id,lock=False):
+    row=db.execute("""SELECT m.id,m.device_id,m.status,m.error,m.reply,j.period,j.range_from,j.range_to,j.provider,j.model,j.saved_id,j.facts
+                    FROM desktop_message m JOIN assessment_review_job j ON j.job_id=m.id
+                    WHERE m.id=%s AND m.owner_id=%s AND m.kind=%s"""+(" FOR UPDATE OF m,j" if lock else ""),
+                    (job_id,owner,KIND)).fetchone()
+    if not row: raise HTTPException(404,"复盘任务不存在")
+    return row
+
+def public(row):
+    return {"ok":True,**{k:row[k] for k in ("id","status","error","period","range_from","range_to","provider","model","saved_id")},
+            "content":row["reply"] if row["status"] in ("draft","done") else None}
+
+@router.get("/devices")
+def devices(user=Depends(writer)):
+    with connection() as db:
+        rows=db.execute("""SELECT d.id,d.name,d.review_provider AS provider,d.review_model AS model,
+           COALESCE(d.seen_at>now()-interval '20 seconds',FALSE) AND d.review_supported AND
+           EXISTS(SELECT 1 FROM standalone_session s WHERE s.token_hash=d.session_token_hash AND s.owner_id=d.owner_id
+             AND s.expires_at>%s AND s.read_only=0) AS online
+           FROM desktop_device d WHERE d.owner_id=%s ORDER BY d.name""",(now(),user["owner_id"])).fetchall()
+    return {"ok":True,"devices":rows}
+
+@router.post("/jobs")
+def create(body:dict,user=Depends(writer)):
+    owner=user["owner_id"]
+    device_id,provider,model,req=(body.get(k) for k in ("deviceId","provider","model","requestId"))
+    if not isinstance(device_id,str) or not isinstance(req,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}",req):
+        raise HTTPException(422,"设备或请求编号无效")
+    start,end=period_args(body)
+    with connection() as db:
+        db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",("desktop-message:"+owner+":"+req,))
+        prior=db.execute("SELECT id,kind FROM desktop_message WHERE owner_id=%s AND client_request_id=%s",(owner,req)).fetchone()
+        if prior:
+            row=select(db,owner,prior["id"])
+            if row["period"]!=body["range"] or row["device_id"]!=device_id or row["range_from"]!=start or row["range_to"]!=end or row["provider"]!=provider or row["model"]!=model:
+                raise HTTPException(409,"请求与既有复盘不一致")
+            return public(row)
+        device=db.execute("""SELECT d.id,d.review_provider,d.review_model,d.review_supported FROM desktop_device d
+              WHERE d.id=%s AND d.owner_id=%s AND d.seen_at>now()-interval '20 seconds'
+              AND EXISTS(SELECT 1 FROM standalone_session s WHERE s.token_hash=d.session_token_hash AND s.owner_id=d.owner_id
+                    AND s.expires_at>%s AND s.read_only=0) FOR UPDATE OF d""",(device_id,owner,now())).fetchone()
+        if not device or not device["review_supported"] or device["review_provider"]!=provider or device["review_model"]!=model:
+            raise HTTPException(409,"复盘设备离线、版本过旧或模型已变化，请重新选择")
+        desktop.expire(db,device_id)
+        if db.execute("SELECT 1 FROM desktop_message WHERE device_id=%s AND status IN ('pending','running')",(device_id,)).fetchone():
+            raise HTTPException(409,"电脑正在处理其他任务，请稍后再试")
+        facts,payload=snapshot(owner,body["range"],body.get("anchor"))
+        identifier=desktop.identity()
+        db.execute("""INSERT INTO desktop_message(id,owner_id,device_id,kind,date,text,status,auto_save,client_request_id)
+          VALUES (%s,%s,%s,%s,%s,'模型周期复盘','pending',false,%s)""",(identifier,owner,device_id,KIND,end,req))
+        db.execute("""INSERT INTO assessment_review_job(job_id,period,range_from,range_to,provider,model,facts,payload)
+          VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",(identifier,body["range"],start,end,provider,model,Jsonb(facts),Jsonb(payload)))
+        return public(select(db,owner,identifier))
+
+@router.get("/jobs")
+def recent(range:str,anchor:str|None=None,user=Depends(writer)):
+    start,end=period_args({"range":range,"anchor":anchor})
+    owner=user["owner_id"]
+    with connection() as db:
+        row=db.execute("""SELECT m.id,m.device_id FROM desktop_message m JOIN assessment_review_job j ON j.job_id=m.id
+           WHERE m.owner_id=%s AND j.period=%s AND j.range_from=%s AND j.range_to=%s AND m.status IN ('pending','running','draft')
+           ORDER BY m.created_at DESC LIMIT 1""",(owner,range,start,end)).fetchone()
+        if not row:return {"ok":True,"job":None}
+        desktop.expire(db,row["device_id"])
+        return {"ok":True,"job":public(select(db,owner,row["id"]))}
+
+@router.get("/jobs/{job_id}")
+def state(job_id:str,user=Depends(writer)):
+    with connection() as db:
+        row=select(db,user["owner_id"],job_id)
+        desktop.expire(db,row["device_id"])
+        return public(select(db,user["owner_id"],job_id))
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel(job_id:str,user=Depends(writer)):
+    with connection() as db:
+        row=select(db,user["owner_id"],job_id,True)
+        if row["status"] not in ("pending","running","draft","cancelled"): raise HTTPException(409,"任务已结束")
+        db.execute("UPDATE desktop_message SET status='cancelled',reply=NULL WHERE id=%s",(job_id,))
+        db.execute("UPDATE assessment_review_job SET payload=NULL WHERE job_id=%s",(job_id,))
+    return {"ok":True}
+
+@router.post("/results/{job_id}")
+def result(job_id:str,body:dict,request:Request):
+    with connection() as db:
+        device=desktop.device(db,request)
+        desktop.expire(db,device["id"])
+        row=select(db,device["owner_id"],job_id,True)
+        if row["device_id"]!=device["id"]:raise HTTPException(404,"复盘不属于此设备")
+        if row["status"] in ("draft","done","cancelled"):return public(row)
+        if row["status"]!="running":raise HTTPException(409,"任务已结束")
+        if not device.get("review_supported") or device.get("review_provider")!=row["provider"] or device.get("review_model")!=row["model"]:
+            raise HTTPException(409,"复盘设备配置已改变")
+        content=body.get("content")
+        if body.get("error"):
+            db.execute("UPDATE desktop_message SET status='error',error='模型复盘失败，请重新生成或选择数据摘要' WHERE id=%s",(job_id,))
+        elif not isinstance(content,str) or not content.strip() or len(content)>3000:
+            raise HTTPException(422,"模型复盘文本无效")
+        else:
+            db.execute("UPDATE desktop_message SET status='draft',reply=%s WHERE id=%s",(content.strip(),job_id))
+        db.execute("UPDATE assessment_review_job SET payload=NULL WHERE job_id=%s",(job_id,))
+        return public(select(db,device["owner_id"],job_id))
+
+@router.post("/jobs/{job_id}/save")
+def save(job_id:str,body:dict,user=Depends(writer)):
+    owner=user["owner_id"]
+    content=body.get("content")
+    if not isinstance(content,str) or not content.strip() or len(content)>3000:raise HTTPException(422,"请输入1至3000字复盘")
+    with connection() as db:
+        row=select(db,owner,job_id,True)
+        if row["saved_id"]:return {"ok":True,"id":row["saved_id"]}
+        if row["status"]!="draft":raise HTTPException(409,"请先完成生成并编辑草稿")
+        saved=db.execute("""INSERT INTO assessment(owner_id,kind,range_from,range_to,facts,content,model,created_at)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(owner,row["period"],row["range_from"],row["range_to"],
+              json.dumps(row["facts"],ensure_ascii=False),content.strip(),"codex:"+row["provider"]+":"+row["model"],now())).fetchone()["id"]
+        db.execute("UPDATE assessment_review_job SET saved_id=%s WHERE job_id=%s",(saved,job_id))
+        db.execute("UPDATE desktop_message SET status='done',reply=%s WHERE id=%s",(content.strip(),job_id))
+    return {"ok":True,"id":saved}

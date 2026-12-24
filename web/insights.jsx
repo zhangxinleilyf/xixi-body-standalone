@@ -268,40 +268,71 @@ export function History() {
   </>;
 }
 
-function NoteForm({ range, close }) {
+export function NoteForm({ range, anchor, facts, close }) {
   const { done } = useApp();
-  const generate = useAction();
-  const save = useAction();
-  const [draft, setDraft] = useState('');
-  const [source, setSource] = useState('');
-  useEffect(() => {
-    generate.run(async () => {
-      const result = await request('/assessment/draft', { method: 'POST', data: { range } });
-      setDraft(result.content);
-      setSource(result.generator);
-    });
-  }, [range]);
-  const busy = generate.pending || save.pending;
-  return <Modal title={range === 'week' ? '本周复盘草稿' : '本月复盘草稿'} onClose={close} busy={busy}>
-    <form onSubmit={e => {
-      e.preventDefault();
-      if (busy || !draft.trim()) return;
-      save.run(async () => {
-        await request('/assessment', { method: 'POST', data: { range, content: draft, source } });
-        close();
-        done('复盘已保存');
-      });
-    }}>
-      <Field label="复盘内容" hint={generate.pending ? '正在整理本期饮食、训练和测量…' :
-        source === 'local-ai' ? '本地 AI 推荐下一步；可直接保存' : source === 'local-summary' ?
-        '本地数据摘要（未使用模型）；可直接保存' : '可直接保存，也可编辑'}>
-        <textarea required name="content" rows={10} maxLength={3000} value={draft} readOnly={busy}
-          placeholder={generate.pending ? '正在生成草稿…' : '复盘内容'} onChange={e => setDraft(e.target.value)}/>
-      </Field>
-      <Message error={generate.error || save.error}/>
-      <footer><Button kind="ghost" onClick={close} disabled={busy}>取消</Button>
-        <Button type="submit" busy={save.pending} disabled={generate.pending || !draft.trim()}>保存复盘</Button></footer>
-    </form>
+  const generate = useAction(), save = useAction();
+  const [draft,setDraft]=useState(''), [source,setSource]=useState(''), [job,setJob]=useState(null);
+  const attempt=useRef({});
+  const [restoring,setRestoring]=useState(true);
+  useEffect(()=>{const ctrl=new AbortController();request('/api/desktop/reviews/jobs?'+new URLSearchParams({range,anchor}),{signal:ctrl.signal}).then(x=>{if(ctrl.signal.aborted||!x.job)return;setJob(x.job);if(x.job.status==='draft'){setDraft(x.job.content);setSource('codex')}}).catch(()=>{}).finally(()=>{if(!ctrl.signal.aborted)setRestoring(false)});return()=>ctrl.abort()},[range,anchor]);
+  const [devices,setDevices]=useState([]),[device,setDevice]=useState(''),[deviceError,setDeviceError]=useState('');
+  const selected=devices.find(d=>d.id===device&&d.online);
+  const active=job&&['pending','running'].includes(job.status);
+  useEffect(()=>{
+    const ctrl=new AbortController();let timer;
+    async function load(){try{
+      const x=await request('/api/desktop/reviews/devices',{signal:ctrl.signal});
+      if(ctrl.signal.aborted)return;
+      setDevices(x.devices);setDevice(prev=>x.devices.some(d=>d.id===prev&&d.online)?prev:(x.devices.find(d=>d.online)?.id||''));setDeviceError('');
+    }catch(e){if(!ctrl.signal.aborted)setDeviceError('没有可用的模型连接器，可以选择本地数据摘要。')}
+    if(!ctrl.signal.aborted)timer=setTimeout(load,3000);}
+    load();return()=>{ctrl.abort();clearTimeout(timer)};
+  },[]);
+  const [pollError,setPollError]=useState('');
+  useEffect(()=>{
+    if(!active)return;const ctrl=new AbortController();let timer;
+    async function poll(){try{
+      const x=await request('/api/desktop/reviews/jobs/'+job.id,{signal:ctrl.signal});
+      if(ctrl.signal.aborted)return;
+      setJob(x);setPollError('');if(x.status==='draft'){setDraft(x.content);setSource('codex');return;}
+      if(!['pending','running'].includes(x.status))return;
+    }catch(e){if(!ctrl.signal.aborted)setPollError('状态暂不可用，正在重试；请勿重复提交。')}
+    if(!ctrl.signal.aborted)timer=setTimeout(poll,1500);}
+    poll();return()=>{ctrl.abort();clearTimeout(timer)};
+  },[job?.id,Boolean(active)]);
+  async function startModel(){
+    if(!selected)throw Error('请选择在线模型连接器');
+    const key=JSON.stringify([range,anchor,selected.id,selected.provider,selected.model]);
+    if(attempt.current.key!==key)attempt.current={key,id:crypto.randomUUID()};
+    const x=await request('/api/desktop/reviews/jobs',{method:'POST',data:{range,anchor,deviceId:selected.id,provider:selected.provider,model:selected.model,requestId:attempt.current.id}});
+    attempt.current={};
+    setDraft('');setSource('');setJob(x);setPollError('');
+  }
+  async function summary(){
+    const x=await request('/assessment/draft',{method:'POST',data:{range,anchor}});
+    setJob(null);setDraft(x.content);setSource('local-summary');
+  }
+  const busy=restoring||generate.pending||save.pending;
+  const empty=!facts?.hasRecords;
+  return <Modal title="周期复盘草稿" onClose={close} busy={busy}>
+    <p className="hint">{facts?.from} 至 {facts?.to}。AI 仅接收本账号本期训练组、饮食条目、体重趋势（如有）及必要统计；不发送照片、聊天、个人备注或账号配置。通过你选择的模型服务处理，不自动保存。</p>
+    {empty&&<Message error="该周期暂无饮食或训练记录，无法生成复盘。"/>}
+    <Field label="模型连接器"><select value={device} onChange={e=>setDevice(e.target.value)} disabled={active||busy}>
+      {!selected&&<option value="">无在线可用设备</option>}{devices.filter(d=>d.online).map(d=><option key={d.id} value={d.id}>{d.name} · {d.provider==='official'?'官方 Codex':'本机配置的模型服务'} · {d.model}</option>)}
+    </select></Field>
+    {deviceError&&<p className="hint">{deviceError}</p>}
+    {active&&<p role="status">模型正在生成复盘，可等待完成或取消。</p>}
+    {source&&<p className="hint">来源：{source==='codex'?'Codex · '+job.model+' · '+(job.provider==='official'?'官方':'本机配置服务'):'本地数据摘要（未使用模型）'}</p>}
+    <Field label="复盘内容"><textarea rows={10} maxLength={3000} value={draft} readOnly={busy||active} onChange={e=>setDraft(e.target.value)}/></Field>
+    <Message error={generate.error||save.error||pollError||job?.error}/>
+    <footer>{active?<Button kind="secondary" onClick={()=>generate.run(async()=>{await request('/api/desktop/reviews/jobs/'+job.id+'/cancel',{method:'POST',data:{}});setJob(null);})}>取消生成</Button>:<>
+      <Button kind="secondary" disabled={busy||empty||!selected} onClick={()=>generate.run(startModel)}>{draft?'重新生成':'开始 AI 生成'}</Button>
+      <Button kind="secondary" disabled={busy||empty} onClick={()=>generate.run(summary)}>本地数据摘要</Button></>}
+      <Button disabled={busy||active||!draft.trim()} busy={save.pending} onClick={()=>save.run(async()=>{
+        if(source==='codex')await request('/api/desktop/reviews/jobs/'+job.id+'/save',{method:'POST',data:{content:draft}});
+        else await request('/assessment',{method:'POST',data:{range,anchor,content:draft,source}});
+        done('复盘已保存');close();
+      })}>确认保存</Button></footer>
   </Modal>;
 }
 
@@ -309,10 +340,13 @@ export function Review() {
   const { user, photo } = useApp();
   const [range, setRange] = useState('week');
   const [note, setNote] = useState(false);
-  const state = useData('/assessment?range=' + range);
+  const [anchor,setAnchor]=useState(today());
+  const state = useData('/assessment?'+new URLSearchParams({range,anchor}));
+  function move(delta){const d=new Date(anchor+'T00:00:00Z');if(range==='week')d.setUTCDate(d.getUTCDate()+delta*7);else{d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+delta);}setAnchor(d.toISOString().slice(0,10)>today()?today():d.toISOString().slice(0,10));}
   return <>
     <Heading title="周期评估">
-      <Segments label="评估周期" options={{ week: '本周', month: '本月' }} selected={range} onChange={setRange}/>
+      <Segments label="评估周期" options={{ week: '按周', month: '按月' }} selected={range} onChange={setRange}/>
+      <div className="inline"><Button kind="secondary" onClick={()=>move(-1)}>上期</Button><input type="date" aria-label="选择评估日期" value={anchor} max={today()} onChange={e=>{if(e.target.value&&e.target.value<=today())setAnchor(e.target.value)}}/><Button kind="secondary" disabled={anchor===today()} onClick={()=>move(1)}>下期</Button><Button kind="ghost" onClick={()=>setAnchor(today())}>当前期</Button></div>
       {!user.readOnly && <Button icon={NotebookPen} onClick={() => setNote(true)}>生成 AI 复盘</Button>}
     </Heading>
     <Load state={state}>{({ facts: f, history }) => {
@@ -339,14 +373,14 @@ export function Review() {
           <section className="card">
             <div className="card-head"><h2>历史复盘</h2><small>最近 12 条</small></div>
             {history.length ? history.map(r => <details className="note" key={r.id}>
-              <summary>{r.kind === 'week' ? '周复盘' : '月复盘'} · {r.range_from} 至 {r.range_to}{r.model === 'local-ai' ? ' · 本地 AI' : r.model === 'local-summary' ? ' · 数据摘要' : ''}</summary>
+              <summary>{r.kind === 'week' ? '周复盘' : '月复盘'} · {r.range_from} 至 {r.range_to}{r.model?.startsWith('codex:') ? ' · Codex AI' : r.model === 'local-ai' ? ' · 本地 AI' : r.model === 'local-summary' ? ' · 数据摘要' : ''}</summary>
               <p>{r.content}</p>
             </details>) : <Empty icon={ClipboardList} title="还没有复盘" note="保存后可以在这里回顾。"/>}
           </section>
         </div>
       </div>;
     }}</Load>
-    {note && <NoteForm range={range} close={() => setNote(false)}/>}
+    {note && <NoteForm range={range} anchor={anchor} facts={state.data?.facts} close={() => setNote(false)}/>}
   </>;
 }
 

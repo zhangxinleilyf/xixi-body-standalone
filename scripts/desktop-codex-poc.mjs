@@ -503,11 +503,12 @@ async function inputForJob(cwd, job) {
   return { input, photo };
 }
 
-export async function desktopTurn(binary, job, { signal, schema, instruction, requireLogin = false, home = localHome(), mcp, onDelta, onProgress, plain = false, localProvider = false, providerFingerprint: expected, onProvider } = {}) {
+export async function desktopTurn(binary, job, { signal, schema, instruction, requireLogin = false, home = localHome(), mcp, onDelta, onProgress, plain = false, localProvider = false, providerFingerprint: expected, onProvider, expectedModel } = {}) {
   const env = codexEnvironment(home);
   const cwd = await mkdtemp(join(tmpdir(), 'loopbody-desktop-poc-'));
   try {
     const options = await prepareDesktop(binary, cwd, env, { signal, requireLogin, mcp, localProvider, providerFingerprint: expected });
+    if (expectedModel && options.model !== expectedModel) throw new Error("模型已改变，请重新生成");
     onProvider?.(options.providerFingerprint);
     const { input } = await inputForJob(cwd, job);
     const [result] = await runServer(binary, cwd, env, job ? [input] : [], {

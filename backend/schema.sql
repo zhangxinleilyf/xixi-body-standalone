@@ -456,6 +456,17 @@ CREATE TABLE IF NOT EXISTS personal_exercise_image_revision (
  media_type TEXT NOT NULL CHECK(media_type IN ('image/jpeg','image/webp','image/gif')),
  replaced_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE desktop_device ADD COLUMN IF NOT EXISTS review_supported BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE desktop_device ADD COLUMN IF NOT EXISTS review_provider TEXT;
+ALTER TABLE desktop_device ADD COLUMN IF NOT EXISTS review_model TEXT;
+CREATE TABLE IF NOT EXISTS assessment_review_job (
+ job_id TEXT PRIMARY KEY REFERENCES desktop_message(id) ON DELETE CASCADE,
+ period TEXT NOT NULL CHECK(period IN ('week','month')),
+ range_from TEXT NOT NULL, range_to TEXT NOT NULL,
+ provider TEXT NOT NULL, model TEXT NOT NULL,
+ facts JSONB NOT NULL, payload JSONB, saved_id BIGINT
+);
+
 -- Soft archive only; preserve all historic foreign keys.
 ALTER TABLE food ADD COLUMN IF NOT EXISTS archived INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS personal_catalog_delete_plan (

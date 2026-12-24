@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
-from . import personal_catalog_edit
+from . import review_jobs, personal_catalog_edit
 from . import admin_exercises, agent_connections, api, auth, db, deploy, desktop, exercise_image_jobs, mcp, oauth, oauth_pairing, phone, public_exercise_images
 
 
@@ -98,7 +98,7 @@ def reject_request(request):
     desktop_client = method == "POST" and (
         path in {"/api/desktop/pair/start", "/api/desktop/pair/claim", "/api/desktop/poll", "/api/desktop/offline"}
         or (path.startswith(("/api/desktop/results/", "/api/desktop/progress/")) and path.count("/") == 4)
-        or (path.startswith(("/api/desktop/exercise-images/results/","/api/desktop/food-images/results/")) and path.count("/") == 5)
+        or (path.startswith(("/api/desktop/exercise-images/results/","/api/desktop/food-images/results/","/api/desktop/reviews/results/")) and path.count("/") == 5)
     )
     if origin:
         expected = f"https://{origin.netloc}"
@@ -217,6 +217,7 @@ app.include_router(public_exercise_images.router)
 app.include_router(mcp.router)
 app.include_router(desktop.router)
 app.include_router(exercise_image_jobs.router)
+app.include_router(review_jobs.router)
 app.include_router(personal_catalog_edit.router)
 app.include_router(deploy.router)
 

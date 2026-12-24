@@ -1,33 +1,39 @@
 ﻿"""Assessment summaries and saved review history."""
 import json
+from .review_period import review_period
 
 from . import repo
 from .store import day_diff, local_date, now, one, round1, rows, transactional, week_range
 
 
 @transactional
-def assessment_facts(owner, period="week"):
-    end = local_date()
-    start = end[:7] + "-01" if period == "month" else week_range(end)["from"]
+def assessment_facts(owner, period="week", anchor=None):
+    start,end = review_period(period,anchor)
     meals = repo.range_totals(owner, start, end)
     intake = round1(sum(item["kcal"] for item in meals) / len(meals)) if meals else 0
-    energy = repo.energy(owner)
+    energy = repo.energy(owner,end)
     groups = rows(
         """SELECT e.muscle, COUNT(*) AS sets FROM workout_set s
         JOIN workout w ON w.id=s.workout_id JOIN exercise e ON e.id=s.exercise_id
         WHERE w.owner_id=? AND w.local_date BETWEEN ? AND ? AND s.is_warmup=0 GROUP BY e.muscle""",
         owner, start, end,
     )
-    weight = repo.weight_series(owner, day_diff(start, end) + 1)
+    points=rows('SELECT local_date AS date,weight_kg AS kg FROM body_metric WHERE owner_id=? AND local_date BETWEEN ? AND ? AND weight_kg IS NOT NULL ORDER BY local_date',owner,start,end)
+    delta=None
+    if len(points)>=2:
+        a,b=points[-2:]
+        delta={'diff':round1(b['kg']-a['kg']),'days':max(1,day_diff(a['date'],b['date']))}
+    weight={'points':points,'delta':delta,'count':len(points)}
     burn = repo.burn_for_range(owner, start, end)
     balance = repo.average_balance(owner, meals)
     return {
         "range": period, "from": start, "to": end, "days": len(meals),
+        "hasRecords": bool(meals or one("SELECT COUNT(*) AS n FROM workout WHERE owner_id=? AND local_date BETWEEN ? AND ?",owner,start,end)["n"]),
         "totals": {key: round1(sum(item[key] for item in meals)) for key in ("sodium_mg", "sugar_g")},
         "intake": intake, "burn": burn["kcal"], "source": energy["source"] if energy else "formula",
         "balance": balance["value"], "balanceDays": balance["days"], "energy": energy,
         "parts": {row["muscle"] or "其他": row["sets"] for row in groups},
-        "progress": repo.exercise_progress(owner)[:5],
+        "progress": [],
         "weight": {"latest": weight["points"][-1] if weight["points"] else None,
                    "delta": weight["delta"], "count": weight["count"]},
     }

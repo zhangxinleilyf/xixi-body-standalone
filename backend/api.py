@@ -361,7 +361,10 @@ def panel_reads(endpoint, owner, date, query):
         }
     if endpoint == "assessment":
         period = "month" if query.get("range") == "month" else "week"
-        facts = assessment.assessment_facts(owner, period)
+        try:
+            facts = assessment.assessment_facts(owner, period, query.get("anchor"))
+        except (ValueError,TypeError):
+            raise HTTPException(422,"请选择有效非未来日期")
         return {"facts": facts, "text": assessment.facts_text(facts), "saved": assessment.latest_assessment(owner),
                 "history": assessment.assessment_history(owner)}
     if endpoint == "health":
@@ -532,14 +535,21 @@ def panel_write(request: Request, endpoint: str, body: dict | None = None, user=
         if period not in ("week", "month"):
             raise HTTPException(422, "请选择周或月")
         if endpoint == "assessment/draft":
-            return reply({"ok": True, **fitness.review_draft(owner, period)})
+            try:
+                facts=assessment.assessment_facts(owner,period,body.get("anchor"))
+            except (ValueError,TypeError):
+                raise HTTPException(422,"请选择有效非未来日期")
+            return reply({"ok":True,"generator":"local-summary","content":assessment.facts_text(facts)})
         if not records.text(body.get("content"), 3000):
             raise HTTPException(422, "请输入 1 至 3000 字的复盘")
-        facts = assessment.assessment_facts(owner, period)
+        try:
+            facts = assessment.assessment_facts(owner, period, body.get("anchor"))
+        except (ValueError,TypeError):
+            raise HTTPException(422,"请选择有效非未来日期")
         source = body.get("source")
         identifier = assessment.save_assessment(owner, {"kind": period, "from": facts["from"], "to": facts["to"],
                                                    "facts": facts, "content": body["content"].strip(),
-                                                   "model": source if source in ("local-ai", "local-summary") else None})
+                                                   "model": source if source == "local-summary" else None})
         return reply({"ok": True, "id": identifier}, 201)
     if endpoint == "body" and method == "DELETE":
         return change_result(repo.delete_body(owner, date))
