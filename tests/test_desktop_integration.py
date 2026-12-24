@@ -284,6 +284,20 @@ class DesktopIntegration(unittest.TestCase):
                                  job_id=retry_job["id"])["structuredContent"]["changed"])
             saved = post("/results/" + retry_job["id"], {"viaMcp":True,"reply":"没有待修改的组"}, bearer)
             self.assertIsNone(saved["receipt"])
+            # Destructive personal archive requires a distinct message with exact user confirmation.
+            delete_body = {**body, "text": "删除我的食物"}
+            delete_job = post("/messages", delete_body, headers[0])
+            self.assertEqual(post("/poll", {}, bearer)["job"]["id"], delete_job["id"])
+            plan = tool("preview_personal_catalog_delete", {"library":"food","name":food["name"]}, job_id=delete_job["id"])["structuredContent"]
+            args = {"name":food["name"],"planToken":plan["planToken"],"confirmed":True}
+            self.assertTrue(tool("delete_personal_food",args,job_id=delete_job["id"])["isError"])
+            self.assertIsNone(post("/results/"+delete_job["id"],{"viaMcp":True,"reply":plan["confirmationText"]},bearer)["receipt"])
+            confirm_job = post("/messages",{**delete_body,"text":plan["confirmationText"]},headers[0])
+            self.assertEqual(post("/poll", {}, bearer)["job"]["id"], confirm_job["id"])
+            self.assertTrue(tool("delete_personal_food",args,job_id=confirm_job["id"])["structuredContent"]["changed"])
+            self.assertFalse(tool("delete_personal_food",args,job_id=confirm_job["id"])["structuredContent"]["changed"])
+            saved = post("/results/"+confirm_job["id"],{"viaMcp":True,"reply":"已归档"},bearer)
+            self.assertEqual(saved["receipt"]["tools"],["delete_personal_food"])
             # Cancelling before any write must block late MCP calls.
             next_job = post("/messages", body, headers[0])
             post("/poll", {}, bearer)

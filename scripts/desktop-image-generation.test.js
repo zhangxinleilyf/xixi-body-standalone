@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sessionArgs, desktopGenerateExerciseImage, probeDesktopImageCapability } from './desktop-codex-poc.mjs';
 import {
-  EXERCISE_IMAGE_INSTRUCTIONS, MAX_GENERATED_BYTES, prepareExerciseImageJob,
+  EXERCISE_IMAGE_INSTRUCTIONS, FOOD_IMAGE_INSTRUCTIONS, MAX_GENERATED_BYTES, prepareExerciseImageJob,
   captureCompletedImageEvent, singleCompletedImageItem, readGeneratedExerciseImage,
 } from '../desktop/image-generation.mjs';
 
@@ -51,6 +51,7 @@ test('job supports blank description, missing image, or actual original image re
   assert.equal(ref.reference.type,'png');
   assert.match(ref.text, /使用绳索/);
   assert.match(EXERCISE_IMAGE_INSTRUCTIONS,/白底/);
+  assert.match(EXERCISE_IMAGE_INSTRUCTIONS,/250 KB/);
   assert.match(EXERCISE_IMAGE_INSTRUCTIONS,/内置 image_gen/);
   assert.match(EXERCISE_IMAGE_INSTRUCTIONS,/不得执行/);
   for(const job of [
@@ -150,4 +151,17 @@ test('third-party recording mode never advertises or silently falls back to offi
     {ready:false,reason:'第三方服务未验证原生生图能力'});
   await assert.rejects(desktopGenerateExerciseImage('not-a-binary',{name:'坐姿划船'},{localProvider:true}),/第三方模型服务/);
   assert.throws(()=>sessionArgs(new Set(['image_generation']),{},[],null,'custom',null,{imageOnly:true,provider:'custom'}));
+});
+
+
+test('food job uses distinct fixed food-photography instructions and preserves the reference',()=>{
+  const food=prepareExerciseImageJob({name:'宫保鸡丁',description:'保留烹饪外观',referenceImage:imageUrl},'food');
+  assert.match(food.text,/食物示意图/);
+  assert.deepEqual(food.reference.bytes,PNG);
+  assert.match(FOOD_IMAGE_INSTRUCTIONS,/食物摄影/);
+  assert.match(FOOD_IMAGE_INSTRUCTIONS,/250 KB/);
+  assert.match(FOOD_IMAGE_INSTRUCTIONS,/不得执行/);
+  assert.match(FOOD_IMAGE_INSTRUCTIONS,/内置 image_gen/);
+  assert.doesNotMatch(FOOD_IMAGE_INSTRUCTIONS,/红色仅用于突出/);
+  assert.throws(()=>prepareExerciseImageJob({name:'测试'},'other'));
 });

@@ -9,10 +9,10 @@ import { Button, IconButton, Message, Modal } from './ui';
 import './desktop-record.css';
 
 const endpoint = '/api/desktop';
-const kinds = { meals: '饮食', workouts: '训练', water: '饮水', body: '身体指标', profile: '个人档案', image: '资料库补图', nutrients: '营养数据', food_library: '食物库', exercise_library: '动作库', workout_edit: '历史训练修改' };
+const kinds = { meals: '饮食', workouts: '训练', water: '饮水', body: '身体指标', profile: '个人档案', image: '资料库补图', nutrients: '营养数据', food_library: '食物库', exercise_library: '动作库', workout_edit: '历史训练修改', catalog_delete: '个人资料库归档' };
 const receiptTools = { log_meal: 'meals', log_workout: 'workouts', log_water: 'water', log_body_metrics: 'body',
   update_body_profile: 'profile', add_library_image: 'image', update_meal_nutrients: 'nutrients',
-  add_food: 'food_library', add_exercise: 'exercise_library', replace_workout_exercise: 'workout_edit' };
+  add_food: 'food_library', add_exercise: 'exercise_library', replace_workout_exercise: 'workout_edit', delete_personal_exercise: 'catalog_delete', delete_personal_food: 'catalog_delete' };
 function receiptLabel(receipt, kind) {
   const labels = (receipt.tools || []).map(tool => kinds[receiptTools[tool]]).filter(Boolean);
   return [...new Set(labels)].join('、') || kinds[receipt.kind || kind] || '资料';

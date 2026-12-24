@@ -109,6 +109,17 @@ class WorkoutExerciseReplacementApply(WorkoutExerciseReplacement):
         description="先调用 preview_workout_exercise_replacement 获取；该预览范围须经用户确认")]
 
 
+class PersonalCatalogPreview(Input):
+    library: Literal["food", "exercise"]
+    name: NAME
+
+
+class PersonalCatalogDelete(Input):
+    name: NAME
+    planToken: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    confirmed: Literal[True]
+
+
 class BodyMetrics(RecordInput):
     weight: Annotated[float, Field(ge=20, le=500)] | None = None
     body_fat: Annotated[float, Field(ge=0, le=90)] | None = None
@@ -155,6 +166,9 @@ class LibraryImage(Input):
 
 
 TOOLS = {
+    "preview_personal_catalog_delete": (PersonalCatalogPreview, None, "只读预览本人创建的非公共动作或食物按精确名称软归档的影响；保留所有历史训练和饮食记录。返回短期 planToken，先展示给用户并取得明确确认后才可应用。"),
+    "delete_personal_exercise": (PersonalCatalogDelete, "catalog_delete", "仅软归档本人创建的私有动作，禁止归档公共、引用导入、他人动作。调用前必须预览并取得用户明确确认，提交相同名称及 planToken，confirmed=true。绝不删除训练历史。"),
+    "delete_personal_food": (PersonalCatalogDelete, "catalog_delete", "仅软归档本人创建的私有食物，禁止归档公共及他人食物。调用前必须预览并取得用户明确确认，提交相同名称及 planToken，confirmed=true。绝不删除饮食历史。"),
     "add_food": (FoodInput, "food_library", "为当前账号新增食物库条目（不是饮食记录）。热量 kcal 和碳水、蛋白、脂肪均为每100g参考值，准确提供，不能把未知填0；可选别名、每份克重和来源。重复名称或别名不覆盖，重试复用 requestId。"),
     "add_exercise": (ExerciseInput, "exercise_library", "为当前账号新增动作库条目（不记录训练组），指定名称、部位、器械及主/辅肌群 ID（有氧可明确空，辅助可省略），MET 可省略待补；重复名称或别名不覆盖，重试复用 requestId。"),
     "list_missing_images": (MissingImages, None, "查询当前账号食物库 food 或动作库 exercise 的缺图清单。补图后从 offset=0 重新查。"),
@@ -192,7 +206,7 @@ def tool_list(scopes):
         {
             "name": name, "description": description, "inputSchema": model.model_json_schema(),
             "annotations": {
-                "readOnlyHint": kind is None, "destructiveHint": kind in ("profile", "nutrients", "workout_edit"),
+                "readOnlyHint": kind is None, "destructiveHint": kind in ("profile", "nutrients", "workout_edit", "catalog_delete"),
                 "openWorldHint": False, **({"idempotentHint": True} if kind else {}),
             },
         }
@@ -238,6 +252,12 @@ def tool_service(owner, name, kind, data):
         from . import workout_edit
         action = workout_edit.replace if kind else workout_edit.preview
         return action(owner, data)
+    if name == "preview_personal_catalog_delete":
+        from .personal_catalog_delete import preview
+        return preview(owner, data)
+    if name in ("delete_personal_exercise", "delete_personal_food"):
+        from .personal_catalog_delete import apply
+        return apply(owner, "exercise" if name.endswith("exercise") else "food", data)
     if name in ("add_food", "add_exercise"):
         from .catalog import add
         return add(owner, "food" if name == "add_food" else "exercise", data)

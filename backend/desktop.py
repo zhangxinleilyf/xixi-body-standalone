@@ -45,7 +45,7 @@ def expire(db, device_id):
         """UPDATE desktop_message SET status='error', image=NULL, error='电脑连接超时，请重新发送'
            WHERE device_id=%s AND (
              (status='pending' AND created_at < now() - interval '20 seconds') OR
-             (status='running' AND started_at < now() - CASE WHEN kind='exercise_image_generation' THEN interval '8 minutes' ELSE interval '3 minutes' END)
+             (status='running' AND started_at < now() - CASE WHEN kind IN ('exercise_image_generation','food_image_generation') THEN interval '8 minutes' ELSE interval '3 minutes' END)
            ) RETURNING id""", (device_id,),
     ).fetchall()
     for row in expired:
@@ -58,11 +58,13 @@ def expire(db, device_id):
 
 
     db.execute("""UPDATE desktop_message SET status='error',error='生图预览已过期'
-                  WHERE device_id=%s AND kind='exercise_image_generation' AND status='draft'
+                  WHERE device_id=%s AND kind IN ('exercise_image_generation','food_image_generation') AND status='draft'
                   AND created_at < now() - interval '24 hours'""",(device_id,))
-    db.execute("""UPDATE exercise_image_job j SET output_jpeg=NULL FROM desktop_message m
-                  WHERE m.id=j.job_id AND m.device_id=%s AND m.status='error'
-                    AND j.published_at IS NULL AND j.output_jpeg IS NOT NULL""",(device_id,))
+    for table in ('exercise_image_job','food_image_job'):
+        db.execute(f"""UPDATE {table} j SET output_jpeg=NULL FROM desktop_message m
+                      WHERE m.id=j.job_id AND m.device_id=%s AND m.status='error'
+                        AND j.published_at IS NULL AND j.output_jpeg IS NOT NULL""",(device_id,))
+
 
 
 def device(db, request):
@@ -110,7 +112,7 @@ def connect_device(body: dict, request: Request, user=Depends(require_user)):
         if row:
             device_id = row["id"]
             desktop_progress.clear_device(device_id)
-            db.execute("UPDATE desktop_device SET name=%s,token_hash=%s,session_token_hash=%s,seen_at=NULL,image_generation_supported=FALSE WHERE id=%s",
+            db.execute("UPDATE desktop_device SET name=%s,token_hash=%s,session_token_hash=%s,seen_at=NULL,image_generation_supported=FALSE,food_image_generation_supported=FALSE WHERE id=%s",
                        (name.strip(), digest(token), session_hash, device_id))
             db.execute("""UPDATE desktop_message SET status='error',image=NULL,error='电脑重新连接'
                           WHERE device_id=%s AND status IN ('pending','running')""", (device_id,))
@@ -224,7 +226,7 @@ def state(user=Depends(require_user)):
     owner = user["owner_id"]
     with connection() as db:
         devices = db.execute(
-            """SELECT d.id,d.name,d.image_generation_supported AS "imageGenerationSupported",COALESCE(d.seen_at > now() - interval '20 seconds', FALSE) AND (
+            """SELECT d.id,d.name,d.image_generation_supported AS "imageGenerationSupported",d.food_image_generation_supported AS "foodImageGenerationSupported",COALESCE(d.seen_at > now() - interval '20 seconds', FALSE) AND (
                  d.session_token_hash IS NULL OR EXISTS (SELECT 1 FROM standalone_session s
                    WHERE s.token_hash=d.session_token_hash AND s.owner_id=d.owner_id
                      AND s.expires_at>%s AND s.read_only=0)) AS online
@@ -235,7 +237,7 @@ def state(user=Depends(require_user)):
         messages = db.execute(
             """SELECT id,device_id,auto_save,kind,date,text,status,reply,error,draft,receipt,
                       EXISTS (SELECT 1 FROM desktop_message_photo p WHERE p.message_id=desktop_message.id) AS "hasImage"
-               FROM desktop_message WHERE owner_id=%s AND kind<>'exercise_image_generation' ORDER BY created_at DESC,id DESC LIMIT 50""",
+               FROM desktop_message WHERE owner_id=%s AND kind NOT IN ('exercise_image_generation','food_image_generation') ORDER BY created_at DESC,id DESC LIMIT 50""",
             (owner,),
         ).fetchall()
     for message in messages:
@@ -253,7 +255,7 @@ def message_photo(job_id: str, user=Depends(require_user)):
     with connection() as db:
         photo = db.execute(
             """SELECT p.jpeg FROM desktop_message_photo p JOIN desktop_message m ON m.id=p.message_id
-               WHERE p.message_id=%s AND m.owner_id=%s AND m.kind<>'exercise_image_generation'""",
+               WHERE p.message_id=%s AND m.owner_id=%s AND m.kind NOT IN ('exercise_image_generation','food_image_generation')""",
             (job_id, user["owner_id"]),
         ).fetchone()
     if not photo:
@@ -380,36 +382,45 @@ def poll(request: Request, body: dict | None = None):
         row = device(db, request)
         device_id = row["id"]
         image_generation_supported = bool(body and body.get("imageGenerationSupported") is True)
-        db.execute("UPDATE desktop_device SET seen_at=now(),image_generation_supported=%s WHERE id=%s",
-                   (image_generation_supported,device_id))
+        food_image_generation_supported = image_generation_supported and bool(body and body.get("foodImageGenerationSupported") is True)
+        db.execute("UPDATE desktop_device SET seen_at=now(),image_generation_supported=%s,food_image_generation_supported=%s WHERE id=%s",
+                   (image_generation_supported,food_image_generation_supported,device_id))
         expire(db, device_id)
         if body and body.get("busy") is True:
             if isinstance(body.get("jobId"), str):
                 running = db.execute(
-                    "SELECT 1 FROM desktop_message WHERE id=%s AND device_id=%s AND status='running'",
+                    "SELECT kind FROM desktop_message WHERE id=%s AND device_id=%s AND status='running'",
                     (body["jobId"], device_id),
                 ).fetchone()
+                stage=body.get('imageStage')
+                if (running and running['kind'] in ('exercise_image_generation','food_image_generation')
+                        and stage in ('preparing','generating','finalizing','uploading')):
+                    db.execute("UPDATE desktop_message SET image_stage=%s WHERE id=%s AND device_id=%s AND status='running'",
+                               (stage,body['jobId'],device_id))
                 return {"job": None, "cancelled": not running}
             return {"job": None}
         job = db.execute(
             """SELECT id,kind,date,text,image,auto_save FROM desktop_message WHERE device_id=%s AND status='pending'
                AND (kind<>'exercise_image_generation' OR %s)
-               ORDER BY created_at LIMIT 1 FOR UPDATE""", (device_id,image_generation_supported),
+               AND (kind<>'food_image_generation' OR %s)
+               ORDER BY created_at LIMIT 1 FOR UPDATE""", (device_id,image_generation_supported,food_image_generation_supported),
         ).fetchone()
         if job:
-            if job["kind"] == "exercise_image_generation":
-                params = db.execute("SELECT exercise_name AS name,description FROM exercise_image_job WHERE job_id=%s",
-                                    (job["id"],)).fetchone()
+            if job["kind"] in ('exercise_image_generation','food_image_generation'):
+                food = job["kind"] == 'food_image_generation'
+                sql = ('SELECT food_name AS name,description FROM food_image_job WHERE job_id=%s' if food else
+                       'SELECT exercise_name AS name,description FROM exercise_image_job WHERE job_id=%s')
+                params = db.execute(sql, (job["id"],)).fetchone()
                 if not params:
                     db.execute("UPDATE desktop_message SET status='error',image=NULL,error='生图任务信息缺失' WHERE id=%s",(job["id"],))
                     return {"job":None}
                 job["imageGeneration"] = dict(params)
                 job["history"] = []
-                db.execute("UPDATE desktop_message SET status='running',started_at=now(),image=NULL WHERE id=%s",(job["id"],))
+                db.execute("UPDATE desktop_message SET status='running',started_at=now(),image=NULL,image_stage='preparing' WHERE id=%s",(job["id"],))
                 return {"job":job}
             job["history"] = list(reversed(db.execute(
                 """SELECT text,reply,kind,date,receipt IS NOT NULL AS saved FROM desktop_message
-                   WHERE owner_id=%s AND id<>%s AND status='done' AND kind<>'exercise_image_generation'
+                   WHERE owner_id=%s AND id<>%s AND status='done' AND kind NOT IN ('exercise_image_generation','food_image_generation')
                    ORDER BY created_at DESC,id DESC LIMIT 6""",
                 (row["owner_id"], job["id"]),
             ).fetchall()))
@@ -422,7 +433,7 @@ def poll(request: Request, body: dict | None = None):
 def offline(request: Request):
     with connection() as db:
         device_id = device(db, request)["id"]
-        db.execute("UPDATE desktop_device SET seen_at=NULL,image_generation_supported=FALSE WHERE id=%s", (device_id,))
+        db.execute("UPDATE desktop_device SET seen_at=NULL,image_generation_supported=FALSE,food_image_generation_supported=FALSE WHERE id=%s", (device_id,))
         desktop_progress.clear_device(device_id)
         db.execute(
             """UPDATE desktop_message SET status='error',image=NULL,error='电脑已离线'
@@ -511,7 +522,7 @@ def result(job_id: str, body: dict, request: Request):
         ).fetchone()
         if not job:
             raise HTTPException(409, "记录已结束")
-        if job["kind"] == "exercise_image_generation":
+        if job["kind"] in ('exercise_image_generation','food_image_generation'):
             raise HTTPException(409, "请使用专用生图结果接口")
         if job["status"] == "cancelled":
             return {"ok": True, "cancelled": True, "receipt": None}
@@ -638,10 +649,24 @@ def desktop_mcp_call(request, params):
             canonical = json.dumps({k: v for k, v in args.items() if k != "requestId"},
                                    sort_keys=True, ensure_ascii=False)
             args = {**args, "requestId": "desktop:" + job_id + ":" + digest(name + canonical)[:32]}
-        result = mcp.run_tool(row["owner_id"], {"read", "write"}, {"name": name, "arguments": args})
+        if name in ("delete_personal_exercise", "delete_personal_food"):
+            from .personal_catalog_delete import apply
+            try:
+                data = definition[0].model_validate(args).model_dump(mode="json")
+                result = mcp.reply_result(apply(row["owner_id"], "exercise" if name.endswith("exercise") else "food",
+                                                data, desktop_job=job))
+            except ValidationError:
+                return mcp.reply_error("工具参数无效")
+            except HTTPException as exc:
+                return mcp.reply_error(str(exc.detail))
+        else:
+            result = mcp.run_tool(row["owner_id"], {"read", "write"}, {"name": name, "arguments": args})
+        if name == "preview_personal_catalog_delete" and not result.get("isError"):
+            from .personal_catalog_delete import bind_desktop_preview
+            result = mcp.reply_result(bind_desktop_preview(db,row["owner_id"],job_id,result["structuredContent"]))
         if definition[1] and not result.get("isError"):
             value = result.get("structuredContent", {})
-            if name == "replace_workout_exercise" and not value.get("changed"):
+            if name in ("replace_workout_exercise", "delete_personal_exercise", "delete_personal_food") and not value.get("changed"):
                 return result
             if name in ("add_library_image", "add_food", "add_exercise") and not value.get("added"):
                 return result

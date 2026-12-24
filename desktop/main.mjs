@@ -9,6 +9,7 @@ import { iterateCodexCandidates } from './find-codex.mjs';
 import { createCliDetector } from './cli-detection.mjs';
 import { canRetryBinding, createConnectionSupervisor } from './reconnect.mjs';
 import { mediaTypeForRequest } from './media-policy.mjs';
+import { generatedImagePayload, uploadGeneratedImage } from './image-upload.mjs';
 
 let panel;
 let embeddedPanel;
@@ -245,12 +246,14 @@ async function connectAttempt(parentSignal, ready) {
         runtime = await warm(message => notify(message, 'starting'));
       }
       await browserApi('/connection/check', { deviceToken: token }, signal);
-      const { job } = await api(site, '/poll', { imageGenerationSupported }, { token, signal });
+      const { job } = await api(site, '/poll', { imageGenerationSupported, foodImageGenerationSupported: imageGenerationSupported }, { token, signal });
       if (signal.aborted) break;
       if (!connected || phase === 'starting') { connected = true; ready(); }
       if (job) {
         notify('正在处理消息', 'busy');
-        let result;
+        let result, generatedPicture;
+        const imageJob = ['exercise_image_generation','food_image_generation'].includes(job.kind);
+        let imageStage = imageJob ? 'preparing' : undefined;
         const turn = new AbortController();
         const turnSignal = AbortSignal.any([signal, turn.signal]);
         let awaitingHeartbeat = false;
@@ -260,7 +263,7 @@ async function connectAttempt(parentSignal, ready) {
           awaitingHeartbeat = true;
           try {
             await browserApi('/connection/check', { deviceToken: token }, turnSignal);
-            const state = await api(site, '/poll', { busy: true, jobId: job.id, imageGenerationSupported }, { token, signal: turnSignal });
+            const state = await api(site, '/poll', { busy: true, jobId: job.id, imageGenerationSupported, foodImageGenerationSupported: imageGenerationSupported, imageStage }, { token, signal: turnSignal });
             if (heartbeatActive && state.cancelled) turn.abort();
           } catch (error) {
             if (!heartbeatActive || signal.aborted || turn.signal.aborted) return;
@@ -273,21 +276,19 @@ async function connectAttempt(parentSignal, ready) {
           }
         }, 2000);
         try {
-          if (job.kind === 'exercise_image_generation') {
-            if (!imageGenerationSupported || !job.imageGeneration?.name) throw new Error('当前 Codex 不支持动作生图。');
-            notify('Codex 正在生成动作示意图', 'busy');
+          if (imageJob) {
+            const library = job.kind === 'food_image_generation' ? 'food' : 'exercise';
+            if (!imageGenerationSupported || !job.imageGeneration?.name) throw new Error('当前 Codex 不支持生图。');
+            notify(library === 'food' ? 'Codex 正在生成食物配图' : 'Codex 正在生成动作示意图', 'busy');
             const generated = await desktopGenerateExerciseImage(binary,
               { ...job.imageGeneration, referenceImage: job.image || null },
-              { signal: turnSignal, ...auth });
-            let picture = nativeImage.createFromDataURL(generated.image);
-            if (picture.isEmpty()) throw new Error('Codex 未返回有效图片。');
-            const size = picture.getSize();
-            const scale = Math.min(1, 1200 / Math.max(size.width, size.height));
-            if (scale < 1) picture = picture.resize({ width: Math.round(size.width * scale),
-              height: Math.round(size.height * scale), quality: 'best' });
-            const jpeg = picture.toJPEG(85);
-            if (!jpeg.length || jpeg.length > 1_048_576) throw new Error('生成图片压缩后仍超过大小限制。');
-            result = { image: 'data:image/jpeg;base64,' + jpeg.toString('base64') };
+              { signal: turnSignal, ...auth, library, onProgress: event => {
+                if (event.key === 'image') imageStage = 'generating';
+                if (event.key === 'image-complete') imageStage = 'finalizing';
+              } });
+            imageStage = 'finalizing';
+            generatedPicture = nativeImage.createFromDataURL(generated.image);
+            result = generatedImagePayload(generatedPicture);
           } else if (job.auto_save) {
             let partial = '';
             let sequence = 0;
@@ -339,10 +340,10 @@ async function connectAttempt(parentSignal, ready) {
             : 'Codex 未能处理消息，请检查本机登录状态、额度与模型。';
           const imageReason = typeof error.message === 'string' && [
             'Codex 生图额度不足', 'Codex 未返回真实生成的图片', 'Codex 生成图片无法验证',
-            '本机 Codex 版本不支持独立生图', '当前 Codex 不支持动作生图', '本机 Codex 登录已失效',
+            '本机 Codex 版本不支持独立生图', '当前 Codex 不支持生图', '本机 Codex 登录已失效',
           ].some(prefix=>error.message.startsWith(prefix)) ? error.message
             : 'Codex 生图失败，请检查本机模型、登录状态和额度后重试。';
-          result = job.kind === 'exercise_image_generation'
+          result = imageJob
             ? { error: imageReason + ' 原图未修改。' }
             : { viaMcp: Boolean(job.auto_save), error: reason + ' 已写入的记录请先核对后再重试。' };
         } finally {
@@ -350,8 +351,28 @@ async function connectAttempt(parentSignal, ready) {
           clearInterval(heartbeat);
         }
         if (!signal.aborted) {
-          const resultPath = job.kind === 'exercise_image_generation' ? '/exercise-images/results/' : '/results/';
-          if (!turn.signal.aborted) await api(site, resultPath + encodeURIComponent(job.id), result, { token, signal });
+          const resultPath = job.kind === 'exercise_image_generation' ? '/exercise-images/results/' : job.kind === 'food_image_generation' ? '/food-images/results/' : '/results/';
+          if (!turn.signal.aborted) {
+            if (imageJob && result.image) {
+              // Report only a fixed stage; this also rechecks that the task is still active.
+              const check = await api(site, '/poll', { busy:true,jobId:job.id,imageGenerationSupported,
+                foodImageGenerationSupported:imageGenerationSupported,imageStage:'uploading' }, {token,signal});
+              if (check.cancelled) { notify('在线','online'); continue; }
+            }
+            const sendResult=payload=>api(site,resultPath+encodeURIComponent(job.id),payload,{token,signal});
+            try {
+              if (imageJob && result.image) await uploadGeneratedImage(sendResult,result,generatedPicture);
+              else await sendResult(result);
+            }
+            catch (error) {
+              if (!imageJob || ![409,413].includes(error?.status)) throw error;
+              // Expired/cancelled image jobs must not tear down normal recording.
+              if (error.status === 413) {
+                await api(site,resultPath+encodeURIComponent(job.id),{error:'上传图片过大，请调整 NAS 上传限制后重试。原图未修改。'}, {token,signal})
+                  .catch(err => { if (err?.status !== 409) throw err; });
+              }
+            }
+          }
           if (!signal.aborted) notify('在线', 'online');
         }
       }

@@ -135,7 +135,7 @@ function observeThumb(image) {
 export function Thumb({ src, icon: Icon, alt = '', className = '' }) {
   const [failed, setFailed] = useState('');
   return src && failed !== src
-    ? <img key={src} ref={observeThumb} className={'thumb ' + className} alt={alt} data-src={API + src} onError={() => setFailed(src)}/>
+    ? <img key={src} ref={observeThumb} className={'thumb ' + className} alt={alt} data-src={src.startsWith('/api/') ? src.slice(1) : API + src} onError={() => setFailed(src)}/>
     : <span className={'thumb fallback ' + className}><Icon size={22}/></span>;
 }
 

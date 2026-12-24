@@ -9,20 +9,20 @@ TOTALS = ("kcal", *MACROS, "sodium_mg", "sugar_g")
 def search_foods(owner, q="", limit=20):
     like = f"%{str(q or '').strip()}%"
     return rows("""SELECT id,name,alias,base_unit,serving_grams,carbs,protein,fat,kcal,source FROM food
-        WHERE owner_id=? AND (name ILIKE ? OR alias ILIKE ?) ORDER BY name LIMIT ?""",
+        WHERE owner_id=? AND archived=0 AND (name ILIKE ? OR alias ILIKE ?) ORDER BY name LIMIT ?""",
         owner, like, like, None if limit < 0 else limit)
 
 
-def resolve_food(owner, item):
+def resolve_food(owner, item, *, historical=False):
     if item.get("foodId"):
-        return one("SELECT * FROM food WHERE id=? AND owner_id=?", item["foodId"], owner)
+        return one("SELECT * FROM food WHERE id=? AND owner_id=?" + ("" if historical else " AND archived=0"), item["foodId"], owner)
     name = str(item.get("name") or "").strip()
     if not name:
         return None
-    exact = one("SELECT * FROM food WHERE owner_id=? AND name=? LIMIT 1", owner, name)
+    exact = one("SELECT * FROM food WHERE owner_id=? AND name=? AND archived=0 LIMIT 1", owner, name)
     if exact:
         return exact
-    candidates = exact_catalog_candidates(rows("SELECT * FROM food WHERE owner_id=?", owner), name)
+    candidates = exact_catalog_candidates(rows("SELECT * FROM food WHERE owner_id=? AND archived=0", owner), name)
     return candidates[0] if len(candidates) == 1 else None
 
 
@@ -93,7 +93,7 @@ def fix_meal(owner, data):
     if data.get("action") == "delete":
         execute("UPDATE meal_entry SET deleted_at=?,updated_at=? WHERE id=? AND owner_id=?", now(), now(), meal_id, owner)
     else:
-        food = resolve_food(owner, {"foodId": row["food_id"]}) if row["food_id"] else None
+        food = resolve_food(owner, {"foodId": row["food_id"]}, historical=True) if row["food_id"] else None
         amount, unit = (data.get(key) if data.get(key) is not None else row[key] for key in ("amount", "unit"))
         # Preserve historical gram overrides when only metadata is edited.
         grams = data.get("grams")
@@ -127,7 +127,7 @@ def day_summary(owner, date):
     from .repo import energy, expenditure, get_target, training_burn
     from .energy_targets import workout_refill
 
-    entries = rows("""SELECT id,meal,food_name,amount,unit,grams,carbs,protein,fat,kcal,sodium_mg,sugar_g,
+    entries = rows("""SELECT id,food_id,meal,food_name,amount,unit,grams,carbs,protein,fat,kcal,sodium_mg,sugar_g,
         source,created_at,note FROM meal_entry WHERE owner_id=? AND local_date=? AND deleted_at IS NULL ORDER BY id""", owner, date)
     meals = {meal: {"items": [], **dict.fromkeys(TOTALS, 0)} for meal in MEALS}
     totals = dict.fromkeys(TOTALS, 0)

@@ -1,11 +1,12 @@
 """FastAPI endpoints used by the existing React dashboard."""
+import csv
 from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import re
 from unicodedata import normalize
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -84,11 +85,32 @@ def food_key(name):
     return normalize("NFKC", name).strip().lower()
 
 
+def public_food_names():
+    # Only the shared seed/reference/image catalog is eligible; never promote private account data.
+    with (DATA / 'food.csv').open(encoding='utf-8', newline='') as source:
+        seeded = [row['name'] for row in csv.DictReader(source)]
+    return {food_key(name): name for name in [*STEMS, *FOOD_REFERENCE, *seeded]}
+
+
+def public_food_url(row):
+    return '/ui/public-food-image?' + urlencode({'key':row['food_key'], 'v':int(row['updated_at'].timestamp()*1000)})
+
+
+def public_food_image_index():
+    with connection() as db:
+        rows = db.execute('SELECT food_key,updated_at FROM public_food_image').fetchall()
+    return {row['food_key']: public_food_url(row) for row in rows}
+
+
 def image_index(owner, kind):
     with connection() as db:
         rows = db.execute("SELECT item_key,id,created_at FROM library_image WHERE owner_id=%s AND kind=%s",
                           (owner, kind)).fetchall()
-    return {row["item_key"]: f"/ui/library-image/{row['id']}" + (f"?v={int(row['created_at'].timestamp()*1000)}" if kind=="exercise" else "") for row in rows}
+    result = {row["item_key"]: f"/ui/library-image/{row['id']}" + (f"?v={int(row['created_at'].timestamp()*1000)}" if kind=="exercise" else "") for row in rows}
+    if kind == "exercise":
+        from .personal_exercise_images import image_index as personal_index
+        result.update(personal_index(owner))
+    return result
 
 
 def public_exercise_image_index():
@@ -115,23 +137,101 @@ def food_rows(owner):
         rows.setdefault(food_key(name), {"name": name, **values})
     for name, file in STEMS.items():
         rows.setdefault(food_key(name), {"name": name})["image"] = image_url(file, True)
+    shared_names = public_food_names()
+    shared_images = public_food_image_index()
+    for key, row in rows.items():
+        source = row.get("source","")
+        if key in shared_names and source != "custom" and not source.startswith("custom:"):
+            row['publicFood'] = True
+            original = shared_images.get(key) or image_url(STEMS.get(normalize('NFC', shared_names[key])), True) or row.get('image')
+            row['publicImage'] = original
+            if original:
+                row['image'] = original
+    from .personal_food_images import image_index as personal_food_index
+    personal_images=personal_food_index(owner)
     for key, url in image_index(owner, "food").items():
         if key in rows:
             rows[key].setdefault("image", url)
+    for row in rows.values():
+        if row.get("id") in personal_images:
+            row["image"]=personal_images[row["id"]]
     return rows
 
 
-def exercise_rows(owner, term=""):
+def exercise_rows(owner, term="", scope="all", trained=False):
+    if scope not in ("all", "public", "personal"):
+        raise HTTPException(422, "Invalid exercise catalogue scope")
+    allowed = None
+    if scope != "all" or trained:
+        # Only current-account exercise IDs; historical merged origin references
+        # do not count as a current logged set for another catalogue entry.
+        with connection() as db:
+            allowed = {row["name"]:row["id"] for row in db.execute("""SELECT e.name,e.id
+                FROM exercise e WHERE e.owner_id=%s AND e.archived=0
+                AND (%s='all' OR (%s='public' AND e.public_exercise_id IS NOT NULL)
+                    OR (%s='personal' AND e.public_exercise_id IS NULL AND e.reference_imported=0 AND e.merged_into_id IS NULL))
+                AND (NOT %s OR EXISTS (
+                    SELECT 1 FROM workout_set s JOIN workout w ON w.id=s.workout_id
+                    WHERE s.exercise_id=e.id AND w.owner_id=e.owner_id))""",
+                (owner, scope, scope, scope, trained)).fetchall()}
     images = image_index(owner, "exercise")
     public = public_exercise_image_index()
     fallback = public_exercise_static_index()
-    return [{**muscle_groups.add_annotations(row), "image": public.get(row.get("public_exercise_id"))
-             or images.get(row["name"]) or fallback.get(row.get("public_exercise_id")) or exercise_image(row["name"])}
-            for row in repo.list_exercises(owner, term)]
+    return [{**muscle_groups.add_annotations(row),
+             **({"id":allowed[row["name"]]} if scope=="personal" else {}),
+             "image": (images.get(row["name"]) if scope=="personal" else
+                 public.get(row.get("public_exercise_id")) or images.get(row["name"])
+                 or fallback.get(row.get("public_exercise_id")) or exercise_image(row["name"]))}
+            for row in repo.list_exercises(owner, term) if allowed is None or row["name"] in allowed]
 
 
-def food_catalog(owner, term, page, filter_name):
-    rows = food_rows(owner)
+def scoped_food_rows(owner, scope):
+    if scope == "all":
+        return food_rows(owner)
+    owned = repo.search_foods(owner, "", -1)
+    if scope == "personal":
+        from .personal_food_images import image_index as personal_food_index
+        images = image_index(owner, "food")
+        personal_images = personal_food_index(owner)
+        result = {}
+        for row in owned:
+            if row["source"] != "custom" and not row["source"].startswith("custom:"):
+                continue
+            key = food_key(row["name"])
+            result[key] = {**row, "publicFood": False,
+                "nutritionSource": row["source"].removeprefix("custom:") if row["source"].startswith("custom:") else "用户自定义参考值"}
+            if row["id"] in personal_images or key in images:
+                result[key]["image"] = personal_images.get(row["id"]) or images[key]
+        return result
+    if scope != "public":
+        raise HTTPException(422, "无效食物库范围")
+    # Build canonical public rows from packaged definitions independent of
+    # any private row of the same name; only use owner IDs for actual seeds.
+    builtins = {food_key(row["name"]): row["id"] for row in owned if row["source"] == "builtin"}
+    result = {}
+    with (DATA / "food.csv").open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            key = food_key(row["name"])
+            result[key] = {**row, **{field: float(row[field] or 0) for field in ("kcal","carbs","protein","fat")},
+                "serving_grams": float(row["serving_grams"] or 0) or None, "source":"builtin",
+                "nutritionSource":"系统原有参考值"}
+            if key in builtins:
+                result[key]["id"] = builtins[key]
+    for name, data in FOOD_REFERENCE.items():
+        result.setdefault(food_key(name), {"name": name, **data})
+    for name, file in STEMS.items():
+        result.setdefault(food_key(name), {"name":name})["image"] = image_url(file, True)
+    images = public_food_image_index()
+    for key,row in result.items():
+        row["publicFood"] = True
+        row["publicImage"] = images.get(key) or row.get("image")
+        if row["publicImage"]:
+            row["image"] = row["publicImage"]
+    return result
+
+
+def food_catalog(owner, term, page, filter_name, scope="all"):
+    rows = scoped_food_rows(owner, scope)
     query = food_key(term)
     matches = []
     for key, row in rows.items():
@@ -183,10 +283,13 @@ def panel_reads(endpoint, owner, date, query):
     if endpoint == "day":
         day = repo.day_summary(owner, date)
         images = image_index(owner, "food")
+        public = public_food_image_index()
+        from .personal_food_images import image_index as personal_food_index
+        personal_images = personal_food_index(owner)
         for meal in day["meals"].values():
             for item in meal["items"]:
                 name = item["food_name"]
-                item["image"] = images.get(food_key(name)) or food_image(name)
+                item["image"] = personal_images.get(item.get("food_id")) or public.get(food_key(name)) or images.get(food_key(name)) or food_image(name)
         return {"day": day, **repo.body_at(owner, date), "recent": repo.daily_series(owner, 7, date)}
     if endpoint == "workout":
         day = repo.workout_day(owner, date)
@@ -208,10 +311,16 @@ def panel_reads(endpoint, owner, date, query):
     if endpoint == "weight":
         return {"weight": repo.weight_series(owner, bounded_int(query.get("days"), 30, 1, 3650))}
     if endpoint == "exercises":
-        return {"exercises": exercise_rows(owner, query.get("q", ""))}
+        value = query.get("trained", "false")
+        if value not in ("false", "true"):
+            raise HTTPException(422, "Invalid trained filter")
+        return {"exercises": exercise_rows(owner, query.get("q", ""), query.get("scope", "all"), value == "true")}
     if endpoint == "foods":
         images = image_index(owner, "food")
-        return {"foods": [{**row, "image": images.get(food_key(row["name"])) or food_image(row["name"])}
+        public = public_food_image_index()
+        from .personal_food_images import image_index as personal_food_index
+        personal_images=personal_food_index(owner)
+        return {"foods": [{**row, "image": personal_images.get(row["id"]) or public.get(food_key(row["name"])) or images.get(food_key(row["name"])) or food_image(row["name"])}
                           for row in repo.search_foods(owner, query.get("q", ""), 50)]}
     if endpoint == "exercise-reference":
         from .exercise_reference import detail
@@ -234,7 +343,7 @@ def panel_reads(endpoint, owner, date, query):
         term, page, filter_name = query.get("q", "").strip(), query.get("page", "1"), query.get("filter", "all")
         if len(term) > 120 or not re.fullmatch(r"[1-9][0-9]{0,5}", page) or filter_name not in ("all", "pending", "noImage"):
             raise HTTPException(422, "请检查搜索词、筛选条件或页码")
-        return food_catalog(owner, term, int(page), filter_name)
+        return food_catalog(owner, term, int(page), filter_name, query.get("scope","all"))
     if endpoint == "profile":
         weight = repo.latest_weight(owner)
         return {"profile": repo.get_profile(owner), "weight_kg": weight["weight_kg"] if weight else None,
@@ -282,6 +391,15 @@ def public_exercise_image(exercise_id: int,user=Depends(require_user)):
                        (exercise_id,)).fetchone()
     if not row:
         raise HTTPException(404,"没有这张公共配图")
+    return Response(bytes(row["image_bytes"]),media_type=row["media_type"],headers={"Cache-Control":"private, no-store"})
+
+
+@router.get(PANEL + "/ui/public-food-image")
+def public_food_image(key: str,user=Depends(require_user)):
+    with connection() as db:
+        row=db.execute("SELECT image_bytes,media_type FROM public_food_image WHERE food_key=%s", (key,)).fetchone()
+    if not row:
+        raise HTTPException(404,"没有这张公共食物配图")
     return Response(bytes(row["image_bytes"]),media_type=row["media_type"],headers={"Cache-Control":"private, no-store"})
 
 
@@ -369,6 +487,14 @@ def panel_write(request: Request, endpoint: str, body: dict | None = None, user=
         library = "food" if endpoint == "food-library" else "exercise"
         result = catalog.add(owner, library, body)
         return reply(result, 201 if result["added"] and not result["replayed"] else 200)
+    if endpoint == "personal-exercises/archive" and method == "POST":
+        if user.get("read_only"):
+            raise HTTPException(403, "只读模式无法归档")
+        name = body.get("name")
+        if set(body) != {"name"} or not isinstance(name, str) or not name.strip() or len(name) > 256:
+            raise HTTPException(422, "请填写有效动作名称")
+        from .personal_catalog_delete import archive_from_page
+        return reply(archive_from_page(owner,"exercise",name))
     if endpoint == "exercise-muscles" and method == "PATCH":
         name = body.get("name")
         if not isinstance(name, str) or not name.strip() or len(name) > 256:

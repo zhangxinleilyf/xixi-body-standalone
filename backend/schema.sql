@@ -353,6 +353,7 @@ CREATE INDEX IF NOT EXISTS desktop_message_device_idx ON desktop_message(device_
 ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS confirm_hash TEXT;
 ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS auto_save BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS client_request_id TEXT;
+ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS image_stage TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS desktop_message_client_request_idx
     ON desktop_message(owner_id, client_request_id);
 
@@ -365,6 +366,7 @@ CREATE TABLE IF NOT EXISTS desktop_message_photo (
 
 -- Isolated admin illustration jobs. A desktop message supplies only the scheduling lease.
 ALTER TABLE desktop_device ADD COLUMN IF NOT EXISTS image_generation_supported BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE desktop_device ADD COLUMN IF NOT EXISTS food_image_generation_supported BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TABLE IF NOT EXISTS exercise_image_job (
     job_id TEXT PRIMARY KEY REFERENCES desktop_message(id) ON DELETE CASCADE,
     exercise_id BIGINT NOT NULL,
@@ -373,6 +375,31 @@ CREATE TABLE IF NOT EXISTS exercise_image_job (
     source_digest TEXT NOT NULL,
     output_jpeg BYTEA,
     published_at TIMESTAMPTZ
+);
+
+-- Public food pictures use exact canonical names from the shared shipped catalog.
+CREATE TABLE IF NOT EXISTS food_image_job (
+    job_id TEXT PRIMARY KEY REFERENCES desktop_message(id) ON DELETE CASCADE,
+    food_key TEXT NOT NULL,
+    food_name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    source_digest TEXT NOT NULL,
+    output_jpeg BYTEA,
+    published_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS public_food_image (
+    food_key TEXT PRIMARY KEY,
+    image_bytes BYTEA NOT NULL CHECK (octet_length(image_bytes) BETWEEN 1 AND 5242880),
+    media_type TEXT NOT NULL CHECK (media_type = 'image/jpeg'),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public_food_image_revision (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    food_key TEXT NOT NULL,
+    image_bytes BYTEA NOT NULL CHECK (octet_length(image_bytes) BETWEEN 1 AND 5242880),
+    media_type TEXT NOT NULL CHECK (media_type = 'image/jpeg'),
+    actor_owner_id TEXT NOT NULL,
+    replaced_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Shared catalogue definitions; account exercise rows retain their own stable IDs.
@@ -409,4 +436,57 @@ CREATE TABLE IF NOT EXISTS public_exercise_image_revision (
     media_type TEXT NOT NULL CHECK (media_type IN ('image/jpeg','image/webp','image/gif')),
     actor_owner_id TEXT NOT NULL,
     replaced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Personal illustrations are keyed by account + exercise identity, not a name.
+ALTER TABLE exercise_image_job ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'public' CHECK(scope IN ('public','personal'));
+CREATE TABLE IF NOT EXISTS personal_exercise_image (
+ owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+ exercise_id BIGINT NOT NULL REFERENCES exercise(id) ON DELETE CASCADE,
+ image_bytes BYTEA NOT NULL CHECK(octet_length(image_bytes) BETWEEN 1 AND 5242880),
+ media_type TEXT NOT NULL CHECK(media_type IN ('image/jpeg','image/webp','image/gif')),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,exercise_id)
+);
+CREATE TABLE IF NOT EXISTS personal_exercise_image_revision (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+ exercise_id BIGINT NOT NULL REFERENCES exercise(id) ON DELETE CASCADE,
+ image_bytes BYTEA NOT NULL CHECK(octet_length(image_bytes) BETWEEN 1 AND 5242880),
+ media_type TEXT NOT NULL CHECK(media_type IN ('image/jpeg','image/webp','image/gif')),
+ replaced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Soft archive only; preserve all historic foreign keys.
+ALTER TABLE food ADD COLUMN IF NOT EXISTS archived INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS personal_catalog_delete_plan (
+    token TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    library TEXT NOT NULL CHECK(library IN ('food','exercise')),
+    item_id BIGINT NOT NULL,
+    item_name TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_personal_catalog_delete_plan_expiry
+    ON personal_catalog_delete_plan(owner_id, expires_at);
+
+ALTER TABLE personal_catalog_delete_plan ADD COLUMN IF NOT EXISTS desktop_job_id TEXT;
+
+-- Personal food illustrations remain separate from public food keys.
+ALTER TABLE food_image_job ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'public' CHECK(scope IN ('public','personal'));
+CREATE TABLE IF NOT EXISTS personal_food_image (
+ owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+ food_id BIGINT NOT NULL REFERENCES food(id) ON DELETE CASCADE,
+ image_bytes BYTEA NOT NULL CHECK(octet_length(image_bytes) BETWEEN 1 AND 5242880),
+ media_type TEXT NOT NULL CHECK(media_type IN ('image/jpeg','image/webp','image/gif')),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,food_id)
+);
+CREATE TABLE IF NOT EXISTS personal_food_image_revision (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ owner_id TEXT NOT NULL REFERENCES standalone_user(owner_id) ON DELETE CASCADE,
+ food_id BIGINT NOT NULL REFERENCES food(id) ON DELETE CASCADE,
+ image_bytes BYTEA NOT NULL CHECK(octet_length(image_bytes) BETWEEN 1 AND 5242880),
+ media_type TEXT NOT NULL CHECK(media_type IN ('image/jpeg','image/webp','image/gif')),
+ replaced_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

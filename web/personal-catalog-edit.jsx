@@ -1,0 +1,76 @@
+import { useState } from 'react';
+import { request, useApp } from './api';
+import { Field, FormModal, NumberField } from './ui';
+import { MuscleSelect } from './catalog-form';
+
+const categories=['胸','背','腿','肩','臂','核心','有氧','全身','其他','拉伸','颈部'];
+const nutrients={kcal:'热量',carbs:'碳水',protein:'蛋白质',fat:'脂肪'};
+const endpoint=(library,item)=>'/api/personal/catalog/'+library+'/'+item.id;
+
+export function PersonalCatalogEditForm({library,item,onClose,onSaved}) {
+  const food=library==='food';
+  const {done}=useApp();
+  const [muscle,setMuscle]=useState(item.muscle||'其他');
+  const [primary,setPrimary]=useState(item.primary_muscles||[]);
+  const [secondary,setSecondary]=useState(item.secondary_muscles||[]);
+  const [muscleTouched,setMuscleTouched]=useState(false);
+  async function save(fields) {
+    const data={};
+    const name=fields.name.trim(), alias=fields.alias.trim();
+    if(!name) throw new Error('请输入名称');
+    if(name!==item.name)data.name=name;
+    if(alias!==(item.alias||''))data.alias=alias;
+    if(food){
+      for(const key of Object.keys(nutrients)){
+        if(fields[key]==='')throw new Error('请填写每100克营养数据');
+        const value=Number(fields[key]);if(value!==item[key])data[key]=value;
+      }
+      if(Object.keys(nutrients).slice(1).reduce((sum,key)=>sum+Number(fields[key]),0)>101)
+        throw new Error('每100克宏量营养素合计不得超过约100克');
+      const serving=fields.serving_grams===''?null:Number(fields.serving_grams);
+      if(serving!==(item.serving_grams??null))data.serving_grams=serving;
+      const source=fields.source.trim(), oldSource=item.source?.startsWith('custom:')?item.source.slice(7):'';
+      if(source!==oldSource)data.source=source;
+    }else{
+      const equipment=fields.equipment.trim();
+      if(!equipment)throw new Error('请填写器械');
+      if(muscle!==item.muscle)data.muscle=muscle;
+      if(equipment!==item.equipment)data.equipment=equipment;
+      const met=fields.met===''?null:Number(fields.met);
+      if(met!==(item.met??null))data.met=met;
+      if(muscleTouched){
+        if(!primary.length&&!['有氧','拉伸','颈部'].includes(muscle))throw new Error('请至少选择一个主肌群');
+        data.primary_muscles=primary;data.secondary_muscles=secondary;
+      }
+    }
+    if(!Object.keys(data).length){onClose();return;}
+    const result=await request(endpoint(library,item),{method:'PATCH',data});
+    onSaved(result.item);done('已更新个人'+(food?'食物':'动作'));onClose();
+  }
+  return <FormModal title={'编辑'+(food?'食物':'动作')+' · '+item.name} onSave={save} onClose={onClose}>
+    <p className="hint">{food?'修改只应用于个人食物库，既有饮食营养记录不变。':'修改只影响个人动作；已有训练组及消耗保持不变。名称更改仍归属于同一个动作。已有训练的动作不能切换有氧/非有氧分类。'}</p>
+    <Field label="名称"><input name="name" required maxLength={120} defaultValue={item.name} data-focus/></Field>
+    <Field label="别名" hint="选填"><input name="alias" maxLength={240} defaultValue={item.alias||''}/></Field>
+    {food?<><p className="hint">每100 g 营养参考值</p>
+      <div className="columns-2">{Object.entries(nutrients).map(([key,label])=><NumberField key={key} name={key} label={label}
+        unit={key==='kcal'?'kcal':'g'} max={key==='kcal'?1000:100} step="any" required defaultValue={item[key]??''}/>)}</div>
+      <NumberField name="serving_grams" label="参考份量" hint="选填" min=".01" max="15000" unit="g/份" defaultValue={item.serving_grams??''}/>
+      <Field label="营养来源" hint="选填"><input name="source" maxLength={120} defaultValue={item.source?.startsWith('custom:')?item.source.slice(7):''}/></Field>
+    </>:<>
+      <Field label="训练部位"><select value={muscle} onChange={e=>setMuscle(e.target.value)}>{[...new Set([...categories,muscle])].map(x=><option key={x}>{x}</option>)}</select></Field>
+      <Field label="器械"><input name="equipment" required maxLength={40} defaultValue={item.equipment||''}/></Field>
+      <MuscleSelect title="主要训练" selected={primary} excluded={secondary} onChange={v=>{setPrimary(v);setMuscleTouched(true);}}/>
+      <MuscleSelect title="辅助参与" selected={secondary} excluded={primary} onChange={v=>{setSecondary(v);setMuscleTouched(true);}}/>
+      <NumberField name="met" label="MET" hint="选填" min="1" max="25" step="any" defaultValue={item.met??''}/>
+    </>}
+  </FormModal>
+}
+
+export function PersonalCatalogArchiveForm({library,item,onClose,onArchived}) {
+  const {done}=useApp();
+  const noun=library==='food'?'食物':'动作';
+  return <FormModal title={'归档'+noun+' · '+item.name} danger submit="确认归档" onClose={onClose}
+    onSave={async()=>{await request(endpoint(library,item)+'/archive',{method:'POST',data:{name:item.name}});onArchived();done('已归档个人'+noun);}}>
+    <p>仅从你的个人资料库移除该{noun}，历史{library==='food'?'饮食':'训练'}记录不会被删除，也不影响其他账号。</p>
+  </FormModal>
+}

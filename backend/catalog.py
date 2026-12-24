@@ -131,6 +131,12 @@ def _existing(owner, library, name):
     # Exercise records may already exist from a training log; do not silently overwrite them.
     from . import api
     if library == "food":
+        with connection() as conn:
+            archived = conn.execute("SELECT name,alias FROM food WHERE owner_id=%s AND archived=1", (owner,)).fetchall()
+        wanted = key(name)
+        for row in archived:
+            if wanted == key(row["name"]) or wanted in {key(part) for part in re.split(r"[,，、;；|/]+",row["alias"] or "")}:
+                raise HTTPException(409, "同名食物已归档，请使用不同名称")
         candidates = api.food_rows(owner).values()
     else:
         with connection() as conn:

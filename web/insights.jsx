@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Dumbbell, NotebookPen, Plus, Gauge, Search, Utensils, Pencil, Archive, ImagePlus } from 'lucide-react';
 import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useData, weekday } from './api';
 import { Button, Empty, Field, FormModal, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
@@ -7,7 +7,8 @@ import { CatalogForm, MuscleSelect } from './catalog-form';
 import { MuscleDistribution, ExerciseMuscleMap } from './muscle-distribution';
 import { ExerciseLibraryLayout } from './exercise-library-layout';
 import { ExerciseHistoryTabs } from './exercise-history';
-import { AdminExerciseForm, ArchiveExerciseForm, ExerciseImageGeneration, PublicExerciseImageUpload } from './exercise-admin';
+import { PersonalCatalogEditForm, PersonalCatalogArchiveForm } from './personal-catalog-edit';
+import { AdminExerciseForm, FillExerciseMuscles, ArchiveExerciseForm, ExerciseImageGeneration, FoodImageGeneration, PublicExerciseImageUpload } from './exercise-admin';
 
 const colors = ['var(--accent)','#87c3e5','#ffcb70','#84d3b0','#b6a5ed','#ec93a4','#ded5aa','#91a0ad'];
 const signed = value => (value > 0 ? '+' : '') + fmt(value);
@@ -390,12 +391,15 @@ function ExerciseReference({exercise}) {
 }
 
 export function Library() {
-  const { user, open, go } = useApp();
+  const { user, open, go, done } = useApp();
   const [adding, setAdding] = useState(false);
   const canAdmin = user.role === 'admin' && !user.readOnly;
   const [catalogScope,setCatalogScope] = useState('public');
   const adminMode = canAdmin && catalogScope === 'public';
-  const state = useData(adminMode ? '/api/admin/exercises' : '/exercises');
+  const [trained,setTrained] = useState(false);
+  const canAdd = !user.readOnly && (adminMode || catalogScope === 'personal');
+  const state = useData((adminMode ? '/api/admin/exercises?' : '/exercises?') +
+    new URLSearchParams(adminMode ? {trained} : {scope:catalogScope,trained}));
   const [focusName, setFocusName] = useState('');
   const [current, setCurrent] = useState(null);
   const [editingMuscles, setEditingMuscles] = useState(false);
@@ -403,22 +407,27 @@ export function Library() {
   const exercises = state.data?.exercises || [];
   return <>
     <Heading title="动作库" description={adminMode?'按肌群和器械查找动作。管理员可维护全用户共享的公共动作和配图。':'按肌群和器械查找动作，查看示范及训练数据。'}>
-      {canAdmin && <Segments label="动作库范围" options={{public:'公共动作库',personal:'我的动作库'}} selected={catalogScope}
-        onChange={scope=>{setAdding(false);setCurrent(null);setAdminAction(null);setEditingMuscles(false);setFocusName('');setCatalogScope(scope);}}/>}
+      <Segments label="动作库范围" options={{public:'公共动作库',personal:'我的动作库'}} selected={catalogScope}
+        onChange={scope=>{setAdding(false);setCurrent(null);setAdminAction(null);setEditingMuscles(false);setFocusName('');setCatalogScope(scope);}}/>
+      <label className="inline"><input type="checkbox" checked={trained}
+        onChange={event=>{setTrained(event.target.checked);setFocusName('');}}/>仅看练过的</label>
     </Heading>
-    {adding && !user.readOnly && <CatalogForm library="exercise" adminMode={adminMode} onClose={() => setAdding(false)}
-      onSaved={setFocusName}/>}
+    {adding && canAdd && <CatalogForm library="exercise" adminMode={adminMode} onClose={() => setAdding(false)}
+      onSaved={name=>{setTrained(false);setFocusName(name);}}/>}
     <Load state={state}>{() => <ExerciseLibraryLayout exercises={exercises} onSelect={setCurrent}
-      onAdd={() => setAdding(true)} readOnly={user.readOnly} focusName={focusName}/>}</Load>
+      onAdd={() => setAdding(true)} readOnly={!canAdd} focusName={focusName}/>}</Load>
     {current && editingMuscles && !user.readOnly && <MuscleEditForm exercise={current} onClose={() => setEditingMuscles(false)}
       onSaved={exercise => { setCurrent(exercise); setEditingMuscles(false); }}/>}
     {current && adminMode && adminAction === 'edit' && <AdminExerciseForm exercise={current}
       onClose={()=>setAdminAction(null)} onSaved={item=>{setCurrent(item);setFocusName(item.name);}}/>}
+    {current && adminMode && adminAction === 'fill-muscles' && <FillExerciseMuscles exercise={current} onClose={()=>setAdminAction(null)} onSaved={setCurrent}/>}
     {current && adminMode && adminAction === 'archive' && <ArchiveExerciseForm exercise={current}
       onClose={()=>setAdminAction(null)} onArchived={()=>{setCurrent(null);setAdminAction(null);}}/>}
-    {current && adminMode && adminAction === 'image' && <ExerciseImageGeneration exercise={current}
+    {current && catalogScope === 'personal' && adminAction === 'personalEdit' && <PersonalCatalogEditForm library="exercise" item={current} onClose={()=>setAdminAction(null)} onSaved={()=>{setCurrent(null);setAdminAction(null);state.retry();}}/>}
+    {current && catalogScope === 'personal' && adminAction === 'personalArchive' && <PersonalCatalogArchiveForm library="exercise" item={current} onClose={()=>setAdminAction(null)} onArchived={()=>{setCurrent(null);setAdminAction(null);state.retry();}}/>}
+    {current && (adminMode || catalogScope==='personal') && !user.readOnly && adminAction === 'image' && <ExerciseImageGeneration scope={catalogScope} exercise={current}
       onClose={()=>setAdminAction(null)} onPublished={()=>{setFocusName(current.name);setAdminAction(null);setCurrent(null);}}/>}
-    {current && adminMode && adminAction === 'upload' && <PublicExerciseImageUpload exercise={current}
+    {current && (adminMode || catalogScope==='personal') && !user.readOnly && adminAction === 'upload' && <PublicExerciseImageUpload scope={catalogScope} exercise={current}
       onClose={()=>setAdminAction(null)} onPublished={()=>{setFocusName(current.name);setAdminAction(null);setCurrent(null);}}/>}
     {current && !editingMuscles && !adminAction && <Modal title={current.name} onClose={() => setCurrent(null)}>
       <ExerciseHistoryTabs key={current.name} exercise={current} onNavigate={date => { setCurrent(null); go('training', date); }}>
@@ -431,12 +440,13 @@ export function Library() {
         <p className="hint">MET 为代谢当量；缺失时采用系统默认估算，非该动作的实测值。</p>
       </div>
       {adminMode && current.locked && <p className="hint">已有用户训练数据关联（{current.historySets || 0} 组）；动作名称和属性已锁定，不可归档，但仍可替换公共配图。</p>}
-      {!user.readOnly && <footer className={adminMode?'exercise-admin-footer':''}>
+      {!user.readOnly && <footer className={adminMode || catalogScope==='personal'?'exercise-admin-footer':''}>
         {adminMode ? <><Button icon={Pencil} kind="secondary" disabled={current.locked} onClick={()=>setAdminAction('edit')}>编辑动作</Button>
+          {current.canFillMuscles && <Button kind="secondary" onClick={()=>setAdminAction("fill-muscles")}>补充肌群</Button>}
           <Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button>
           <Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button>
           <Button icon={Archive} kind="ghost" disabled={current.locked} onClick={()=>setAdminAction('archive')}>归档动作</Button></> :
-          !current.public_exercise_id && <Button kind="secondary" onClick={() => setEditingMuscles(true)}>编辑肌群</Button>}
+          catalogScope==='personal' && !current.public_exercise_id && <><Button icon={Pencil} kind="secondary" onClick={()=>setAdminAction('personalEdit')}>编辑动作</Button><Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button><Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button><Button icon={Archive} kind="ghost" onClick={()=>setAdminAction('personalArchive')}>删除动作</Button></>}
         <Button icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
       </ExerciseHistoryTabs>
     </Modal>}
@@ -445,12 +455,14 @@ export function Library() {
 
 export function FoodLibrary() {
   const { user, open } = useApp();
+  const [generating,setGenerating] = useState(false);
+  const [foodAction,setFoodAction] = useState(null);
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [scope,setScope] = useState('public');
   const [page, setPage] = useState(1);
   const [current, setCurrent] = useState(null);
-  const state = useData('/food-library?' + new URLSearchParams({ q: query.trim(), page, filter }));
+  const state = useData('/food-library?' + new URLSearchParams({ q: query.trim(), page, scope }));
   const nutrients = [
     ['热量', 'kcal', 'kcal'], ['蛋白质', 'protein', 'g'], ['碳水化合物', 'carbs', 'g'], ['脂肪', 'fat', 'g']
   ];
@@ -459,15 +471,13 @@ export function FoodLibrary() {
 
   return <>
     <Heading title="食物库" description="按名称或别名查找食物，查看每 100 克的营养参考值。">
-      {!user.readOnly && <Button icon={Plus} onClick={() => setAdding(true)}>新增食物</Button>}
+      <Segments label="食物库范围" options={{public:'公共食物库',personal:'我的食物库'}} selected={scope}
+        onChange={next=>{setScope(next);setPage(1);setCurrent(null);setGenerating(false);setFoodAction(null);setAdding(false);setQuery('');}}/>
+      {!user.readOnly && scope==='personal' && <Button icon={Plus} onClick={() => setAdding(true)}>新增食物</Button>}
       <div className="input-box exercise-search"><Search size={18}/><input type="search" placeholder="搜索米饭、鸡蛋等" aria-label="搜索食物" maxLength={120} value={query} onChange={e => search(e.target.value)}/></div>
     </Heading>
-    {adding && !user.readOnly && <CatalogForm library="food" onClose={() => setAdding(false)}
-      onSaved={name => { search(name); setFilter('all'); }}/>}
-    <div className="chips" aria-label="食物库筛选">
-      {[['all', '全部'], ['pending', '营养待补'], ['noImage', '缺配图']].map(([key, label]) =>
-        <button type="button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setPage(1); }}>{label}</button>)}
-    </div>
+    {adding && scope==='personal' && !user.readOnly && <CatalogForm library="food" onClose={() => setAdding(false)}
+      onSaved={name => search(name)}/>}
     <Load state={state}>{({ foods, total, page: currentPage, pages }) => <>
       <p className="hint library-hint" aria-live="polite">共 {total} 项食物 · 每 100 g</p>
       {foods.length ? <div className="library-grid">{foods.map(food =>
@@ -475,14 +485,19 @@ export function FoodLibrary() {
           <Thumb src={food.image} icon={Utensils}/><div><b>{food.name}</b><small>{food.hasNutrition ? fmt(food.kcal) + ' kcal' : '营养待补'}</small></div><ChevronRight size={16}/>
         </button>
       )}</div> : <Empty icon={Search} title="没有匹配的食物" note="试试其他关键词。"
-        action={query || filter !== 'all' ? <Button kind="secondary" onClick={() => { search(''); setFilter('all'); }}>清空筛选</Button> : undefined}/>}
+        action={query ? <Button kind="secondary" onClick={() => search('')}>清空筛选</Button> : undefined}/>}
       {pages > 1 && <nav className="inline library-hint" aria-label="食物库分页">
         <Button kind="secondary" onClick={() => turn(currentPage - 1)} disabled={currentPage === 1}>上一页</Button>
         <span className="hint">第 {currentPage} / {pages} 页</span>
         <Button kind="secondary" onClick={() => turn(currentPage + 1)} disabled={currentPage === pages}>下一页</Button>
       </nav>}
     </>}</Load>
-    {current && <Modal title={current.name} onClose={() => setCurrent(null)}>
+    {current && generating && !user.readOnly && (scope==='personal' || user.role==='admin' && current.publicFood) && <FoodImageGeneration food={current} scope={scope}
+      onClose={()=>setGenerating(false)} onPublished={()=>{setGenerating(false);setCurrent(null);state.retry();}}/>}
+    {current && scope==='personal' && !user.readOnly && foodAction==='edit' && <PersonalCatalogEditForm library="food" item={current} onClose={()=>setFoodAction(null)} onSaved={()=>{setFoodAction(null);setCurrent(null);state.retry();}}/>}
+    {current && scope==='personal' && !user.readOnly && foodAction==='archive' && <PersonalCatalogArchiveForm library="food" item={current} onClose={()=>setFoodAction(null)} onArchived={()=>{setFoodAction(null);setCurrent(null);state.retry();}}/>}
+    {current && scope==='personal' && !user.readOnly && foodAction==='upload' && <PublicExerciseImageUpload library="food" scope="personal" exercise={current} onClose={()=>setFoodAction(null)} onPublished={()=>{setFoodAction(null);setCurrent(null);state.retry();}}/>}
+    {current && !generating && !foodAction && <Modal title={current.name} onClose={() => setCurrent(null)}>
       <div className="exercise-detail">
         <Thumb src={current.image} alt={current.name + '示意图'} icon={Utensils}/>
         <p className="hint">{current.hasNutrition ? '营养参考值 · 每 100 g' : '营养待补 · 未找到同款或同做法的数据'}</p>
@@ -492,7 +507,7 @@ export function FoodLibrary() {
         {current.serving_grams > 0 && <p className="hint">参考份量：每份 {fmt(current.serving_grams)} g</p>}
         {current.nutritionSource && <p className="hint">来源：{current.nutritionUrl ? <a href={current.nutritionUrl} target="_blank" rel="noreferrer">{current.nutritionSource}</a> : current.nutritionSource}</p>}
       </div>
-      {!user.readOnly && <footer><Button icon={Plus} onClick={() => open('meal', { food: current })}>{current.hasNutrition ? '用此食物记录饮食' : '手动填写营养并记录'}</Button></footer>}
+      {!user.readOnly && <footer className="exercise-admin-footer">{(scope==='personal' || user.role==='admin' && current.publicFood) && <Button kind="secondary" icon={ImagePlus} onClick={()=>setGenerating(true)}>AI 生图</Button>}{scope==='personal' && <><Button kind="secondary" icon={Pencil} onClick={()=>setFoodAction('edit')}>编辑食物</Button><Button kind="secondary" onClick={()=>setFoodAction('upload')}>上传图片/动图</Button><Button kind="ghost" icon={Archive} onClick={()=>setFoodAction('archive')}>删除食物</Button></>}<Button icon={Plus} onClick={() => open('meal', { food: current })}>{current.hasNutrition ? '用此食物记录饮食' : '手动填写营养并记录'}</Button></footer>}
     </Modal>}
   </>;
 }
