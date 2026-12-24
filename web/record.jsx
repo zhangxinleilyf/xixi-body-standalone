@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Dumbbell, Plus, Search, Trash2, Utensils, X } from 'lucide-react';
 import {
   useApp, useData, useRecord, toNumber, mealNames, shortDate, fmt, request
 } from './api';
 import { Field, NumberField, FormModal, IconButton, Thumb, Segments, Button, Load, Modal } from './ui';
+import { searchExercises, EXERCISE_LOOKUP_PAGE } from './exercise-search';
+import { MUSCLE_LABELS } from './muscle-distribution';
 
 const round = n => Math.round(n * 10) / 10;
 const currentMeal = () => {
@@ -21,22 +23,33 @@ function Remove({ label, path, text }) {
     open('confirm', { title: label + '？', text, action: () => request(path, { method: 'DELETE', data: {} }) })}/>;
 }
 
-function Lookup({ food = false, records, value, onChange, onPick, selected }) {
+export function Lookup({ food = false, records, value, onChange, onPick, selected }) {
   const [expanded, setExpanded] = useState(false);
-  const q = value.trim().toLowerCase();
-  const items = records?.filter(r => [r.name, r.alias, r.muscle, r.equipment].some(s => s?.toLowerCase().includes(q))).slice(0, 8);
+  const [limit, setLimit] = useState(EXERCISE_LOOKUP_PAGE);
+  const matches = useMemo(() => food
+    ? (records || []).filter(r => [r.name, r.alias, r.muscle, r.equipment].some(s => String(s ?? '').toLowerCase().includes(value.trim().toLowerCase())))
+    : searchExercises(records || [], value, MUSCLE_LABELS), [food, records, value]);
+  const items = matches.slice(0, food ? 8 : limit);
   const [index, setIndex] = useState(-1);
+  function resetSearch() { setIndex(-1); setLimit(EXERCISE_LOOKUP_PAGE); }
+  function showMore() { setLimit(n => Math.min(matches.length, n + EXERCISE_LOOKUP_PAGE)); }
   const label = food ? '食物名称' : '动作名称';
-  function pick(item) { onPick(item); setExpanded(false); setIndex(-1); }
+  function pick(item) { onPick(item); setExpanded(false); resetSearch(); }
   function key(e) {
     if (!expanded) return;
     if (e.key === 'Escape') { e.preventDefault(); setExpanded(false); }
     if (!items?.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      const next = (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      const down = e.key === 'ArrowDown';
+      if (!food && down && index === items.length - 1 && items.length < matches.length) {
+        showMore(); setIndex(index + 1);
+        requestAnimationFrame(() => document.getElementById('suggest-' + (index + 1))?.scrollIntoView({ block: 'nearest' }));
+        return;
+      }
+      const next = index < 0 ? (down ? 0 : items.length - 1) : (index + (down ? 1 : -1) + items.length) % items.length;
       setIndex(next);
-      document.getElementById('suggest-' + next)?.scrollIntoView({ block: 'nearest' });
+      requestAnimationFrame(() => document.getElementById('suggest-' + next)?.scrollIntoView({ block: 'nearest' }));
     }
     if (e.key === 'Enter' && index >= 0 && items[index]) { e.preventDefault(); pick(items[index]); }
   }
@@ -44,21 +57,28 @@ function Lookup({ food = false, records, value, onChange, onPick, selected }) {
     <Field label={label} hint={selected ? '已从库中选择' : '可自行输入'}>
       <span className="input-box">
         {selected ? <Check size={18}/> : <Search size={18}/>}
-        <input type="text" role="combobox" aria-controls="suggestions" aria-autocomplete="list" aria-expanded={expanded && Boolean(items?.length)}
-          aria-activedescendant={expanded && index >= 0 ? 'suggest-' + index : undefined} autoComplete="off" maxLength={120}
+        <input type="text" role="combobox" aria-controls="suggestions" aria-autocomplete="list" aria-expanded={expanded}
+          aria-activedescendant={expanded && index >= 0 && index < items.length ? 'suggest-' + index : undefined} autoComplete="off" maxLength={120}
           value={value} required placeholder={food ? '搜索米饭、鸡蛋等' : '搜索动作、器械或部位'} onKeyDown={key}
-          onFocus={() => setExpanded(true)} onChange={e => { onChange(e.target.value); setIndex(-1); setExpanded(true); }}/>
+          onFocus={() => setExpanded(true)} onChange={e => { onChange(e.target.value); resetSearch(); setExpanded(true); }}/>
         {value && <IconButton icon={X} size={16} label="清空名称" onClick={e => {
-          e.preventDefault(); onChange(''); setExpanded(true); e.currentTarget.parentElement.querySelector('input').focus();
+          e.preventDefault(); onChange(''); resetSearch(); setExpanded(true); e.currentTarget.parentElement.querySelector('input').focus();
         }}/>}
       </span>
     </Field>
-    {expanded && items?.length > 0 && <div className="suggestions" role="listbox" id="suggestions" aria-label={label}>
-      {items.map((item, i) => <button key={item.name} role="option" id={'suggest-' + i} aria-selected={i === index} type="button"
-        onPointerDown={e => { if (e.pointerType === 'mouse') e.preventDefault(); }} onClick={() => pick(item)}>
-        <Thumb src={item.image} icon={food ? Utensils : Dumbbell}/><b>{item.name}</b>
-        <small>{food ? fmt(item.kcal) + ' kcal / 100 g' : [item.muscle, item.equipment].filter(Boolean).join(' · ')}</small>
-      </button>)}
+    {expanded && (items.length > 0 || !food) && <div className="suggestions">
+      {!food && <p className="suggestions-count" aria-live="polite">{records == null ? '正在读取动作库…' : matches.length ? '共 ' + matches.length + ' 个匹配动作' + (items.length < matches.length ? ' · 已显示 ' + items.length : '') : '没有匹配的动作，可自行输入'}</p>}
+      <div role="listbox" id="suggestions" aria-label={label}>
+        {items.map((item, i) => <button key={item.name} role="option" id={'suggest-' + i} aria-selected={i === index} type="button"
+          onPointerDown={e => { if (e.pointerType === 'mouse') e.preventDefault(); }} onClick={() => pick(item)}>
+          <Thumb src={item.image} icon={food ? Utensils : Dumbbell}/><b>{item.name}</b>
+          <small>{food ? fmt(item.kcal) + ' kcal / 100 g' : [item.muscle, item.equipment].filter(Boolean).join(' · ')}</small>
+        </button>)}
+      </div>
+      {!food && items.length < matches.length && <button type="button" className="suggestions-more"
+        onPointerDown={e => { if (e.pointerType === 'mouse') e.preventDefault(); }} onClick={showMore}>
+        显示更多（{items.length}/{matches.length}）
+      </button>}
     </div>}
   </div>;
 }
@@ -217,12 +237,22 @@ function SetFields({ index, defaults, remove }) {
   </div>;
 }
 
-function TrainingForm() {
+export function TrainingForm() {
   const { modal, date, go, done } = useApp();
   const [when, setWhen] = useState(date);
   const [selected, setSelected] = useState(modal.exercise);
   const [name, setName] = useState(modal.exercise?.name || '');
   const [sets, setSets] = useState([{ id: 1, weight: 0, reps: 10 }]);
+  const editor = useRef(null);
+  const followNewSet = useRef(false);
+  useLayoutEffect(() => {
+    if (!followNewSet.current) return;
+    followNewSet.current = false;
+    // Run after React appends the new row. The bottom of this editor includes
+    // both the new row and the add button, so repeated additions need no swiping.
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    editor.current?.scrollIntoView({ block: 'end', inline: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  }, [sets.length]);
   const record = useRecord();
   const exercises = useData('/exercises');
   async function save(fields) {
@@ -247,6 +277,7 @@ function TrainingForm() {
       <NumberField label="本次新增动作总时长（选填）" name="durationMinutes" min={1} max={600} step="1" unit="分钟"
         hint="留空按每组 3 分钟估算消耗。填写时长不影响饮食回补。"/>
     </div>
+    {exercises.error && <div className="inline"><small role="alert">动作库加载失败：{exercises.error}</small><Button kind="soft" onClick={exercises.retry}>重试</Button></div>}
     <Lookup records={exercises.data?.exercises} value={name} selected={selected} onChange={v => { setName(v); setSelected(null); }}
       onPick={item => { setSelected(item); setName(item.name); }}/>
     {selected ? <p className="hint">{[selected.muscle, selected.equipment].filter(Boolean).join(' · ')} {selected.equipment === '自重' && '仅填写额外负重，无负重填 0。'}</p>
@@ -256,14 +287,17 @@ function TrainingForm() {
         </select></Field>
         <Field label="器械" hint="选填"><input name="equipment" maxLength={40} placeholder="例如，哑铃、自重"/></Field>
       </div>}
-    <div className="workout-sets">
-      {sets.map((set, i) => <SetFields key={set.id} index={i} defaults={set}
-        remove={sets.length > 1 ? () => setSets(sets.filter(s => s.id !== set.id)) : null}/>)}
+    <div className="stack training-set-editor" ref={editor}>
+      <div className="workout-sets">
+        {sets.map((set, i) => <SetFields key={set.id} index={i} defaults={set}
+          remove={sets.length > 1 ? () => setSets(sets.filter(s => s.id !== set.id)) : null}/>)}
+      </div>
+      <Button kind="soft" icon={Plus} disabled={sets.length >= 100} onClick={e => {
+        const values = readSet(Object.fromEntries(new FormData(e.currentTarget.form)), sets.length - 1);
+        followNewSet.current = true;
+        setSets([...sets, { id: sets.at(-1).id + 1, ...values }]);
+      }}>再加一组</Button>
     </div>
-    <Button kind="soft" icon={Plus} disabled={sets.length >= 100} onClick={e => {
-      const values = readSet(Object.fromEntries(new FormData(e.currentTarget.form)), sets.length - 1);
-      setSets([...sets, { id: sets.at(-1).id + 1, ...values }]);
-    }}>再加一组</Button>
     <p className="hint">同日同名训练会合并。自重动作只填额外负重，RPE 为 0 至 10 的主观用力程度。</p>
   </FormModal>;
 }

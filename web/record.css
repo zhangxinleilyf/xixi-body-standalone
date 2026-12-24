@@ -39,3 +39,9 @@
   .presets button { font-size: 13px; }
   .water-options small { font-size: 12px; }
 }
+
+.suggestions-count { font-size: 12px; color: var(--muted); padding: 6px 11px; }
+.suggestions button.suggestions-more { position: sticky; bottom: 0; background: var(--raised); justify-content: center; font-weight: 600; color: var(--link); border-top: 1px solid var(--line); border-radius: 0; }
+.suggestions button b { min-width: 0; }
+
+.training-set-editor { scroll-margin-block-end: 12px; }

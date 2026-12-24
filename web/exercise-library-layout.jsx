@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Dumbbell, Plus, Search } from 'lucide-react';
 import { Button, Empty, Thumb } from './ui';
 import { MUSCLE_LABELS } from './muscle-distribution';
+import { exerciseMatchScore } from './exercise-search';
 import './exercise-library-layout.css';
 
 const ALL = 'all';
@@ -21,7 +22,6 @@ const GROUPS = [
 const EQUIPMENT_ORDER = ['哑铃', '杠铃', '器械', '绳索', '自重', '壶铃', '有氧器械', '其他', '未分类'];
 const broad = exercise => exercise.muscle || '其他';
 const gear = exercise => exercise.equipment || '未分类';
-const normalize = value => String(value ?? '').normalize('NFKC').trim().toLowerCase();
 const muscleIds = exercise => [...(exercise.primary_muscles || []), ...(exercise.secondary_muscles || [])];
 
 export function exerciseLibraryGroups(exercises) {
@@ -40,15 +40,12 @@ export function exerciseLibraryEquipment(exercises) {
 }
 
 export function filterExerciseLibrary(exercises, { query = '', group = ALL, fine = '', equipment = ALL } = {}) {
-  const term = normalize(query);
   return exercises.filter(exercise => {
     // Broad filtering retains the catalog's classification; specific muscles also
     // retrieve exercises classified elsewhere when the muscle assists that movement.
     if (fine ? !muscleIds(exercise).includes(fine) : group !== ALL && broad(exercise) !== group) return false;
     if (equipment !== ALL && gear(exercise) !== equipment) return false;
-    if (!term) return true;
-    return [exercise.name, exercise.alias, broad(exercise), gear(exercise), ...muscleIds(exercise).map(id => MUSCLE_LABELS[id])]
-      .some(value => normalize(value).includes(term));
+    return exerciseMatchScore({...exercise, muscle: broad(exercise), equipment: gear(exercise)}, query, MUSCLE_LABELS) !== null;
   });
 }
 

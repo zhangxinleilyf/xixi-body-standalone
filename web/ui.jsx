@@ -82,9 +82,11 @@ export function Modal({ title, children, onClose, wide = false, busy = false }) 
     return () => { el.close(); document.body.style.overflow = previous; };
   }, []);
   function close() { if (!busy) onClose(); }
-  return <dialog ref={ref} aria-labelledby={id} className={wide ? 'wide' : ''}
-    onCancel={e => { e.preventDefault(); close(); }}
-    onClick={e => { if (e.target === ref.current) close(); }}>
+  // A drag that starts inside a field and releases on the dialog backdrop
+  // can dispatch a click whose target is the dialog itself. Never use such
+  // clicks as dismissal: partially entered records must survive mouse/scroll.
+  return <dialog ref={ref} aria-labelledby={id} className={wide ? 'wide' : ''} closedby="closerequest"
+    onCancel={e => { e.preventDefault(); close(); }}>
     <div className="dialog-inner">
       <header><h2 id={id}>{title}</h2><IconButton label="关闭" icon={X} disabled={busy} onClick={close}/></header>
       {children}
