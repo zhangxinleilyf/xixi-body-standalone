@@ -200,9 +200,12 @@
 .connector-caption span::before { content: ''; width: 7px; height: 7px; background: #aaaeb5; border-radius: 50%; }
 .connector-caption :is([data-phase=online],[data-phase=busy])::before { background: #70e4ae; }
 .connector-caption [data-phase=error]::before { background: #ff9087; }
+.connector-caption [data-phase=reconnecting]::before { background: #ffb86b; }
 .local-connector h2 { font-size: 25px; margin: 10px 0 4px; }
 .local-connector p { font-size: 14px; color: #c2c5c9; max-width: 57%; }
-.local-connector .btn { margin-top: 19px; }
+.connector-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:19px; }
+.local-connector .connector-secondary { background:#ffffff14; color:white; border:1px solid #ffffff42; }
+.local-connector .connector-secondary:hover:not(:disabled) { background:#ffffff25; }
 [data-theme=light] .local-connector .btn {
   --accent: #fff;
   --accent-hover: #e4e5e7;
@@ -238,6 +241,10 @@
 .desktop-device small.online, .desktop-pair-success { color: var(--online); }
 .desktop-device button { display: grid; place-items: center; color: var(--muted); width: 42px; height: 42px; border-radius: 50%; }
 .desktop-device button:hover { background: var(--danger-bg); color: var(--danger); }
+.desktop-device button.desktop-device-reconnect { flex: 0 0 42px; color: var(--accent); }
+.desktop-device button.desktop-device-reconnect:not(:disabled):hover { background: var(--soft); color: var(--accent); }
+.desktop-device button.desktop-device-reconnect:disabled { color: var(--muted); opacity: .45; cursor: default; }
+.desktop-device button.desktop-device-reconnect:disabled:hover { background: transparent; }
 .desktop-pair-success { justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere; }
 .desktop-pair-options { border-top: 1px solid var(--line); padding-top: 20px; }
 .desktop-scan-action { gap: 24px; justify-content: space-between; }

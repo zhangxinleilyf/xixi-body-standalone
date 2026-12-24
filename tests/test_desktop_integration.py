@@ -195,7 +195,7 @@ class DesktopIntegration(unittest.TestCase):
             post("/poll", {}, {"Authorization": "Bearer " + first["token"]}, 401)
             foreign = post("/connect", {"name": "Other", "previousToken": second["token"]}, headers[1])
             self.assertNotEqual(second["deviceId"], foreign["deviceId"])
-            post("/connection/check", {"deviceToken": second["token"]}, headers[0])
+            self.assertEqual(post("/connection/check", {"deviceToken": second["token"]}, headers[0])["deviceId"], second["deviceId"])
             post("/connection/check", {"deviceToken": second["token"]}, headers[1], 401)
             post("/poll", {}, bearer)
             date = "2026-12-22"

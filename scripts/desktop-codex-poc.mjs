@@ -112,6 +112,7 @@ export function publicProgress(message) {
 }
 
 async function runServer(binary, cwd, env, inputs, options) {
+  options?.signal?.throwIfAborted();
   const child = spawn(binary, [
     ...(options?.args ?? restrictionArgs),
     'app-server', '--listen', 'stdio://',
@@ -395,18 +396,37 @@ function configuredHome(value) {
   return value ? resolve(value) : localHome();
 }
 
-async function localCodexCommand(binary, args, { cwd, env, signal }) {
+async function localCodexCommand(binary, args, { cwd, env, signal, maxBuffer = Infinity }) {
+  signal?.throwIfAborted();
   const child = spawn(binary, args, {
     cwd, env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
     signal, timeout: 10_000,
   });
   let raw = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk) => { raw += chunk; });
-  const [code] = await once(child, 'close');
+  let failure;
+  child.stdout.setEncoding('utf8').on('data', chunk => {
+    if (failure) return;
+    raw += chunk;
+    if (Buffer.byteLength(raw) > maxBuffer) { failure = new Error('CLI 输出超过限制。'); child.kill(); }
+  });
+  // Await close even when spawn reports an abort/error, before another CLI starts.
+  child.on('error', error => { failure ??= error; });
+  const code = await new Promise(resolve => child.once('close', resolve));
+  if (failure) throw failure;
+  signal?.throwIfAborted();
   return { code, raw };
 }
 
-export async function desktopCodexAuth(binary, { localProvider = false, home: chosenHome, providerFingerprint: expected } = {}) {
+export async function desktopCodexVersion(binary, signal) {
+  const { code, raw } = await localCodexCommand(binary, ['--version'], {
+    cwd: tmpdir(), env: codexEnvironment(localHome()), signal, maxBuffer: 4096,
+  });
+  if (code !== 0 || !raw.trim()) throw new Error('无法读取 Codex CLI 版本。');
+  return raw.trim().slice(0, 80);
+}
+
+export async function desktopCodexAuth(binary, { localProvider = false, home: chosenHome, providerFingerprint: expected, signal } = {}) {
+  signal?.throwIfAborted();
   const home = configuredHome(chosenHome);
   // API-key providers need not have a ChatGPT login. Actual connection is
   // validated with the selected provider during detection, not by login status.
@@ -416,11 +436,12 @@ export async function desktopCodexAuth(binary, { localProvider = false, home: ch
   }
   try {
     const { code } = await localCodexCommand(binary, ['login', 'status'], {
-      cwd: tmpdir(), env: codexEnvironment(home),
+      cwd: tmpdir(), env: codexEnvironment(home), signal,
     });
     if (code === 0) return { home, reused: true };
   } catch {
     // No credential is read or copied by LoopBody.
+    signal?.throwIfAborted();
   }
   return null;
 }

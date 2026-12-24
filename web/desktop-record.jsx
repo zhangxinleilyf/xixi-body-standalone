@@ -71,7 +71,7 @@ const connectorStates = {
   loading: ['正在检查', '正在读取本机连接状态…'],
   offline: ['未连接', '点击设置连接器，检测本机 Codex CLI 与登录状态。'],
   starting: ['连接中', '正在检查 Codex 登录状态和站点连接。'],
-  reconnecting: ['自动重连中', '网络或模型连接暂时中断，正在自动恢复。也可打开连接器手动重连。'],
+  reconnecting: ['自动重连中', '网络或模型连接暂时中断，正在自动恢复。也可以手动重连。'],
   online: ['已连接', '本机已连接，同账号手机可直接使用 AI 助手。'],
   busy: ['已连接 · 处理中', '电脑正在处理一条 AI 记录。'],
   error: ['连接异常', '打开连接器查看原因并重新连接。'],
@@ -85,17 +85,42 @@ function ConnectorArt() {
   </svg>;
 }
 
-export function LocalConnector({ connector }) {
+function useLocalConnectorState(connector) {
   const [phase, setPhase] = useState('loading');
-  const action = useAction();
+  const [canReconnect, setCanReconnect] = useState(false);
+  const [deviceId, setDeviceId] = useState(null);
   useEffect(() => {
-    let waiting = true;
-    const unsubscribe = connector.subscribe(value => { waiting = false; setPhase(value); });
-    connector.state().then(value => { if (waiting) setPhase(value); })
-      .catch(() => { if (waiting) setPhase('error'); });
-    return () => { waiting = false; unsubscribe(); };
+    setDeviceId(null);
+    if (!connector) return;
+    let current = true, revision = 0;
+    function update(value) {
+      const requestId = ++revision;
+      setPhase(value);
+      setCanReconnect(false);
+      // Older installed clients expose only phase/open. Keep their settings entry.
+      if (connector.reconnectState && connector.reconnect) {
+        connector.reconnectState().then(result => {
+          if (current && revision === requestId) {
+            setPhase(result.phase); setCanReconnect(result.canReconnect === true);
+            setDeviceId(result.deviceId || null);
+          }
+        }).catch(() => {});
+      }
+    }
+    const unsubscribe = connector.subscribe(update);
+    connector.state().then(value => { if (current && revision === 0) update(value); })
+      .catch(() => { if (current && revision === 0) update('error'); });
+    return () => { current = false; unsubscribe(); };
   }, [connector]);
+  return { phase, canReconnect, deviceId };
+}
+
+export function LocalConnector({ connector }) {
+  const { phase, canReconnect, deviceId } = useLocalConnectorState(connector);
+  const action = useAction();
   const [label, description] = connectorStates[phase] || connectorStates.error;
+  // Older clients cannot identify a device row; keep their existing card shortcut.
+  const direct = !deviceId && canReconnect && ['offline','error','reconnecting'].includes(phase);
   return <section className="local-connector" aria-labelledby="connector-title">
     <ConnectorArt/>
     <div className="connector-caption">
@@ -103,15 +128,22 @@ export function LocalConnector({ connector }) {
       <span data-phase={phase} role="status">{label}</span>
     </div>
     <h2 id="connector-title">本机 AI 连接器</h2>
-    <p>{description}</p>
-    <Button busy={action.pending} onClick={() => action.run(() => connector.open())}>
-      {['online', 'busy'].includes(phase) ? '打开连接器' : '设置连接器'}<ArrowUpRight size={17}/>
-    </Button>
-    {action.error && <Message error="无法打开连接器，请从窗口菜单「LoopBody → 本机 AI 配置」重试。"/>}
+    <p>{direct && phase === 'offline' ? '电脑暂时离线，可以使用上次已绑定的 CLI 直接重连。' : description}</p>
+    <div className="connector-actions">
+      {direct && <Button icon={RefreshCw} busy={action.pending} onClick={() => action.run(async () => {
+        if (!await connector.reconnect()) throw new Error('当前无法直接重连，请打开设置连接器检查。');
+      })}>手动重连</Button>}
+      <Button kind={direct ? 'connector-secondary' : 'primary'} busy={!direct && action.pending} disabled={direct && action.pending}
+        onClick={() => action.run(() => connector.open())}>
+        {['online', 'busy'].includes(phase) ? '打开连接器' : '设置连接器'}<ArrowUpRight size={17}/>
+      </Button>
+    </div>
+    {action.error && <Message error="连接器操作未完成，请打开设置连接器查看。"/>}
   </section>;
 }
 
-export function DesktopDeviceSettings() {
+export function DesktopDeviceSettings({ connector = window.loopBodyConnector }) {
+  const local = useLocalConnectorState(connector);
   const { state, loadError, disabled, devices, selected, selectDevice, refresh } = useDesktopState();
   const action = useAction();
   if (disabled) return <section className="desktop-devices card"><RecordingUnavailable refresh={refresh}/></section>;
@@ -127,6 +159,12 @@ export function DesktopDeviceSettings() {
     {devices.map(device => <div className="desktop-device" key={device.id}>
       <label><input type="radio" name="desktop-device" checked={selected?.id === device.id}
         onChange={() => selectDevice(device.id)}/><span>{device.name}<small className={device.online ? 'online' : ''}>{device.online ? '已连接' : '电脑离线'}</small></span></label>
+      {connector?.reconnect && local.deviceId === device.id && <button type="button" className="desktop-device-reconnect"
+        disabled={action.pending || !local.canReconnect || !['offline','error','reconnecting'].includes(local.phase)}
+        aria-label={'手动重连 ' + device.name} title={local.canReconnect ? '手动重连' : ['online','busy'].includes(local.phase) ? '本机已连接' : '本机暂不可重连'}
+        onClick={() => action.run(async () => {
+          if (!await connector.reconnect()) throw new Error('当前无法直接重连，请打开设置连接器检查。');
+        })}><RefreshCw size={17}/></button>}
       <button type="button" disabled={action.pending} aria-label={'移除 ' + device.name} title="移除电脑" onClick={() => {
         if (window.confirm('移除 ' + device.name + '？聊天记录将保留。')) action.run(async () => {
           await request(endpoint + '/devices/' + encodeURIComponent(device.id), { method: 'DELETE', data: {} });

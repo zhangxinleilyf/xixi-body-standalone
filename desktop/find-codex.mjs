@@ -2,7 +2,7 @@ import { readdir, stat, access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 
-export async function listCodexCandidates(previous) {
+export async function* iterateCodexCandidates(previous, signal) {
   const windows = process.platform === 'win32';
   const executable = windows ? 'codex.exe' : 'codex';
   const directories = (process.env.PATH ?? '').split(delimiter)
@@ -10,6 +10,24 @@ export async function listCodexCandidates(previous) {
     .filter(directory => isAbsolute(directory));
   const candidates = [previous, ...directories.map(directory => join(directory, executable))];
   const officialDesktop = [];
+  const seen = new Set();
+  async function* inspect(paths) {
+    for (const path of paths) {
+      if (signal?.aborted) return;
+      if (!path || !isAbsolute(path)) continue;
+      const key = windows ? path.toLowerCase() : path;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!(await stat(path).catch(() => null))?.isFile() || signal?.aborted) continue;
+      if (!windows) { try { await access(path, 1); } catch { continue; } }
+      if (signal?.aborted) return;
+      const normalized = key.replaceAll('\\', '/').toLowerCase();
+      const source = (normalized.includes('/openai/codex/bin/') || normalized.includes('.app/contents/resources/codex')) ? 'Codex 桌面版'
+        : normalized.includes('/.vscode') ? 'VS Code 扩展'
+        : normalized.includes('/node_modules/') ? 'npm CLI' : '系统 CLI';
+      yield { path, source };
+    }
+  }
 
   if (windows) {
     // Desktop updates install a standalone CLI in a versioned local cache.
@@ -17,12 +35,16 @@ export async function listCodexCandidates(previous) {
     if (process.env.LOCALAPPDATA) {
       const root = join(process.env.LOCALAPPDATA, 'OpenAI', 'Codex', 'bin');
       for (const entry of await readdir(root).catch(() => [])) {
+        if (signal?.aborted) return;
         const path = join(root, entry, executable);
         const info = await stat(path).catch(() => null);
         if (info?.isFile()) officialDesktop.push({ path, modified: info.mtimeMs });
       }
       officialDesktop.sort((a, b) => b.modified - a.modified);
     }
+    yield* inspect(officialDesktop.map(entry => entry.path));
+    yield* inspect(candidates.splice(0));
+    if (signal?.aborted) return;
     const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
     const target = arch === 'arm64' ? 'aarch64' : 'x86_64';
     const roots = [join(homedir(), '.vscode', 'extensions'), join(homedir(), '.vscode-insiders', 'extensions')];
@@ -34,11 +56,14 @@ export async function listCodexCandidates(previous) {
         candidates.push(join(root, platformPackage, 'vendor', target + '-pc-windows-msvc', 'codex', executable));
       }
     }
+    yield* inspect(candidates.splice(0));
+    if (signal?.aborted) return;
     for (const root of roots) {
+      if (signal?.aborted) return;
       const extensions = await readdir(root).catch(() => []);
       extensions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
       for (const extension of extensions.filter(name => name.startsWith('openai.chatgpt-'))) {
-        candidates.push(join(root, extension, 'bin', 'windows-' + target, executable));
+        yield* inspect([join(root, extension, 'bin', 'windows-' + target, executable)]);
       }
     }
   }
@@ -53,10 +78,13 @@ export async function listCodexCandidates(previous) {
         for (const tail of ['Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
           'Contents/Resources/codex-cli/bin/codex', 'Contents/Resources/codex']) {
           const path = join(apps,app,tail);
-          if ((await stat(path).catch(() => null))?.isFile()) officialDesktop.push({path,modified:0});
+          yield* inspect([path]);
+          if (signal?.aborted) return;
         }
       }
     }
+    yield* inspect(candidates.splice(0));
+    if (signal?.aborted) return;
     const roots = ['/opt/homebrew/bin','/usr/local/bin',join(home,'.local','bin')];
     const nvm = join(home,'.nvm','versions','node');
     const nodeVersions = (await readdir(nvm).catch(() => [])).sort((a,b) => b.localeCompare(a,'en',{numeric:true}));
@@ -69,31 +97,27 @@ export async function listCodexCandidates(previous) {
           join(base,'codex-darwin-'+arch,'vendor',target+'-apple-darwin','codex'));
       }
     }
+    yield* inspect(candidates.splice(0));
+    if (signal?.aborted) return;
     for (const root of [join(home,'.vscode','extensions'),join(home,'.vscode-insiders','extensions')]) {
+      if (signal?.aborted) return;
       const extensions = (await readdir(root).catch(() => [])).sort((a,b) => b.localeCompare(a,'en',{numeric:true}));
       for (const extension of extensions.filter(name => name.startsWith('openai.chatgpt-'))) {
-        candidates.push(join(root,extension,'bin','macos-'+target,executable));
+        yield* inspect([join(root,extension,'bin','macos-'+target,executable)]);
       }
     }
   }
 
+  yield* inspect(candidates);
+}
+
+export async function listCodexCandidates(previous) {
   const found = [];
-  const seen = new Set();
-  for (const path of [...officialDesktop.map(entry => entry.path), ...candidates]) {
-    if (!path || !isAbsolute(path) || !(await stat(path).catch(() => null))?.isFile()) continue;
-    if (!windows) { try { await access(path, 1); } catch { continue; } }
-    const key = windows ? path.toLowerCase() : path;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const normalized = key.replaceAll('\\', '/').toLowerCase();
-    const source = (normalized.includes('/openai/codex/bin/') || normalized.includes('.app/contents/resources/codex')) ? 'Codex 桌面版'
-      : normalized.includes('/.vscode') ? 'VS Code 扩展'
-      : normalized.includes('/node_modules/') ? 'npm CLI' : '系统 CLI';
-    found.push({ path, source });
-  }
+  for await (const candidate of iterateCodexCandidates(previous)) found.push(candidate);
   return found;
 }
 
 export async function findCodex(previous) {
-  return (await listCodexCandidates(previous))[0]?.path ?? null;
+  for await (const candidate of iterateCodexCandidates(previous)) return candidate.path;
+  return null;
 }

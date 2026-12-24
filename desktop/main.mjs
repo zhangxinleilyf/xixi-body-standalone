@@ -1,27 +1,29 @@
 import { app, BrowserWindow, WebContentsView, ipcMain, nativeImage, safeStorage, Menu, systemPreferences } from 'electron';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { createHash } from 'node:crypto';
 import { readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desktopCodexAuth, desktopTurn, createDesktopRuntime, desktopGenerateExerciseImage, probeDesktopImageCapability } from '../scripts/desktop-codex-poc.mjs';
+import { desktopCodexAuth, desktopCodexVersion, desktopTurn, createDesktopRuntime, desktopGenerateExerciseImage, probeDesktopImageCapability } from '../scripts/desktop-codex-poc.mjs';
 import { draftRequest, shapeResult } from './schemas.mjs';
-import { listCodexCandidates } from './find-codex.mjs';
-import { createConnectionSupervisor } from './reconnect.mjs';
+import { iterateCodexCandidates } from './find-codex.mjs';
+import { createCliDetector } from './cli-detection.mjs';
+import { canRetryBinding, createConnectionSupervisor } from './reconnect.mjs';
 import { mediaTypeForRequest } from './media-policy.mjs';
 
 let panel;
 let embeddedPanel;
 let bodyWindow;
 let session;
-let detection;
-let candidates = [];
-let checked = new Map();
-const execFileAsync = promisify(execFile);
+let starting = false;
+let stopping = false;
+let manualRetry;
 let configured = { site: '', binary: null };
 const codexMissing = '未检测到本机 Codex。请安装 Codex CLI，在终端运行 codex login 完成登录，再点击检测并连接。';
+const detector = createCliDetector({
+  discover: signal => iterateCodexCandidates(configured.binary, signal),
+  probe: probeCandidate,
+  onUpdate: state => { const view = panelContents(); if (view && !view.isDestroyed()) view.send('desktop:candidates', state); },
+});
 let status = '未连接';
 let phase = 'offline';
 const panelPath = fileURLToPath(new URL('./panel.html', import.meta.url));
@@ -177,6 +179,38 @@ async function saveAutoReconnect(enabled) {
   session = next;
 }
 
+function reconnectAvailable() {
+  return canRetryBinding({ phase, hasBinding: session?.site === configured.site && !!session?.token,
+    starting, detecting: detector.running, stopping, requesting: Boolean(manualRetry), quitting });
+}
+
+async function checkBindingIdentity(token, signal) {
+  const bound = session;
+  const result = await browserApi('/connection/check', { deviceToken: token }, signal);
+  if (session === bound && bound?.token === token && typeof result.deviceId === 'string') {
+    // Resolve the device ID from the original authenticated binding.
+    session = { ...bound, deviceId: result.deviceId };
+  }
+  return result;
+}
+
+async function retryExistingBinding() {
+  if (!reconnectAvailable()) return false;
+  const bound = session;
+  const task = Promise.resolve().then(async () => {
+    await saveAutoReconnect(true);
+    if (stopping || quitting || session?.token !== bound.token || session?.site !== bound.site) return false;
+    // A fatal attempt may still be finishing cleanup; do not overlap it.
+    if (phase !== 'reconnecting' && reconnect.running) await reconnect.stop();
+    if (stopping || quitting) return false;
+    detector.clear();
+    return reconnect.retryNow();
+  });
+  manualRetry = task;
+  try { return await task; }
+  finally { if (manualRetry === task) manualRetry = undefined; }
+}
+
 async function goOffline() {
   await reconnect.stop();
   if (session) await api(session.site, '/offline', {}, { token: session.token }).catch(() => {});
@@ -192,8 +226,8 @@ async function connectAttempt(parentSignal, ready) {
   let connected = false;
   try {
     // Revalidate the same account and token on every automatic attempt, never rebind silently.
-    await browserApi('/connection/check', { deviceToken: token }, signal);
-    const auth = await desktopCodexAuth(binary, codexOptions);
+    await checkBindingIdentity(token, signal);
+    const auth = await desktopCodexAuth(binary, { ...codexOptions, signal });
     if (signal.aborted) return;
     if (!auth) throw new Error('请先登录 Codex。');
     const warm = onStage => createDesktopRuntime(binary, { signal, ...auth, site, token, onStage });
@@ -330,6 +364,23 @@ async function connectAttempt(parentSignal, ready) {
   }
 }
 
+async function probeCandidate(candidate, codexOptions, signal, update) {
+  signal.throwIfAborted();
+  update({ version: await desktopCodexVersion(candidate.path, signal) });
+  const auth = await desktopCodexAuth(candidate.path, { ...codexOptions, signal });
+  signal.throwIfAborted();
+  if (!auth) throw new Error('未登录：请在该 CLI 登录后重新检测');
+  update({ reason: '验证实际模型回复（会消耗少量额度）' });
+  let fingerprint;
+  const reply = await desktopTurn(candidate.path, { text: 'Reply exactly OK. Do not call any tools.' }, {
+    ...auth, signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
+    requireLogin: true, plain: true, onProvider: value => { fingerprint = value; },
+    instruction: 'Return exactly OK. Do not call tools or read or write any files.',
+  });
+  if (!reply || !reply.trim()) throw new Error('未收到有效模型回复');
+  return { ...codexOptions, home: auth.home, providerFingerprint: fingerprint };
+}
+
 function panelContents() {
   return embeddedPanel?.webContents ?? panel?.webContents;
 }
@@ -338,7 +389,7 @@ function closeEmbeddedPanel() {
   if (!embeddedPanel) return;
   const view = embeddedPanel;
   embeddedPanel = undefined;
-  detection?.abort();
+  void detector.stop();
   if (bodyWindow && !bodyWindow.isDestroyed()) {
     bodyWindow.contentView.removeChildView(view);
     bodyWindow.webContents.focus();
@@ -417,7 +468,7 @@ function showSetup(firstRun, theme) {
   panel.webContents.on('will-redirect', event => event.preventDefault());
   if (!isMac) panel.removeMenu();
   panel.on('closed', () => {
-    detection?.abort();
+    void detector.stop();
     panel = undefined;
     if (!bodyWindow) app.quit();
   });
@@ -429,8 +480,7 @@ app.on('before-quit', event => {
   if (quitting) return;
   event.preventDefault();
   quitting = true;
-  detection?.abort();
-  void Promise.race([goOffline(), new Promise(resolve => setTimeout(resolve, 2000))]).finally(() => app.quit());
+  void Promise.race([Promise.allSettled([detector.stop(), goOffline()]), new Promise(resolve => setTimeout(resolve, 2000))]).finally(() => app.quit());
 });
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -461,12 +511,21 @@ else app.whenReady().then(async () => {
   } catch {
     session = undefined;
   }
-  for (const name of ['state', 'open', 'theme']) {
-    ipcMain.handle('connector:' + name, (event, theme) => {
+  for (const name of ['state', 'open', 'theme', 'reconnect-state', 'reconnect']) {
+    ipcMain.handle('connector:' + name, async (event, theme) => {
       const frame = event.senderFrame;
       if (!frame || event.sender !== bodyWindow?.webContents || frame !== event.sender.mainFrame ||
           !isSiteUrl(frame.url)) throw new Error('不支持的请求。');
       if (name === 'state') return phase;
+      if (name === 'reconnect-state') {
+        const bound = session;
+        if (bound?.site === configured.site && bound.token && !bound.deviceId) {
+          await checkBindingIdentity(bound.token).catch(() => {});
+        }
+        return { phase, canReconnect: reconnectAvailable(),
+          deviceId: session?.site === configured.site ? session.deviceId || null : null };
+      }
+      if (name === 'reconnect') return retryExistingBinding();
       const validTheme = theme === 'light' || theme === 'dark' ? theme : undefined;
       if (name === 'theme') {
         if (validTheme && embeddedPanel) embeddedPanel.webContents.send('desktop:theme', validTheme);
@@ -476,63 +535,20 @@ else app.whenReady().then(async () => {
       showSetup(false, validTheme);
     });
   }
-  async function scanCandidates() {
-    const found = await listCodexCandidates(configured.binary);
-    return found.map(candidate => ({ ...candidate, id: createHash('sha256').update(candidate.path).digest('hex').slice(0, 16),
-      state: 'unchecked', version: '', reason: '等待检测' }));
-  }
-  function emitCandidates() {
-    panelContents()?.send('desktop:candidates', candidates);
-  }
   handle('state', async () => {
-    if (!detection && !reconnect.running) {
-      checked.clear();
-      candidates = await scanCandidates();
-    }
-    return { ...configured, status, phase, codexMissing, candidates, codexOptions: session?.codexOptions || {}, hasBinding: Boolean(session) };
+    // Opening settings never walks PATH or probes models before the user asks.
+    await detector.stop();
+    if (!reconnect.running && !starting) detector.clear();
+    return { ...configured, status, phase, codexMissing, detection: detector.snapshot(),
+      codexOptions: session?.codexOptions || {}, hasBinding: Boolean(session) };
   });
   handle('detect', async (requested = {}) => {
-    if (detection || reconnect.running || starting) return;
-    const controller = new AbortController();
-    detection = controller;
-    const codexOptions = { localProvider: requested.localProvider === true, home: typeof requested.home === 'string' ? requested.home.trim() : '' };
-    checked.clear();
-    try {
-      candidates = await scanCandidates();
-      emitCandidates();
-      for (const candidate of candidates) {
-        if (controller.signal.aborted) break;
-        candidate.state = 'checking';
-        candidate.reason = '检查版本和本机登录';
-        emitCandidates();
-        try {
-          const output = await execFileAsync(candidate.path, ['--version'], { windowsHide: true, timeout: 10000,
-            signal: controller.signal, maxBuffer: 4096 });
-          candidate.version = output.stdout.trim().slice(0, 80);
-          const auth = await desktopCodexAuth(candidate.path, codexOptions);
-          if (!auth) throw new Error('未登录：请在该 CLI 登录后重新检测');
-          candidate.reason = '验证实际模型回复（会消耗少量额度）';
-          emitCandidates();
-          let fingerprint;
-          const reply = await desktopTurn(candidate.path, { text: 'Reply exactly OK. Do not call any tools.' }, {
-            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
-            ...auth, requireLogin: true, plain: true, onProvider: value => { fingerprint = value; },
-            instruction: 'Return exactly OK. Do not call tools or read or write any files.',
-          });
-          if (!reply || !reply.trim()) throw new Error('未收到有效模型回复');
-          candidate.state = 'ready';
-          candidate.reason = codexOptions.localProvider ? '本机模型服务、会话和实际回复均通过' : '登录、会话和模型回复均通过';
-          checked.set(candidate.id, { path: candidate.path, at: Date.now(), codexOptions: { ...codexOptions, home: auth.home, providerFingerprint: fingerprint } });
-        } catch (error) {
-          candidate.state = 'failed';
-          const message = String(error.message || '');
-          candidate.reason = ['未登录', 'Codex 当前账号', 'Codex 额度不足', 'Codex 模型服务认证失败', '本机 Codex', '此 Codex 版本', '无法隔离', '检测到非 LoopBody', 'LoopBody MCP'].some(prefix => message.startsWith(prefix))
-            ? message : '无法完成检测（超时或 CLI 不兼容）';
-        }
-        emitCandidates();
-      }
-    } finally { if (detection === controller) detection = undefined; }
+    if (reconnect.running || starting || stopping || manualRetry || ['online','busy','reconnecting'].includes(phase)) return;
+    const options = { localProvider: requested.localProvider === true, home: typeof requested.home === 'string' ? requested.home.trim() : '' };
+    await detector.run(options);
   });
+  handle('stop-detect', () => detector.stop());
+  handle('reset-detect', async () => { if (!starting && !reconnect.running) { await detector.stop(); detector.clear(); } });
   handle('close', () => closeEmbeddedPanel());
   handle('open', async ({ value, chat }) => {
     const firstRun = !bodyWindow;
@@ -543,15 +559,15 @@ else app.whenReady().then(async () => {
     openLoopBody(site, chat ? '#ai-record' : '');
     if (firstRun) panel?.close();
   });
-  let starting = false;
   handle('start', async (id) => {
-    if (starting || reconnect.running || detection) return;
+    if (starting || stopping || manualRetry || reconnect.running || ['online','busy','reconnecting'].includes(phase)) return;
     starting = true;
     notify('正在检测本机 Codex CLI…', 'starting');
     try {
-      const choice = checked.get(id);
-      checked.clear();
-      if (!choice || Date.now() - choice.at > 300_000) throw new Error('请先重新检测并选择通过的 CLI。');
+      await detector.stop();
+      const choice = detector.choice(id);
+      detector.clear();
+      if (!choice) throw new Error('请先重新检测并选择通过的 CLI。');
       configured.binary = choice.path;
       const auth = await desktopCodexAuth(configured.binary, choice.codexOptions);
       if (!auth) throw new Error('本机 Codex 尚未登录，请在终端执行 codex login，然后重新连接。');
@@ -562,7 +578,7 @@ else app.whenReady().then(async () => {
         ...(session?.site === configured.site ? { previousToken: session.token } : {}),
       });
       if (!claimed.token || !claimed.deviceId) throw new Error('NAS 未返回设备凭据。');
-      const binding = { site: configured.site, token: claimed.token, binary: configured.binary, codexOptions: choice.codexOptions, autoReconnect: true };
+      const binding = { site: configured.site, deviceId: claimed.deviceId, token: claimed.token, binary: configured.binary, codexOptions: choice.codexOptions, autoReconnect: true };
       await writeFile(bindingPath(), safeStorage.encryptString(JSON.stringify(binding)));
       session = binding;
       reconnect.start();
@@ -570,26 +586,29 @@ else app.whenReady().then(async () => {
       notify(error.message, 'error');
     } finally { starting = false; }
   });
-  handle('reconnect', async () => {
-    if (starting || detection || !session || ['online','busy','starting'].includes(phase)) return;
-    await saveAutoReconnect(true);
-    checked.clear();
-    reconnect.retryNow();
-  });
+  handle('reconnect', () => retryExistingBinding());
   handle('stop', async () => {
-    if (starting) return;
-    // Disable retry before contacting NAS. Stop waits for cleanup, so no stale
-    // offline call can race a newly connected session.
-    await reconnect.stop();
-    try { await saveAutoReconnect(false); }
-    finally { await goOffline(); checked.clear(); candidates = await scanCandidates(); emitCandidates(); notify('电脑离线', 'offline'); }
+    if (starting || stopping) return;
+    stopping = true;
+    try {
+      await manualRetry?.catch(() => {});
+      // Disable retry before contacting NAS. Stop waits for cleanup, so no stale
+      // offline call can race a newly connected session.
+      await reconnect.stop();
+      try { await saveAutoReconnect(false); }
+      finally { await goOffline(); await detector.stop(); detector.clear(); }
+    } finally { stopping = false; notify('电脑离线', 'offline'); }
   });
   handle('forget', async () => {
-    if (starting) return;
-    await goOffline();
-    session = undefined;
-    await rm(bindingPath(), { force: true });
-    notify('电脑离线', 'offline');
+    if (starting || stopping) return;
+    stopping = true;
+    try {
+      await manualRetry?.catch(() => {});
+      await detector.stop(); detector.clear();
+      await goOffline();
+      session = undefined;
+      await rm(bindingPath(), { force: true });
+    } finally { stopping = false; notify('电脑离线', 'offline'); }
   });
   if (!configured.site) {
     try {

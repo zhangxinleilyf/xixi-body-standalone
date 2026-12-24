@@ -128,12 +128,12 @@ def connection_check(body: dict, request: Request, user=Depends(require_user)):
         raise HTTPException(401, "设备授权已失效")
     with connection() as db:
         cookie = browser_token(request)
-        row = db.execute("""SELECT 1 FROM desktop_device WHERE owner_id=%s AND token_hash=%s
+        row = db.execute("""SELECT id FROM desktop_device WHERE owner_id=%s AND token_hash=%s
                             AND session_token_hash=%s""",
                          (user["owner_id"], digest(token), browser_digest(cookie or ""))).fetchone()
         if not row:
             raise HTTPException(401, "当前账号与连接器不一致，请重新连接")
-    return {"ok": True}
+    return {"ok": True, "deviceId": row["id"]}
 
 
 @router.post("/pair/start")

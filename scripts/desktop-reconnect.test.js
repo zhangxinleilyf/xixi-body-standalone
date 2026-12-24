@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
-import { createConnectionSupervisor, retryableConnectionError } from '../desktop/reconnect.mjs';
+import { runInNewContext } from 'node:vm';
+import { canRetryBinding, createConnectionSupervisor, retryableConnectionError } from '../desktop/reconnect.mjs';
 
 const http = status => Object.assign(new Error('request failed'), {status});
 const waitFor = async condition => {
@@ -15,7 +16,7 @@ test('network timeout, NAS 503 and Codex failure retry; authorization and invali
   for(const error of [new TypeError('fetch failed'), new Error('Codex exited (code 1).'),http(429),http(503),http(409)])
     assert.equal(retryableConnectionError(error),true);
   for(const error of [http(401),http(403),http(404),http(422),new Error('请先登录 Codex。'),
-    new Error('本机 Codex 代理配置已变更，请重新检测。'),new Error('此 Codex 版本不能确认远程会话安全限制')])
+    new Error('本机 Codex 代理配置已变更，请重新检测。'),new Error('请先在 LoopBody 桌面版中登录账号。'),new Error('此 Codex 版本不能确认远程会话安全限制')])
     assert.equal(retryableConnectionError(error),false);
 });
 
@@ -53,15 +54,36 @@ test('authorization failure stops automatic recovery and explicit retry uses sam
   assert.equal(s.retryNow(),true);await waitFor(()=>!s.running);assert.deepEqual(fatal,[401,401]);assert.equal(attempts,2);
 });
 
-test('manual retry is only exposed by trusted embedded panel, not arbitrary hosted content',()=>{
+test('outer reconnect state only permits an existing eligible binding',()=>{
+  const base={phase:'offline',hasBinding:true};
+  assert.equal(canRetryBinding(base),true);
+  assert.equal(canRetryBinding({...base,phase:'reconnecting'}),true);
+  assert.equal(canRetryBinding({...base,phase:'error'}),true);
+  for(const phase of ['online','busy','starting','loading'])assert.equal(canRetryBinding({...base,phase}),false);
+  for(const flag of ['starting','detecting','stopping','requesting','quitting'])assert.equal(canRetryBinding({...base,[flag]:true}),false);
+  assert.equal(canRetryBinding({...base,hasBinding:false}),false);
+});
+
+test('manual retry only exposes a gesture-gated request with no arbitrary binding values',async()=>{
   const preload=readFileSync(new URL('../desktop/preload.cjs',import.meta.url),'utf8');
   const webBridge=readFileSync(new URL('../desktop/connector-preload.cjs',import.meta.url),'utf8');
   const panel=readFileSync(new URL('../desktop/panel.html',import.meta.url),'utf8');
   const main=readFileSync(new URL('../desktop/main.mjs',import.meta.url),'utf8');
   assert.match(preload,/reconnect: call\('reconnect'\)/);
-  assert.doesNotMatch(webBridge,/reconnect:/);
   assert.match(panel,/id="reconnect"[^>]*>手动重连/);
-  assert.match(main,/handle\('reconnect'/);
+  assert.match(main,/handle\('reconnect', \(\) => retryExistingBinding\(\)/);
+  assert.match(main,/event.sender !== bodyWindow\?\.webContents \|\| frame !== event.sender.mainFrame[\s\S]*?!isSiteUrl\(frame.url\)/);
+  assert.match(main,/if \(name === 'reconnect'\) return retryExistingBinding\(\)/);
   assert.match(main,/await reconnect\.stop\(\);\s*try \{ await saveAutoReconnect\(false\)/);
   assert.match(main,/heartbeatFailure = error;\s*turn\.abort\(\);\s*controller\.abort\(error\)/);
+  const invoked=[],gesture={isActive:false};let bridge;
+  runInNewContext(webBridge,{
+    require:()=>({contextBridge:{exposeInMainWorld:(_,value)=>{bridge=value;}},ipcRenderer:{invoke:(...args)=>{invoked.push(args);return Promise.resolve(true);}}}),
+    window:{addEventListener(){}},process:{isMainFrame:true,platform:'win32'},navigator:{userActivation:gesture},
+  });
+  await assert.rejects(bridge.reconnect(),/请点击手动重连按钮/);
+  assert.deepEqual(invoked,[]);
+  gesture.isActive=true;assert.equal(await bridge.reconnect({token:'untrusted',binary:'untrusted'}),true);
+  assert.deepEqual(invoked,[['connector:reconnect']]);
+  assert.equal(bridge.detect,undefined);assert.equal(bridge.start,undefined);
 });
