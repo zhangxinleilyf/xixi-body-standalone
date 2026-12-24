@@ -36,5 +36,15 @@ test('independent page, protected API, write/read, and deduplication',async(t)=>
  assert.equal((await post('workouts','w1',{title:'测试',exercises:[{name:'卧推',muscle:'胸',equipment:'杠铃',sets:[{weight:60,reps:5}]}]})).status,201);
  const work=await (await get('/api/plugins/xixi-body/workout?date='+day,{headers})).json();
  assert.equal(work.workout.workouts[0].exercises[0].sets[0].reps,5);
+ const w=work.workout.workouts[0], bench=w.exercises[0];
+ assert.ok(Number.isSafeInteger(bench.exercise_id));
+ assert.equal((await post('workouts','w2',{title:'测试',exercises:[{name:'回归测试独立动作',muscle:'背',equipment:'杠铃',sets:[{weight:30,reps:10}]}]})).status,201);
+ const path='/api/plugins/xixi-body/workouts/'+w.id+'/exercises/'+bench.exercise_id;
+ const removed=await get(path,{method:'DELETE',headers:{...headers,'Content-Type':'application/json'},body:'{}'});
+ assert.equal(removed.status,200);
+ const result=await removed.json();
+ assert.equal(result.deletedSets,1);
+ assert.deepEqual(result.day.workouts[0].exercises.map(x=>x.name),['回归测试独立动作']);
+ assert.equal((await get(path,{method:'DELETE',headers:{...headers,'Content-Type':'application/json'},body:'{}'})).status,404);
  assert.equal((await post('body','b1',{weight:65.8})).status,201);
 });

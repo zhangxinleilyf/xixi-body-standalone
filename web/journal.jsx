@@ -276,7 +276,13 @@ function Exercise({ ex, workout }) {
         <small>{[ex.muscle, ex.equipment, ex.met && 'MET ' + ex.met].filter(Boolean).join(' · ')}</small>
       </div>
       <div className="ex-volume"><b>{fmt(ex.volume)} kg</b><small>{ex.sets.length} 组{ex.burn ? ' · 约 ' + ex.burn + ' kcal' : ''}</small></div>
-      {!user.readOnly && <IconButton label={'为' + ex.name + '加一组'} icon={Plus} onClick={() => open('set', { workout, ex })}/>}
+      {!user.readOnly && <div className="exercise-actions">
+        <IconButton label={'为' + ex.name + '加一组'} icon={Plus} onClick={() => open('set', { workout, ex })}/>
+        {ex.exercise_id != null && <IconButton label={'删除动作 ' + ex.name} icon={Trash2} onClick={() => open('confirm', {
+          title: '删除这个训练动作？', text: '仅移除本次训练中的「' + ex.name + '」及其全部训练组（含热身组）。其他动作、训练和动作库不受影响。此操作无法撤销。',
+          action: () => request('/workouts/' + workout.id + '/exercises/' + ex.exercise_id, { method: 'DELETE', data: {} })
+        })}/>}
+      </div>}
     </div>
     <table className="set-table">
       <thead><tr><th>组</th><th>重量 (kg)</th><th>次数</th><th>RPE</th><th>e1RM</th>{!user.readOnly && <th>操作</th>}</tr></thead>

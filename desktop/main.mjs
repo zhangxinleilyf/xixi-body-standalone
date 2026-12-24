@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, nativeImage, safeStorage } from 'electron';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -6,7 +6,7 @@ import { readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desktopCodexAuth, desktopTurn, createDesktopRuntime } from '../scripts/desktop-codex-poc.mjs';
+import { desktopCodexAuth, desktopTurn, createDesktopRuntime, desktopGenerateExerciseImage, probeDesktopImageCapability } from '../scripts/desktop-codex-poc.mjs';
 import { draftRequest, shapeResult } from './schemas.mjs';
 import { listCodexCandidates } from './find-codex.mjs';
 
@@ -178,9 +178,14 @@ async function connect() {
     const warm = onStage => createDesktopRuntime(binary, { signal, home: auth.home, site, token, onStage });
     runtime = await warm(message => notify(message, 'starting'));
     if (signal.aborted) return;
+    let imageGenerationSupported = false;
+    // The probe does not consume image quota, and must not delay normal recording.
+    void probeDesktopImageCapability(binary, { signal, home: auth.home })
+      .then(value => { if (!signal.aborted) imageGenerationSupported = value.ready === true; })
+      .catch(() => {});
     while (!signal.aborted) {
       await browserApi('/connection/check', { deviceToken: token });
-      const { job } = await api(site, '/poll', {}, { token, signal });
+      const { job } = await api(site, '/poll', { imageGenerationSupported }, { token, signal });
       if (signal.aborted) return;
       if (phase === 'starting') notify('在线', 'online');
       if (job) {
@@ -194,7 +199,7 @@ async function connect() {
           awaitingHeartbeat = true;
           try {
             await browserApi('/connection/check', { deviceToken: token });
-            const state = await api(site, '/poll', { busy: true, jobId: job.id }, { token, signal: turnSignal });
+            const state = await api(site, '/poll', { busy: true, jobId: job.id, imageGenerationSupported }, { token, signal: turnSignal });
             if (state.cancelled) turn.abort();
           } catch {
             if (signal.aborted || turn.signal.aborted) return;
@@ -208,7 +213,22 @@ async function connect() {
           }
         }, 2000);
         try {
-          if (job.auto_save) {
+          if (job.kind === 'exercise_image_generation') {
+            if (!imageGenerationSupported || !job.imageGeneration?.name) throw new Error('当前 Codex 不支持动作生图。');
+            notify('Codex 正在生成动作示意图', 'busy');
+            const generated = await desktopGenerateExerciseImage(binary,
+              { ...job.imageGeneration, referenceImage: job.image || null },
+              { signal: turnSignal, home: auth.home });
+            let picture = nativeImage.createFromDataURL(generated.image);
+            if (picture.isEmpty()) throw new Error('Codex 未返回有效图片。');
+            const size = picture.getSize();
+            const scale = Math.min(1, 1200 / Math.max(size.width, size.height));
+            if (scale < 1) picture = picture.resize({ width: Math.round(size.width * scale),
+              height: Math.round(size.height * scale), quality: 'best' });
+            const jpeg = picture.toJPEG(85);
+            if (!jpeg.length || jpeg.length > 1_048_576) throw new Error('生成图片压缩后仍超过大小限制。');
+            result = { image: 'data:image/jpeg;base64,' + jpeg.toString('base64') };
+          } else if (job.auto_save) {
             let partial = '';
             let sequence = 0;
             let lastProgress = 0;
@@ -257,12 +277,20 @@ async function connect() {
             '本机 Codex 登录已失效', 'LoopBody MCP 连接检查失败',
           ].some(prefix => error.message.startsWith(prefix)) ? error.message
             : 'Codex 未能处理消息，请检查本机登录状态、额度与模型。';
-          result = { viaMcp: Boolean(job.auto_save), error: reason + ' 已写入的记录请先核对后再重试。' };
+          const imageReason = typeof error.message === 'string' && [
+            'Codex 生图额度不足', 'Codex 未返回真实生成的图片', 'Codex 生成图片无法验证',
+            '本机 Codex 版本不支持独立生图', '当前 Codex 不支持动作生图', '本机 Codex 登录已失效',
+          ].some(prefix=>error.message.startsWith(prefix)) ? error.message
+            : 'Codex 生图失败，请检查本机模型、登录状态和额度后重试。';
+          result = job.kind === 'exercise_image_generation'
+            ? { error: imageReason + ' 原图未修改。' }
+            : { viaMcp: Boolean(job.auto_save), error: reason + ' 已写入的记录请先核对后再重试。' };
         } finally {
           clearInterval(heartbeat);
         }
         if (!signal.aborted) {
-          if (!turn.signal.aborted) await api(site, '/results/' + encodeURIComponent(job.id), result, { token, signal });
+          const resultPath = job.kind === 'exercise_image_generation' ? '/exercise-images/results/' : '/results/';
+          if (!turn.signal.aborted) await api(site, resultPath + encodeURIComponent(job.id), result, { token, signal });
           if (!signal.aborted) notify('在线', 'online');
         }
       }

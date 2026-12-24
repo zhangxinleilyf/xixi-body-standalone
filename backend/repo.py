@@ -12,19 +12,11 @@ DATA = Path(__file__).resolve().parents[1] / "data"
 
 @transactional
 def seed_exercises(owner="master"):
-    with (DATA / "exercise.csv").open(encoding="utf-8", newline="") as source:
-        entries = list(csv.DictReader(source))
-    for row in entries:
-        name, alias, muscle, equipment = (row[key] or "" for key in ("name", "alias", "muscle", "equipment"))
-        execute("""INSERT INTO exercise(owner_id,name,alias,muscle,equipment,met,created_at)
-            VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
-            owner, name, alias, muscle, equipment, float(row["met"] or 5), now())
-        execute("""UPDATE exercise SET muscle=COALESCE(NULLIF(muscle,''),?),equipment=COALESCE(NULLIF(equipment,''),?),alias=CASE WHEN alias='' THEN ? ELSE alias END
-            WHERE owner_id=? AND name=? AND archived=0 AND (COALESCE(muscle,'')='' OR COALESCE(equipment,'')='')""", muscle, equipment, alias, owner, name)
-    from . import exercise_reference, exercise_merge
-    exercise_merge.merge_master_rows(owner)
-    exercise_reference.seed(owner)
-    return len(entries)
+    from .db import connection
+    from . import public_exercises
+    with connection() as conn:
+        public_exercises.seed(conn, owner)
+        return conn.execute("SELECT COUNT(*) AS n FROM public_exercise WHERE archived=0").fetchone()["n"]
 
 
 @transactional
@@ -227,6 +219,6 @@ from .nutrition import (
     macros_for, meal_split, range_totals, search_foods, to_grams, week_macros, week_summary,
 )
 from .workouts import (
-    add_set, delete_exercise, delete_workout, exercise_progress, fix_workout_set, list_exercises,
+    add_set, delete_exercise, delete_workout, delete_workout_exercise, exercise_progress, fix_workout_set, list_exercises,
     log_workout, part_volume, resolve_exercise, set_exercise_category, week_kpi, workout_day,
 )

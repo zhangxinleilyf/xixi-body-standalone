@@ -1,0 +1,9 @@
+.exercise-admin-footer { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; }
+.exercise-image-compare { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; }
+.exercise-image-compare section { display:grid; align-content:start; gap:6px; padding:10px; border:1px solid var(--line); border-radius:12px; min-width:0; }
+.exercise-image-compare section h3 { font-size:.9rem; margin:0; }
+.exercise-image-compare .thumb,.exercise-image-preview,.exercise-image-placeholder { width:100%; aspect-ratio:1; height:auto; object-fit:contain; border-radius:8px; }
+.exercise-image-preview { background:white; }
+.exercise-image-placeholder { display:flex; flex-direction:column; gap:10px; align-items:center; justify-content:center; background:var(--soft); color:var(--muted); font-size:.85rem; text-align:center; padding:8px; }
+.exercise-image-form textarea { resize:vertical; }
+@media (max-width:480px) { .exercise-image-compare { gap:6px; } .exercise-image-compare section { padding:6px; } .exercise-admin-footer { justify-content:stretch; } .exercise-admin-footer .btn { flex:1 1 auto; } }

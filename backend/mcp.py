@@ -94,6 +94,20 @@ class Workout(RecordInput):
     exercises: Annotated[list[Exercise], Field(min_length=1, max_length=30)]
 
 
+class WorkoutExerciseReplacement(Input):
+    sourceName: Annotated[NAME, Field(description="当前账号中的完整原动作名，精确匹配，不匹配别名或模糊变式")]
+    targetName: Annotated[NAME, Field(description="目标完整动作名")]
+    scope: Literal["all", "date_range"]
+    startDate: date | None = None
+    endDate: date | None = None
+    createTargetIfMissing: bool = False
+
+
+class WorkoutExerciseReplacementApply(WorkoutExerciseReplacement):
+    planToken: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$",
+        description="先调用 preview_workout_exercise_replacement 获取；该预览范围须经用户确认")]
+
+
 class BodyMetrics(RecordInput):
     weight: Annotated[float, Field(ge=20, le=500)] | None = None
     body_fat: Annotated[float, Field(ge=0, le=90)] | None = None
@@ -146,6 +160,8 @@ TOOLS = {
     "add_library_image": (LibraryImage, "image", "仅为缺图清单中的完整名称补一张图，不覆盖已有图。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
     "log_meal": (Meal, "meals", "追加用户确认吃过的食物。逐项填写实际份量的钠 sodium_mg（mg）和糖 sugar_g（g），按份量换算标签值，未知时省略。重试复用 requestId。"),
     "update_meal_nutrients": (MealNutrients, "nutrients", "先用 get_day 核对日期和食物记录 ID。按用户确认的总量补录或更正钠（mg）或糖（g），只替换传入项，不新增食物。"),
+    "preview_workout_exercise_replacement": (WorkoutExerciseReplacement, None, "只读预览本人历史训练动作替换。必须使用完整动作名称，明确 scope=all 全历史或 date_range 并填起止日期。返回影响组数、训练数、目标动作信息、planToken 与阻塞原因；若目标不存在且用户明确需要新建同参数动作，可设置 createTargetIfMissing=true。先向用户说明范围，不修改数据。"),
+    "replace_workout_exercise": (WorkoutExerciseReplacementApply, "workout_edit", "替换本人历史训练组的动作名称，不删除或重建训练组，保留原 ID、日期、重量、次数、RPE、备注和时长。必须先调用 preview_workout_exercise_replacement，并在用户已明确授权该范围后提交同样的参数及 planToken。精确匹配，不改其他动作或账号；参数或历史已变化时重新预览，不盲目重试。"),
     "log_workout": (Workout, "workouts", "追加已完成的训练。重量用千克，开始/结束时间用 Unix 毫秒；实际时长可提供 durationMinutes（分钟），优先按动作填写。"),
     "get_body_profile": (Input, None, "查询本人的身高、性别、出生日期、活动量、训练目标和目标体重。"),
     "update_body_profile": (ProfileUpdate, "profile", "只更新用户明确指定的档案字段。身高 cm，目标体重 kg，出生日期 YYYY-MM-DD，cut 减脂、maintain 维持、bulk 增肌。实测体重用 log_body_metrics。"),
@@ -175,7 +191,7 @@ def tool_list(scopes):
         {
             "name": name, "description": description, "inputSchema": model.model_json_schema(),
             "annotations": {
-                "readOnlyHint": kind is None, "destructiveHint": kind in ("profile", "nutrients"),
+                "readOnlyHint": kind is None, "destructiveHint": kind in ("profile", "nutrients", "workout_edit"),
                 "openWorldHint": False, **({"idempotentHint": True} if kind else {}),
             },
         }
@@ -217,6 +233,10 @@ def tool_service(owner, name, kind, data):
         if not updated:
             raise HTTPException(404, "未找到当天的食物记录，请用 get_day 核对")
         return {"ok": True, "entryId": updated["id"], **{key: updated[key] for key in values}}
+    if name in ("preview_workout_exercise_replacement", "replace_workout_exercise"):
+        from . import workout_edit
+        action = workout_edit.replace if kind else workout_edit.preview
+        return action(owner, data)
     if name in ("add_food", "add_exercise"):
         from .catalog import add
         return add(owner, "food" if name == "add_food" else "exercise", data)
@@ -271,6 +291,8 @@ def run_tool(owner, scopes, params):
     except HTTPException as error:
         return reply_error(str(error.detail))
     except Exception:
+        if params["name"] in ("preview_workout_exercise_replacement", "replace_workout_exercise"):
+            return reply_error("历史训练动作操作异常，请重新预览并核对实际记录，不要盲目重试")
         if kind == "profile" or params["name"] == "get_body_profile":
             return reply_error("档案操作异常，请核对个人资料")
         if params["name"] in ("add_food", "add_exercise"):

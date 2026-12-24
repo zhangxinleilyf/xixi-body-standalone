@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Dumbbell, NotebookPen, Plus, Gauge, Search, Utensils } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Dumbbell, NotebookPen, Plus, Gauge, Search, Utensils, Pencil, Archive, ImagePlus } from 'lucide-react';
 import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useData, weekday } from './api';
 import { Button, Empty, Field, FormModal, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
 import { Kpi } from './journal';
@@ -7,6 +7,7 @@ import { CatalogForm, MuscleSelect } from './catalog-form';
 import { MuscleDistribution, ExerciseMuscleMap } from './muscle-distribution';
 import { ExerciseLibraryLayout } from './exercise-library-layout';
 import { ExerciseHistoryTabs } from './exercise-history';
+import { AdminExerciseForm, ArchiveExerciseForm, ExerciseImageGeneration, PublicExerciseImageUpload } from './exercise-admin';
 
 const colors = ['var(--accent)','#87c3e5','#ffcb70','#84d3b0','#b6a5ed','#ec93a4','#ded5aa','#91a0ad'];
 const signed = value => (value > 0 ? '+' : '') + fmt(value);
@@ -390,20 +391,35 @@ function ExerciseReference({exercise}) {
 export function Library() {
   const { user, open, go } = useApp();
   const [adding, setAdding] = useState(false);
-  const state = useData('/exercises');
+  const canAdmin = user.role === 'admin' && !user.readOnly;
+  const [catalogScope,setCatalogScope] = useState('public');
+  const adminMode = canAdmin && catalogScope === 'public';
+  const state = useData(adminMode ? '/api/admin/exercises' : '/exercises');
   const [focusName, setFocusName] = useState('');
   const [current, setCurrent] = useState(null);
   const [editingMuscles, setEditingMuscles] = useState(false);
+  const [adminAction,setAdminAction] = useState(null);
   const exercises = state.data?.exercises || [];
   return <>
-    <Heading title="动作库" description="按肌群和器械查找动作，查看示范及训练数据。"/>
-    {adding && !user.readOnly && <CatalogForm library="exercise" onClose={() => setAdding(false)}
+    <Heading title="动作库" description={adminMode?'按肌群和器械查找动作。管理员可维护全用户共享的公共动作和配图。':'按肌群和器械查找动作，查看示范及训练数据。'}>
+      {canAdmin && <Segments label="动作库范围" options={{public:'公共动作库',personal:'我的动作库'}} selected={catalogScope}
+        onChange={scope=>{setAdding(false);setCurrent(null);setAdminAction(null);setEditingMuscles(false);setFocusName('');setCatalogScope(scope);}}/>}
+    </Heading>
+    {adding && !user.readOnly && <CatalogForm library="exercise" adminMode={adminMode} onClose={() => setAdding(false)}
       onSaved={setFocusName}/>}
     <Load state={state}>{() => <ExerciseLibraryLayout exercises={exercises} onSelect={setCurrent}
       onAdd={() => setAdding(true)} readOnly={user.readOnly} focusName={focusName}/>}</Load>
     {current && editingMuscles && !user.readOnly && <MuscleEditForm exercise={current} onClose={() => setEditingMuscles(false)}
       onSaved={exercise => { setCurrent(exercise); setEditingMuscles(false); }}/>}
-    {current && !editingMuscles && <Modal title={current.name} onClose={() => setCurrent(null)}>
+    {current && adminMode && adminAction === 'edit' && <AdminExerciseForm exercise={current}
+      onClose={()=>setAdminAction(null)} onSaved={item=>{setCurrent(item);setFocusName(item.name);}}/>}
+    {current && adminMode && adminAction === 'archive' && <ArchiveExerciseForm exercise={current}
+      onClose={()=>setAdminAction(null)} onArchived={()=>{setCurrent(null);setAdminAction(null);}}/>}
+    {current && adminMode && adminAction === 'image' && <ExerciseImageGeneration exercise={current}
+      onClose={()=>setAdminAction(null)} onPublished={()=>{setFocusName(current.name);setAdminAction(null);setCurrent(null);}}/>}
+    {current && adminMode && adminAction === 'upload' && <PublicExerciseImageUpload exercise={current}
+      onClose={()=>setAdminAction(null)} onPublished={()=>{setFocusName(current.name);setAdminAction(null);setCurrent(null);}}/>}
+    {current && !editingMuscles && !adminAction && <Modal title={current.name} onClose={() => setCurrent(null)}>
       <ExerciseHistoryTabs key={current.name} exercise={current} onNavigate={date => { setCurrent(null); go('training', date); }}>
       <div className="exercise-detail">
         <Thumb src={current.image} alt={current.name + '动作示范'} icon={Dumbbell}/>
@@ -413,7 +429,14 @@ export function Library() {
         <ExerciseReference exercise={current}/>
         <p className="hint">MET 为代谢当量；缺失时采用系统默认估算，非该动作的实测值。</p>
       </div>
-      {!user.readOnly && <footer><Button kind="secondary" onClick={() => setEditingMuscles(true)}>编辑肌群</Button><Button icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
+      {adminMode && current.locked && <p className="hint">已有用户训练数据关联（{current.historySets || 0} 组）；动作名称和属性已锁定，不可归档，但仍可替换公共配图。</p>}
+      {!user.readOnly && <footer className={adminMode?'exercise-admin-footer':''}>
+        {adminMode ? <><Button icon={Pencil} kind="secondary" disabled={current.locked} onClick={()=>setAdminAction('edit')}>编辑动作</Button>
+          <Button icon={ImagePlus} kind="secondary" onClick={()=>setAdminAction('image')}>AI 生图</Button>
+          <Button kind="secondary" onClick={()=>setAdminAction('upload')}>上传图片/动图</Button>
+          <Button icon={Archive} kind="ghost" disabled={current.locked} onClick={()=>setAdminAction('archive')}>归档动作</Button></> :
+          !current.public_exercise_id && <Button kind="secondary" onClick={() => setEditingMuscles(true)}>编辑肌群</Button>}
+        <Button icon={Plus} onClick={() => { open('training', { exercise: current }); setCurrent(null); }}>用此动作记录训练</Button></footer>}
       </ExerciseHistoryTabs>
     </Modal>}
   </>;

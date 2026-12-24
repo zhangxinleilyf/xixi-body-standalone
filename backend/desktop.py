@@ -45,7 +45,7 @@ def expire(db, device_id):
         """UPDATE desktop_message SET status='error', image=NULL, error='电脑连接超时，请重新发送'
            WHERE device_id=%s AND (
              (status='pending' AND created_at < now() - interval '20 seconds') OR
-             (status='running' AND started_at < now() - interval '3 minutes')
+             (status='running' AND started_at < now() - CASE WHEN kind='exercise_image_generation' THEN interval '8 minutes' ELSE interval '3 minutes' END)
            ) RETURNING id""", (device_id,),
     ).fetchall()
     for row in expired:
@@ -55,6 +55,14 @@ def expire(db, device_id):
            WHERE device_id=%s AND kind='image' AND status='draft'
            AND created_at < now() - interval '24 hours'""", (device_id,),
     )
+
+
+    db.execute("""UPDATE desktop_message SET status='error',error='生图预览已过期'
+                  WHERE device_id=%s AND kind='exercise_image_generation' AND status='draft'
+                  AND created_at < now() - interval '24 hours'""",(device_id,))
+    db.execute("""UPDATE exercise_image_job j SET output_jpeg=NULL FROM desktop_message m
+                  WHERE m.id=j.job_id AND m.device_id=%s AND m.status='error'
+                    AND j.published_at IS NULL AND j.output_jpeg IS NOT NULL""",(device_id,))
 
 
 def device(db, request):
@@ -102,7 +110,7 @@ def connect_device(body: dict, request: Request, user=Depends(require_user)):
         if row:
             device_id = row["id"]
             desktop_progress.clear_device(device_id)
-            db.execute("UPDATE desktop_device SET name=%s,token_hash=%s,session_token_hash=%s,seen_at=NULL WHERE id=%s",
+            db.execute("UPDATE desktop_device SET name=%s,token_hash=%s,session_token_hash=%s,seen_at=NULL,image_generation_supported=FALSE WHERE id=%s",
                        (name.strip(), digest(token), session_hash, device_id))
             db.execute("""UPDATE desktop_message SET status='error',image=NULL,error='电脑重新连接'
                           WHERE device_id=%s AND status IN ('pending','running')""", (device_id,))
@@ -216,7 +224,7 @@ def state(user=Depends(require_user)):
     owner = user["owner_id"]
     with connection() as db:
         devices = db.execute(
-            """SELECT d.id,d.name,COALESCE(d.seen_at > now() - interval '20 seconds', FALSE) AND (
+            """SELECT d.id,d.name,d.image_generation_supported AS "imageGenerationSupported",COALESCE(d.seen_at > now() - interval '20 seconds', FALSE) AND (
                  d.session_token_hash IS NULL OR EXISTS (SELECT 1 FROM standalone_session s
                    WHERE s.token_hash=d.session_token_hash AND s.owner_id=d.owner_id
                      AND s.expires_at>%s AND s.read_only=0)) AS online
@@ -226,7 +234,7 @@ def state(user=Depends(require_user)):
             expire(db, row["id"])
         messages = db.execute(
             """SELECT id,device_id,auto_save,kind,date,text,status,reply,error,draft,receipt
-               FROM desktop_message WHERE owner_id=%s ORDER BY created_at DESC,id DESC LIMIT 50""",
+               FROM desktop_message WHERE owner_id=%s AND kind<>'exercise_image_generation' ORDER BY created_at DESC,id DESC LIMIT 50""",
             (owner,),
         ).fetchall()
     for message in messages:
@@ -352,7 +360,9 @@ def poll(request: Request, body: dict | None = None):
     with connection() as db:
         row = device(db, request)
         device_id = row["id"]
-        db.execute("UPDATE desktop_device SET seen_at=now() WHERE id=%s", (device_id,))
+        image_generation_supported = bool(body and body.get("imageGenerationSupported") is True)
+        db.execute("UPDATE desktop_device SET seen_at=now(),image_generation_supported=%s WHERE id=%s",
+                   (image_generation_supported,device_id))
         expire(db, device_id)
         if body and body.get("busy") is True:
             if isinstance(body.get("jobId"), str):
@@ -364,12 +374,23 @@ def poll(request: Request, body: dict | None = None):
             return {"job": None}
         job = db.execute(
             """SELECT id,kind,date,text,image,auto_save FROM desktop_message WHERE device_id=%s AND status='pending'
-               ORDER BY created_at LIMIT 1 FOR UPDATE""", (device_id,),
+               AND (kind<>'exercise_image_generation' OR %s)
+               ORDER BY created_at LIMIT 1 FOR UPDATE""", (device_id,image_generation_supported),
         ).fetchone()
         if job:
+            if job["kind"] == "exercise_image_generation":
+                params = db.execute("SELECT exercise_name AS name,description FROM exercise_image_job WHERE job_id=%s",
+                                    (job["id"],)).fetchone()
+                if not params:
+                    db.execute("UPDATE desktop_message SET status='error',image=NULL,error='生图任务信息缺失' WHERE id=%s",(job["id"],))
+                    return {"job":None}
+                job["imageGeneration"] = dict(params)
+                job["history"] = []
+                db.execute("UPDATE desktop_message SET status='running',started_at=now(),image=NULL WHERE id=%s",(job["id"],))
+                return {"job":job}
             job["history"] = list(reversed(db.execute(
                 """SELECT text,reply,kind,date,receipt IS NOT NULL AS saved FROM desktop_message
-                   WHERE owner_id=%s AND id<>%s AND status='done'
+                   WHERE owner_id=%s AND id<>%s AND status='done' AND kind<>'exercise_image_generation'
                    ORDER BY created_at DESC,id DESC LIMIT 6""",
                 (row["owner_id"], job["id"]),
             ).fetchall()))
@@ -382,7 +403,7 @@ def poll(request: Request, body: dict | None = None):
 def offline(request: Request):
     with connection() as db:
         device_id = device(db, request)["id"]
-        db.execute("UPDATE desktop_device SET seen_at=NULL WHERE id=%s", (device_id,))
+        db.execute("UPDATE desktop_device SET seen_at=NULL,image_generation_supported=FALSE WHERE id=%s", (device_id,))
         desktop_progress.clear_device(device_id)
         db.execute(
             """UPDATE desktop_message SET status='error',image=NULL,error='电脑已离线'
@@ -471,6 +492,8 @@ def result(job_id: str, body: dict, request: Request):
         ).fetchone()
         if not job:
             raise HTTPException(409, "记录已结束")
+        if job["kind"] == "exercise_image_generation":
+            raise HTTPException(409, "请使用专用生图结果接口")
         if job["status"] == "cancelled":
             return {"ok": True, "cancelled": True, "receipt": None}
         if job["auto_save"] and job["status"] == "done":
@@ -599,6 +622,8 @@ def desktop_mcp_call(request, params):
         result = mcp.run_tool(row["owner_id"], {"read", "write"}, {"name": name, "arguments": args})
         if definition[1] and not result.get("isError"):
             value = result.get("structuredContent", {})
+            if name == "replace_workout_exercise" and not value.get("changed"):
+                return result
             if name in ("add_library_image", "add_food", "add_exercise") and not value.get("added"):
                 return result
             receipt = job["receipt"] or {"kind": definition[1], "date": value.get("date") or job["date"], "tools": []}

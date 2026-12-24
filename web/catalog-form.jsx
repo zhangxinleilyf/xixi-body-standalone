@@ -21,9 +21,10 @@ export function MuscleSelect({ title, selected, excluded, onChange }) {
   </fieldset>;
 }
 
-export function CatalogForm({ library, onClose, onSaved }) {
+export function CatalogForm({ library, onClose, onSaved, adminMode = false }) {
   const food = library === 'food';
   const [muscle, setMuscle] = useState('胸');
+  const optionalPrimary = muscle === '有氧' || adminMode && ['拉伸','颈部'].includes(muscle);
   const [primary, setPrimary] = useState([]);
   const [secondary, setSecondary] = useState([]);
   const attempt = useRef({});
@@ -43,7 +44,7 @@ export function CatalogForm({ library, onClose, onSaved }) {
       if (fields.source.trim()) data.source = fields.source.trim();
     } else {
       if (!fields.equipment.trim()) throw new Error('请填写器械或自重');
-      if (!primary.length && muscle !== '有氧') throw new Error('请至少选择一个主肌群');
+      if (!primary.length && !optionalPrimary) throw new Error('请至少选择一个主肌群');
       if (!primary.length && secondary.length) throw new Error('有辅助肌群时请同时选择主肌群');
       Object.assign(data, { muscle, equipment: fields.equipment.trim(),
         primary_muscles: primary, secondary_muscles: secondary });
@@ -53,7 +54,7 @@ export function CatalogForm({ library, onClose, onSaved }) {
     if (fingerprint !== attempt.current.fingerprint) {
       attempt.current = { fingerprint, requestId: crypto.randomUUID() };
     }
-    const response = await request(food ? '/food-library' : '/exercises', {
+    const response = await request(food ? '/food-library' : adminMode ? '/api/admin/exercises' : '/exercises', {
       method: 'POST', data: { ...data, requestId: attempt.current.requestId }
     });
     onSaved(response.item.name);
@@ -62,7 +63,7 @@ export function CatalogForm({ library, onClose, onSaved }) {
   }
 
   return <FormModal title={food ? '新增食物' : '新增动作'} submit="添加到资料库" onClose={onClose} onSave={save}>
-    <p className="hint">仅添加到当前账号的资料库，不会新增今日记录。配图可稍后补充。</p>
+    <p className="hint">{adminMode && !food ? '新增全体用户共享的公共动作，不会新增今日训练。配图可稍后补充。' : '仅添加到当前账号的资料库，不会新增今日记录。配图可稍后补充。'}</p>
     <Field label="名称"><input name="name" maxLength={120} required data-focus placeholder={food ? '例如：圣女果' : '例如：单臂绳索下拉'}/></Field>
     <Field label="别名" hint="选填"><input name="alias" maxLength={240} placeholder="多个别名用逗号分隔"/></Field>
     {food ? <>
@@ -76,10 +77,10 @@ export function CatalogForm({ library, onClose, onSaved }) {
       <Field label="营养来源" hint="选填"><input name="source" maxLength={120} placeholder="例如：食品包装营养标签"/></Field>
     </> : <>
       <Field label="训练部位"><select name="muscle" value={muscle} onChange={event => setMuscle(event.target.value)}>
-        {categories.map(category => <option key={category}>{category}</option>)}
+        {(adminMode ? [...categories,'拉伸','颈部'] : categories).map(category => <option key={category}>{category}</option>)}
       </select></Field>
       <Field label="器械"><input name="equipment" required maxLength={40} placeholder="例如：自重、哑铃、绳索"/></Field>
-      <MuscleSelect title={muscle === '有氧' ? '主肌群（选填）' : '主肌群（至少一项）'}
+      <MuscleSelect title={optionalPrimary ? '主肌群（选填）' : '主肌群（至少一项）'}
         selected={primary} excluded={secondary} onChange={setPrimary}/>
       <MuscleSelect title="辅助肌群（选填）" selected={secondary} excluded={primary} onChange={setSecondary}/>
       <NumberField name="met" label="MET" hint="选填" min="1" max="25" step="any" placeholder="未知时留空"/>

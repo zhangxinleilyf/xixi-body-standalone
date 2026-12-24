@@ -76,6 +76,25 @@ class McpIntegration(unittest.TestCase):
             day = tool(read['token'], 'get_day', {'date': args['date']})['structuredContent']
             item = next(row for row in day['meals']['snack']['items'] if row['id'] == receipt['entryId'])
             self.assertEqual((item['sodium_mg'], item['sugar_g'], item['kcal']), (105, 6.2, 108))
+            # Actual authenticated HTTP MCP path: preview with read scope, then apply with write scope.
+            source_name, target_name = '测试站姿侧平举', '测试侧平举'
+            workout = {'date':args['date'], 'requestId':uuid4().hex, 'title':'测试历史替换',
+                       'exercises':[{'name':source_name,'muscle':'肩','equipment':'哑铃',
+                                     'sets':[{'weight':15,'reps':10,'rpe':8}]},
+                                    {'name':target_name,'muscle':'肩','equipment':'哑铃',
+                                     'sets':[{'weight':10,'reps':12}]}]}
+            self.assertTrue(tool(writer,'log_workout',workout)['structuredContent']['ok'])
+            replacement = {'sourceName':source_name,'targetName':target_name,'scope':'all'}
+            preview = tool(read['token'],'preview_workout_exercise_replacement',replacement)['structuredContent']
+            self.assertEqual(preview['matchedSets'],1)
+            self.assertTrue(preview['canApply'])
+            patch_exercise = {**replacement,'planToken':preview['planToken']}
+            self.assertTrue(tool(read['token'],'replace_workout_exercise',patch_exercise)['isError'])
+            result = tool(writer,'replace_workout_exercise',patch_exercise)['structuredContent']
+            self.assertEqual(result['movedSets'],1)
+            self.assertEqual(tool(read['token'],'preview_workout_exercise_replacement',replacement)
+                             ['structuredContent']['matchedSets'],0)
+            self.assertFalse(tool(writer,'replace_workout_exercise',patch_exercise)['structuredContent']['changed'])
             other_id=str(uuid4())
             with db.connection() as conn:
                 conn.execute("INSERT INTO standalone_user(owner_id,username,display_name,password_hash,role,created_at) VALUES (%s,%s,'other','disabled','member',0)",(other_id,other_id))

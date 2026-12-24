@@ -257,6 +257,33 @@ class DesktopIntegration(unittest.TestCase):
                                  (owners[0], food["name"])).fetchone()["n"], 1)
                 self.assertEqual(conn.execute("SELECT count(*) n FROM meal_entry WHERE owner_id=%s AND food_name=%s",
                                  (owners[0], food["name"])).fetchone()["n"], 0)
+            # Historical workout replacement is a separate real-write receipt, not a new training.
+            from backend import repo
+            repo.log_workout(owners[0], {"date": date, "title": "历史替换测试", "exercises": [
+                {"name":"旧动作测试","muscle":"肩","equipment":"哑铃","sets":[{"weight":15,"reps":10}]},
+                {"name":"新动作测试","muscle":"肩","equipment":"哑铃","sets":[{"weight":10,"reps":10}]}]})
+            rename_body = {**body, "text":"把历史旧动作测试改成新动作测试"}
+            rename_job = post("/messages", rename_body, headers[0])
+            self.assertEqual(post("/poll", {}, bearer)["job"]["id"], rename_job["id"])
+            replacement = {"sourceName":"旧动作测试","targetName":"新动作测试","scope":"all"}
+            preview = tool("preview_workout_exercise_replacement", replacement,
+                           job_id=rename_job["id"])["structuredContent"]
+            self.assertEqual(preview["matchedSets"],1)
+            with db.connection() as conn:
+                self.assertIsNone(conn.execute("SELECT receipt FROM desktop_message WHERE id=%s",
+                                               (rename_job["id"],)).fetchone()["receipt"])
+            result = tool("replace_workout_exercise", {**replacement,"planToken":preview["planToken"]},
+                          job_id=rename_job["id"])["structuredContent"]
+            self.assertEqual(result["movedSets"],1)
+            saved = post("/results/" + rename_job["id"], {"viaMcp":True,"reply":"已更换历史动作"}, bearer)
+            self.assertEqual(saved["receipt"]["kind"],"workout_edit")
+            self.assertEqual(saved["receipt"]["tools"],["replace_workout_exercise"])
+            retry_job = post("/messages", rename_body, headers[0])
+            self.assertEqual(post("/poll", {}, bearer)["job"]["id"], retry_job["id"])
+            self.assertFalse(tool("replace_workout_exercise", {**replacement,"planToken":preview["planToken"]},
+                                 job_id=retry_job["id"])["structuredContent"]["changed"])
+            saved = post("/results/" + retry_job["id"], {"viaMcp":True,"reply":"没有待修改的组"}, bearer)
+            self.assertIsNone(saved["receipt"])
             # Cancelling before any write must block late MCP calls.
             next_job = post("/messages", body, headers[0])
             post("/poll", {}, bearer)

@@ -148,6 +148,8 @@
 .exercise-head .thumb { width: 58px; height: 58px; }
 .exercise-head .tag { vertical-align: middle; }
 .ex-volume { text-align: right; flex-shrink: 0; }
+.exercise-actions { display: flex; align-items: center; flex-shrink: 0; gap: 4px; }
+.exercise-head .grow { min-width: 0; }
 .set-table { margin-top: 16px; width: 100%; border-spacing: 0; text-align: center; font-size: 14px; }
 .set-table th { color: var(--muted); font-weight: 550; background: var(--paper); font-size: 13px; padding: 8px 5px; }
 .set-table th:first-child { border-radius: 9px 0 0 9px; }

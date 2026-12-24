@@ -28,6 +28,10 @@ def resolve_exercise(owner, name, muscle="", equipment="", met=None):
         merged = one("SELECT * FROM exercise WHERE owner_id=? AND id=? AND archived=0", owner, exact["merged_into_id"])
         if merged:
             return merged
+    if exact and exact.get("archived"):
+        raise HTTPException(409, "该动作已归档，请选择其他动作")
+    if exact and exact.get("public_exercise_id"):
+        return exact
     if not exact:
         candidates = exact_catalog_candidates(
             rows("SELECT * FROM exercise WHERE owner_id=? AND archived=0", owner), name)
@@ -53,6 +57,8 @@ def set_exercise_category(owner, data):
     exercise = resolve_exercise(owner, data.get("name"), muscle, equipment, met)
     if not exercise:
         return {"ok": False, "error": "动作名空着"}
+    if exercise.get("public_exercise_id"):
+        raise HTTPException(409, "公共动作不能通过个人接口修改")
     next_alias = "、".join(filter(None, (exercise["alias"], alias)))
     updated = one("""UPDATE exercise SET muscle=COALESCE(?,muscle), equipment=COALESCE(?,equipment),
         met=COALESCE(?,met), alias=? WHERE id=? RETURNING name,muscle,equipment,met""",
@@ -74,6 +80,7 @@ def _insert_sets(owner, workout, exercise, sets, date, extra_minutes=None):
 
 @transactional
 def log_workout(owner, data):
+    execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(?,0))", "public-exercise-catalogue")
     day, title = data.get("date") or local_date(), data.get("title", "")
     execute("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", owner + "/" + day)
     workout = one("""SELECT id FROM workout WHERE owner_id=? AND local_date=? AND title=?
@@ -170,7 +177,7 @@ def _workout_batches(owner, start, end):
         return []
     groups = {session["id"]: [] for session in sessions}
     for item in rows("""SELECT s.workout_id,s.id,s.set_index,s.weight_kg,s.bodyweight_kg,s.reps,s.rpe,
-            s.is_warmup,s.note,s.extra_minutes,e.name,e.muscle,e.equipment,e.met
+            s.is_warmup,s.note,s.extra_minutes,s.exercise_id,e.name,e.muscle,e.equipment,e.met,e.public_exercise_id
             FROM workout_set s JOIN exercise e ON e.id=s.exercise_id
             WHERE s.workout_id=ANY(?) AND s.is_warmup=0 ORDER BY s.id""", list(groups)):
         groups[item.pop("workout_id")].append(item)
@@ -196,7 +203,7 @@ def workout_day(owner, date):
             item.pop("note")
             item.pop("extra_minutes")
             exercise = grouped.setdefault(item["name"], {
-                **{key: item[key] for key in ("name", "muscle", "equipment", "met")},
+                **{key: item[key] for key in ("exercise_id", "name", "muscle", "equipment", "met", "public_exercise_id")},
                 "sets": [], "volume": 0, "e1rm": 0,
             })
             effective = round1(_weight(item))
@@ -224,7 +231,7 @@ def workout_day(owner, date):
 def list_exercises(owner, query=""):
     search = str(query).strip()
     like = f"%{search}%"
-    return rows("""SELECT name,alias,muscle,equipment,met,primary_muscles,secondary_muscles,reference_id FROM exercise WHERE owner_id=?
+    return rows("""SELECT name,alias,muscle,equipment,met,primary_muscles,secondary_muscles,reference_id,public_exercise_id FROM exercise WHERE owner_id=?
         AND COALESCE(archived,0)=0 AND (?='' OR name LIKE ? OR alias LIKE ?) ORDER BY reference_imported,muscle,name""",
                 owner, search, like, like)
 
@@ -321,6 +328,7 @@ def fix_workout_set(owner, data):
 
 @transactional
 def add_set(owner, data):
+    execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(?,0))", "public-exercise-catalogue")
     workout = one("SELECT id,local_date FROM workout WHERE id=? AND owner_id=? FOR UPDATE",
                   data.get("workoutId"), owner)
     if not workout:
@@ -330,6 +338,23 @@ def add_set(owner, data):
         return {"ok": False, "error": "动作名空着"}
     _insert_sets(owner, workout["id"], exercise, [data], workout["local_date"], extra_minutes=0)
     return {"ok": True, "day": workout_day(owner, workout["local_date"])}
+
+
+@transactional
+def delete_workout_exercise(owner, workout_id, exercise_id):
+    """Delete this exact exercise's logged sets, not the catalog item or session."""
+    execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(?,0))", "public-exercise-catalogue")
+    workout = one("SELECT id,local_date FROM workout WHERE id=? AND owner_id=? FOR UPDATE", workout_id, owner)
+    if not workout:
+        return {"ok": False, "error": "没有这次训练"}
+    exercise = one("SELECT id FROM exercise WHERE id=? AND owner_id=?", exercise_id, owner)
+    if not exercise:
+        return {"ok": False, "error": "本次训练没有这个动作"}
+    deleted = rows("""DELETE FROM workout_set WHERE workout_id=? AND exercise_id=? RETURNING id""", workout_id, exercise_id)
+    if not deleted:
+        return {"ok": False, "error": "本次训练没有这个动作"}
+    execute("DELETE FROM pr_event WHERE owner_id=? AND set_id=ANY(?)", owner, [item["id"] for item in deleted])
+    return {"ok": True, "deletedSets": len(deleted), "day": workout_day(owner, workout["local_date"])}
 
 
 @transactional
@@ -346,6 +371,8 @@ def delete_exercise(owner, name):
     exercise = one("SELECT * FROM exercise WHERE owner_id=? AND name=?", owner, name)
     if not exercise:
         return {"ok": False, "error": "没有这个动作"}
+    if exercise.get("public_exercise_id"):
+        raise HTTPException(409, "公共动作不能通过个人接口删除")
     used = one("SELECT COUNT(*) AS n FROM workout_set WHERE exercise_id=?", exercise["id"])["n"]
     if used:
         execute("UPDATE exercise SET archived=1 WHERE id=?", exercise["id"])

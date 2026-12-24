@@ -233,6 +233,8 @@ def update_annotations(owner, name, primary, secondary=None):
                            WHERE owner_id=%s AND name=%s AND archived=0 FOR UPDATE""", (owner, name)).fetchone()
         if not row:
             return None
+        if row.get("public_exercise_id"):
+            raise ValueError("公共动作肌群由管理员维护")
         if not is_cardio(row) and not selected[0]:
             raise ValueError("非有氧动作至少选择一个主要训练肌群")
         row = db.execute("""UPDATE exercise SET primary_muscles=%s::jsonb, secondary_muscles=%s::jsonb

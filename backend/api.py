@@ -86,9 +86,22 @@ def food_key(name):
 
 def image_index(owner, kind):
     with connection() as db:
-        rows = db.execute("SELECT item_key,id FROM library_image WHERE owner_id=%s AND kind=%s",
+        rows = db.execute("SELECT item_key,id,created_at FROM library_image WHERE owner_id=%s AND kind=%s",
                           (owner, kind)).fetchall()
-    return {row["item_key"]: f"/ui/library-image/{row['id']}" for row in rows}
+    return {row["item_key"]: f"/ui/library-image/{row['id']}" + (f"?v={int(row['created_at'].timestamp()*1000)}" if kind=="exercise" else "") for row in rows}
+
+
+def public_exercise_image_index():
+    with connection() as db:
+        rows = db.execute("SELECT public_exercise_id,updated_at FROM public_exercise_image").fetchall()
+    return {row["public_exercise_id"]: f"/ui/public-exercise-image/{row['public_exercise_id']}?v={int(row['updated_at'].timestamp()*1000)}"
+            for row in rows}
+
+
+def public_exercise_static_index():
+    with connection() as db:
+        rows=db.execute("SELECT id,image_name,name FROM public_exercise").fetchall()
+    return {row["id"]: exercise_image(row["image_name"] or row["name"]) for row in rows}
 
 
 def food_rows(owner):
@@ -110,7 +123,10 @@ def food_rows(owner):
 
 def exercise_rows(owner, term=""):
     images = image_index(owner, "exercise")
-    return [{**muscle_groups.add_annotations(row), "image": exercise_image(row["name"]) or images.get(row["name"])}
+    public = public_exercise_image_index()
+    fallback = public_exercise_static_index()
+    return [{**muscle_groups.add_annotations(row), "image": public.get(row.get("public_exercise_id"))
+             or images.get(row["name"]) or fallback.get(row.get("public_exercise_id")) or exercise_image(row["name"])}
             for row in repo.list_exercises(owner, term)]
 
 
@@ -175,9 +191,12 @@ def panel_reads(endpoint, owner, date, query):
     if endpoint == "workout":
         day = repo.workout_day(owner, date)
         images = image_index(owner, "exercise")
+        public = public_exercise_image_index()
+        fallback = public_exercise_static_index()
         for training in day["workouts"]:
             for exercise in training["exercises"]:
-                exercise["image"] = exercise_image(exercise["name"]) or images.get(exercise["name"])
+                exercise["image"] = public.get(exercise.get("public_exercise_id")) or images.get(exercise["name"]) \
+                    or fallback.get(exercise.get("public_exercise_id")) or exercise_image(exercise["name"])
         return {"workout": day}
     if endpoint == "week":
         return {"week": repo.week_summary(owner, date)}
@@ -254,6 +273,16 @@ def library_image(image_id: int, user=Depends(require_user)):
     if not row:
         raise HTTPException(404, "没有这张图")
     return Response(bytes(row["jpeg"]), media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+@router.get(PANEL + "/ui/public-exercise-image/{exercise_id}")
+def public_exercise_image(exercise_id: int,user=Depends(require_user)):
+    with connection() as db:
+        row=db.execute("SELECT image_bytes,media_type FROM public_exercise_image WHERE public_exercise_id=%s",
+                       (exercise_id,)).fetchone()
+    if not row:
+        raise HTTPException(404,"没有这张公共配图")
+    return Response(bytes(row["image_bytes"]),media_type=row["media_type"],headers={"Cache-Control":"private, no-store"})
 
 
 @router.get(PANEL + "/ui/img/{name:path}")
@@ -388,6 +417,12 @@ def panel_write(request: Request, endpoint: str, body: dict | None = None, user=
         return reply({"ok": True, "id": identifier}, 201)
     if endpoint == "body" and method == "DELETE":
         return change_result(repo.delete_body(owner, date))
+    match = re.fullmatch(r"workouts/(\d+)/exercises/(\d+)", endpoint)
+    if match and method == "DELETE":
+        workout_id, exercise_id = map(int, match.groups())
+        if not all(0 < value <= 9223372036854775807 for value in (workout_id, exercise_id)):
+            raise HTTPException(422, "无效的训练或动作编号")
+        return change_result(repo.delete_workout_exercise(owner, workout_id, exercise_id))
     match = re.fullmatch(r"workouts/(\d+)", endpoint)
     if match and method == "DELETE":
         return change_result(repo.delete_workout(owner, int(match[1])))
