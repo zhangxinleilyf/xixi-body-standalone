@@ -234,11 +234,25 @@ def _publish_check(conn,row):
             raise HTTPException(409,"同名公共动作已存在，未覆盖或合并；请另行确认处理方案")
         if keys&_keys(existing["name"],existing["alias"]):
             raise HTTPException(409,"动作名称或别名与公共库冲突，未覆盖或合并")
-    # Do not silently acquire another account's unlinked/archived exercise.
-    # Error is generic and never discloses another user's identity or data.
-    if any(keys&_keys(existing["name"],existing["alias"])
-           for existing in conn.execute("SELECT name,alias FROM exercise WHERE id<>%s",(row["id"],)).fetchall()):
-        raise HTTPException(409,"动作名称或别名冲突，未同步、覆盖或合并；请另行确认")
+    # Never silently absorb or overwrite an existing private or historical row.
+    # The only non-blocking overlap is an archived alias that is now the exact
+    # canonical public name: active resolution excludes archived aliases and
+    # the per-owner unique constraint and projection match canonical names.
+    canonical = catalog.key(row["name"])
+    name_conflict = alias_conflict = False
+    for existing in conn.execute("SELECT name,alias,archived FROM exercise WHERE id<>%s",(row["id"],)).fetchall():
+        old_name = catalog.key(existing["name"])
+        overlap = keys & _keys(existing["name"],existing["alias"])
+        if not overlap:
+            continue
+        if existing["archived"] and old_name not in keys and overlap == {canonical}:
+            continue
+        name_conflict |= old_name == canonical
+        alias_conflict |= old_name != canonical
+    if name_conflict:
+        raise HTTPException(409,"存在同名个人或历史动作，无法安全同步公共库；原记录未改动，请另行确认")
+    if alias_conflict:
+        raise HTTPException(409,"存在个人或历史动作的名称或别名歧义，无法安全同步公共库；原记录未改动，请另行确认")
 
 
 @router.get("/exercise/{item_id}/publish")

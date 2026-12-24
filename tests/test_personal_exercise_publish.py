@@ -158,3 +158,32 @@ class PersonalExercisePublish(unittest.TestCase):
         self.assertFalse(result.json()["imagePublished"])
         with db.connection() as conn:
             self.assertIsNone(conn.execute("SELECT public_exercise_id FROM public_exercise_image WHERE public_exercise_id=%s",(result.json()["publicExerciseId"],)).fetchone())
+
+    def test_archived_alias_to_new_canonical_is_not_a_projection_collision(self):
+        with db.connection() as conn:
+            foreign=conn.execute("INSERT INTO exercise(owner_id,name,alias,archived,created_at) VALUES (%s,%s,%s,1,0) RETURNING *",(self.member,self.name+'-old',self.name)).fetchone()
+        preview=self.preview()
+        result=self.client.post(self.path,json=self.body(preview))
+        self.assertEqual(result.status_code,200,result.text)
+        pid=result.json()["publicExerciseId"]
+        with db.connection() as conn:
+            from backend import public_exercises
+            public_exercises.project(conn,self.member)
+            self.assertEqual(conn.execute("SELECT * FROM exercise WHERE id=%s",(foreign['id'],)).fetchone(),foreign)
+            public=conn.execute("SELECT id,public_exercise_id FROM exercise WHERE owner_id=%s AND name=%s",(self.member,self.name)).fetchone()
+            self.assertEqual(public['public_exercise_id'],pid)
+        self.actor['owner_id']=self.member
+        self.actor['role']='member'
+        self.assertEqual(self.client.get(api.PANEL+'/exercises',params={'scope':'public','q':self.name}).json()['exercises'][0]['public_exercise_id'],pid)
+
+    def test_archived_alias_to_alias_still_rejected(self):
+        alias=self.name+'-search-alias'
+        with db.connection() as conn:
+            conn.execute("UPDATE exercise SET alias=%s WHERE id=%s",(alias,self.eid))
+            foreign=conn.execute("INSERT INTO exercise(owner_id,name,alias,archived,created_at) VALUES (%s,%s,%s,1,0) RETURNING *",(self.member,self.name+'-old',alias)).fetchone()
+        response=self.client.get(self.path)
+        self.assertEqual(response.status_code,409,response.text)
+        self.assertIn("别名",response.json()['detail'])
+        self.assertNotIn(self.member,response.text)
+        with db.connection() as conn:
+            self.assertEqual(conn.execute("SELECT * FROM exercise WHERE id=%s",(foreign['id'],)).fetchone(),foreign)
