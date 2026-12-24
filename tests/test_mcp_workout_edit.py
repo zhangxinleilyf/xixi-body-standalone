@@ -134,3 +134,62 @@ class WorkoutEdit(unittest.TestCase):
         self.assertEqual(self.apply(self.args,p["planToken"])["structuredContent"]["movedSets"],4)
         self.assertEqual(self.row(moved)["exercise_id"],self.target)
         self.assertEqual(self.row(unrelated)["exercise_id"],canonical)
+
+    def test_explicit_metadata_mismatch_preserves_historical_burn_and_raw_sets(self):
+        from backend import workouts
+        self.conn.execute("UPDATE exercise SET met=4,equipment='绳索' WHERE id=%s",(self.source,))
+        before = {sid:self.row(sid) for sid in (self.first,self.second,self.earlier,self.existing,self.other_set)}
+        def burn(day):
+            return workouts._burn(workouts._workout_batches(self.owner,day,day),65.6)[0]
+        energy = {day:burn(day) for day in (self.day,self.prev)}
+        self.assertFalse(self.preview()["canApply"])
+        confirmed = {**self.args,"allowMetadataMismatch":True}
+        p = self.preview(confirmed)
+        self.assertTrue(p["canApply"])
+        self.assertTrue(p["metadataMismatch"])
+        self.assertTrue(self.apply(self.args,p["planToken"])["isError"])
+        result = self.apply(confirmed,p["planToken"])["structuredContent"]
+        self.assertEqual(result["movedSets"],3)
+        self.assertEqual({day:burn(day) for day in energy},energy)
+        for sid in (self.first,self.second,self.earlier):
+            after = self.row(sid)
+            self.assertEqual(after["exercise_id"],self.target)
+            self.assertEqual(after["historical_met"],4)
+            self.assertEqual(after["historical_equipment"],"绳索")
+            for field in ("id","workout_id","weight_kg","reps","rpe","note","extra_minutes","bodyweight_kg"):
+                self.assertEqual(before[sid][field],after[field])
+        self.assertEqual(self.row(self.existing),before[self.existing])
+        self.assertEqual(self.row(self.other_set),before[self.other_set])
+        self.assertEqual(self.preview(confirmed)["matchedSets"],0)
+        self.assertEqual(self.conn.execute("SELECT met,equipment FROM exercise WHERE id=%s",(self.target,)).fetchone(),{"met":5,"equipment":"哑铃"})
+
+    def test_explicit_metadata_mismatch_cannot_merge_cross_muscle_or_bodyweight(self):
+        confirmed = {**self.args,"allowMetadataMismatch":True}
+        self.conn.execute("UPDATE exercise SET muscle='背' WHERE id=%s",(self.source,))
+        self.assertFalse(self.preview(confirmed)["canApply"])
+        self.conn.execute("UPDATE exercise SET muscle='肩',equipment='自重' WHERE id=%s",(self.source,))
+        p=self.preview(confirmed)
+        self.assertFalse(p["canApply"])
+        self.assertTrue(self.apply(confirmed,p["planToken"])["isError"])
+        self.assertEqual(self.row(self.first)["exercise_id"],self.source)
+    def test_repeat_merge_keeps_frozen_effective_met_including_unknown(self):
+        from backend import workouts
+        self.conn.execute("UPDATE exercise SET met=NULL,equipment='器械' WHERE id=%s",(self.source,))
+        self.conn.execute("UPDATE exercise SET met=7 WHERE id=%s",(self.target,))
+        args={**self.args,"allowMetadataMismatch":True}
+        burn=lambda day:workouts._burn(workouts._workout_batches(self.owner,day,day),65.6)[0]
+        original=burn(self.day)
+        self.assertEqual(self.apply(args,self.preview(args)["planToken"])["structuredContent"]["movedSets"],3)
+        self.assertEqual(self.row(self.first)["historical_met"],5)
+        self.assertEqual(burn(self.day),original)
+        final=self.exercise(self.owner,"新名字",met=9)
+        self.conn.execute("UPDATE exercise SET equipment='绳索' WHERE id=%s",(final,))
+        second={**args,"targetName":"新名字"}
+        p=self.preview(second)
+        self.assertTrue(p["canApply"])
+        self.assertEqual(self.apply(second,p["planToken"])["structuredContent"]["movedSets"],3)
+        self.assertEqual(self.row(self.first)["historical_met"],5)
+        self.assertEqual(self.row(self.first)["historical_equipment"],"器械")
+        self.assertEqual(self.row(self.first)["merged_from_exercise_id"],self.source)
+        self.assertEqual(self.row(self.existing)["exercise_id"],self.target)
+        self.assertEqual(burn(self.day),original)

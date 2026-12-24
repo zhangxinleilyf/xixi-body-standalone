@@ -101,6 +101,7 @@ class WorkoutExerciseReplacement(Input):
     startDate: date | None = None
     endDate: date | None = None
     createTargetIfMissing: bool = False
+    allowMetadataMismatch: Annotated[bool, Field(description="仅在用户确认是同义动作并接受器械/MET差异后设为 true；保留原训练组 MET、器械及原始数据，不允许跨部位或自重/负重转换")] = False
 
 
 class WorkoutExerciseReplacementApply(WorkoutExerciseReplacement):
@@ -160,8 +161,8 @@ TOOLS = {
     "add_library_image": (LibraryImage, "image", "仅为缺图清单中的完整名称补一张图，不覆盖已有图。传入已生成或获准使用的单帧 JPEG、PNG 或 WebP 原始 Base64，无前缀，最大 1 MiB，单边 128–4096 像素且不超过 1200 万像素。"),
     "log_meal": (Meal, "meals", "追加用户确认吃过的食物。逐项填写实际份量的钠 sodium_mg（mg）和糖 sugar_g（g），按份量换算标签值，未知时省略。重试复用 requestId。"),
     "update_meal_nutrients": (MealNutrients, "nutrients", "先用 get_day 核对日期和食物记录 ID。按用户确认的总量补录或更正钠（mg）或糖（g），只替换传入项，不新增食物。"),
-    "preview_workout_exercise_replacement": (WorkoutExerciseReplacement, None, "只读预览本人历史训练动作替换。必须使用完整动作名称，明确 scope=all 全历史或 date_range 并填起止日期。返回影响组数、训练数、目标动作信息、planToken 与阻塞原因；若目标不存在且用户明确需要新建同参数动作，可设置 createTargetIfMissing=true。先向用户说明范围，不修改数据。"),
-    "replace_workout_exercise": (WorkoutExerciseReplacementApply, "workout_edit", "替换本人历史训练组的动作名称，不删除或重建训练组，保留原 ID、日期、重量、次数、RPE、备注和时长。必须先调用 preview_workout_exercise_replacement，并在用户已明确授权该范围后提交同样的参数及 planToken。精确匹配，不改其他动作或账号；参数或历史已变化时重新预览，不盲目重试。"),
+    "preview_workout_exercise_replacement": (WorkoutExerciseReplacement, None, "只读预览本人历史训练动作替换。必须使用完整动作名称，明确 scope=all 全历史或 date_range 并填起止日期。返回影响组数、训练数、目标动作信息、metadataMismatch、planToken 与阻塞原因；默认阻止器械/MET差异，若用户确认是同义动作，可显式设置 allowMetadataMismatch=true 重新预览；若目标不存在且用户明确需要新建同参数动作，可设置 createTargetIfMissing=true。先向用户说明范围，不修改数据。"),
+    "replace_workout_exercise": (WorkoutExerciseReplacementApply, "workout_edit", "替换本人历史训练组的动作名称，不删除或重建训练组，保留原 ID、日期、重量、次数、RPE、备注和时长。必须先调用 preview_workout_exercise_replacement，并在用户已明确授权该范围后提交同样的参数及 planToken。精确匹配，不改公共动作定义或其他账号；允许差异时保留原组有效 MET 与器械，不允许跨部位或自重/负重转换；参数或历史已变化时重新预览，不盲目重试。"),
     "log_workout": (Workout, "workouts", "追加已完成的训练。重量用千克，开始/结束时间用 Unix 毫秒；实际时长可提供 durationMinutes（分钟），优先按动作填写。"),
     "get_body_profile": (Input, None, "查询本人的身高、性别、出生日期、活动量、训练目标和目标体重。"),
     "update_body_profile": (ProfileUpdate, "profile", "只更新用户明确指定的档案字段。身高 cm，目标体重 kg，出生日期 YYYY-MM-DD，cut 减脂、maintain 维持、bulk 增肌。实测体重用 log_body_metrics。"),

@@ -146,6 +146,9 @@ CREATE TABLE IF NOT EXISTS workout_set (
 );
 ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS merged_from_exercise_id BIGINT;
 ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS premerge_set_index INTEGER;
+-- Explicit historical metadata mismatch merges preserve the effective source MET and equipment.
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS historical_met DOUBLE PRECISION;
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS historical_equipment TEXT;
 CREATE INDEX IF NOT EXISTS ix_set_workout ON workout_set (workout_id);
 CREATE INDEX IF NOT EXISTS ix_set_exercise ON workout_set (exercise_id);
 

@@ -22,7 +22,8 @@ def _criteria(data):
         raise HTTPException(422, "指定日期范围时须提供有效起止日期")
     return {"sourceName": source, "targetName": target, "scope": data["scope"],
             "startDate": start, "endDate": end,
-            "createTargetIfMissing": data.get("createTargetIfMissing", False)}
+            "createTargetIfMissing": data.get("createTargetIfMissing", False),
+            "allowMetadataMismatch": data.get("allowMetadataMismatch", False)}
 
 
 def _exercises(conn, owner, criteria):
@@ -46,7 +47,7 @@ def _candidates(conn, owner, source, target, criteria, lock=False):
     # Include raw values and provenance in the plan hash to detect edits between preview/apply.
     records = conn.execute("""SELECT s.id,s.workout_id,s.exercise_id,s.set_index,
            s.weight_kg,s.bodyweight_kg,s.reps,s.rpe,s.is_warmup,s.note,s.extra_minutes,
-           s.merged_from_exercise_id,s.premerge_set_index,w.local_date
+           s.merged_from_exercise_id,s.premerge_set_index,s.historical_met,s.historical_equipment,w.local_date
         FROM workout_set s JOIN workout w ON w.id=s.workout_id WHERE """ + where +
         " ORDER BY s.id LIMIT %s" + (" FOR UPDATE OF s" if lock else ""),
         (*params, MAX_SETS + 1)).fetchall()
@@ -67,6 +68,12 @@ def _compatible(a, b):
     return all(a[key] == b[key] for key in ("muscle", "equipment", "met"))
 
 
+def _safe_metadata_difference(a, b):
+    # Never reinterpret cardio/strength, muscle categories or bodyweight as another type.
+    return (bool(a["muscle"]) and a["muscle"] == b["muscle"]
+            and (a["equipment"] == "自重") == (b["equipment"] == "自重"))
+
+
 def _plan(conn, owner, criteria, lock=False):
     source, target = _exercises(conn, owner, criteria)
     records = _candidates(conn, owner, source, target, criteria, lock)
@@ -74,15 +81,21 @@ def _plan(conn, owner, criteria, lock=False):
     current = conn.execute("""SELECT * FROM exercise WHERE owner_id=%s AND id=ANY(%s)
                               ORDER BY id""", (owner, sorted(current_ids))).fetchall() if current_ids else []
     reason = None
+    metadata_mismatch = bool((target and not _compatible(source, target))
+                             or any(not _compatible(source, row) for row in current))
     if records:
         if target and (target["archived"] or target["merged_into_id"]):
             reason = "目标动作已归档或归并，请先核对动作库，不会自动恢复或改名"
         elif not target and not criteria["createTargetIfMissing"]:
             reason = "目标动作不存在；若明确需要新建同参数动作，请设置 createTargetIfMissing=true 后重新预览"
-        elif target and not _compatible(source, target):
-            reason = "原动作和目标动作的部位、器械或 MET 不一致，请人工核对，避免改变历史估算"
-        elif len(current) != len(current_ids) or any(not _compatible(source, row) for row in current):
-            reason = "原记录曾被归并且动作参数不一致，请人工核对"
+        elif len(current) != len(current_ids):
+            reason = "原记录的动作信息缺失，不能迁移"
+        elif metadata_mismatch:
+            reference = target or source
+            if not all(_safe_metadata_difference(row, reference) for row in (source, *current)):
+                reason = "部位或自重/负重种类不一致，不能作为同义动作合并"
+            elif not criteria["allowMetadataMismatch"]:
+                reason = "原动作和目标动作的器械或 MET 不一致，请确认同义动作后设置 allowMetadataMismatch=true 重新预览"
     # A deterministic snapshot token is a stale-plan guard, not a credential.
     state = {"owner": owner, "criteria": criteria, "source": _metadata(source),
              "target": _metadata(target), "current": [_metadata(row) for row in current],
@@ -95,6 +108,8 @@ def _plan(conn, owner, criteria, lock=False):
                "firstDate": dates[0] if dates else None, "lastDate": dates[-1] if dates else None,
                "sourceExercise": _metadata(source), "targetExercise": _metadata(target),
                "targetWillBeCreated": bool(records and not target and criteria["createTargetIfMissing"]),
+               "metadataMismatch": metadata_mismatch,
+               "preserveHistoricalMetadata": bool(metadata_mismatch and criteria["allowMetadataMismatch"] and not reason),
                "canApply": bool(records and not reason), "blockedReason": reason, "planToken": token}
     return summary, source, target, records
 
@@ -126,7 +141,7 @@ def _create_target(conn, owner, source, name):
                 (owner_id,name,alias,muscle,equipment,met,archived,created_at,
                  primary_muscles,secondary_muscles,reference_id,reference_imported)
            SELECT owner_id,%s,'',muscle,equipment,met,0,%s,primary_muscles,
-                 secondary_muscles,reference_id,reference_imported
+                 secondary_muscles,reference_id,0
            FROM exercise WHERE owner_id=%s AND id=%s RETURNING *""",
                         (name, now(), owner, source["id"])).fetchone()
 
@@ -147,10 +162,18 @@ def replace(owner, data):
             target = _create_target(conn, owner, source, criteria["targetName"])
         ids = [row["id"] for row in records]
         target_id = target["id"]
+        preserve = summary["preserveHistoricalMetadata"]
+        original = {row["id"]: row for row in conn.execute(
+            "SELECT id,met,equipment FROM exercise WHERE owner_id=%s AND id=ANY(%s)",
+            (owner, sorted({row["exercise_id"] for row in records}))).fetchall()}
         # Preserve set indices when conflict-free; otherwise append in original order.
         moved = conn.execute("""WITH moving AS (
-            SELECT s.id,s.workout_id,s.exercise_id,s.set_index
+            SELECT s.id,s.workout_id,s.exercise_id,s.set_index,
+                   COALESCE(s.historical_met,NULLIF(e.met,0),5) AS effective_met,
+                   CASE WHEN s.historical_met IS NOT NULL THEN s.historical_equipment
+                        ELSE e.equipment END AS effective_equipment
             FROM workout_set s JOIN workout w ON w.id=s.workout_id
+                 JOIN exercise e ON e.id=s.exercise_id
             WHERE w.owner_id=%s AND s.id=ANY(%s)
         ), grouped AS (
             SELECT m.workout_id, COUNT(*)=COUNT(DISTINCT m.set_index) AS unique_indices,
@@ -165,9 +188,11 @@ def replace(owner, data):
         )
         UPDATE workout_set s SET exercise_id=%s,set_index=renumbered.next_index,
            merged_from_exercise_id=COALESCE(s.merged_from_exercise_id,renumbered.exercise_id),
-           premerge_set_index=COALESCE(s.premerge_set_index,renumbered.set_index)
+           premerge_set_index=COALESCE(s.premerge_set_index,renumbered.set_index),
+           historical_met=CASE WHEN %s THEN renumbered.effective_met ELSE s.historical_met END,
+           historical_equipment=CASE WHEN %s THEN renumbered.effective_equipment ELSE s.historical_equipment END
         FROM renumbered WHERE s.id=renumbered.id RETURNING s.id""",
-                             (owner, ids, target_id, target_id)).fetchall()
+                             (owner, ids, target_id, target_id, preserve, preserve)).fetchall()
         if sorted(row["id"] for row in moved) != ids:
             raise HTTPException(409, "训练组变动异常，已回滚，请重新预览")
         prs = conn.execute("""UPDATE pr_event SET exercise_id=%s,
@@ -176,10 +201,19 @@ def replace(owner, data):
         # Verify the previous IDs still exist and all record data except name/index/provenance remains intact.
         after = conn.execute("""SELECT s.id,s.workout_id,s.exercise_id,s.set_index,
            s.weight_kg,s.bodyweight_kg,s.reps,s.rpe,s.is_warmup,s.note,s.extra_minutes,
-           s.merged_from_exercise_id,s.premerge_set_index,w.local_date
+           s.merged_from_exercise_id,s.premerge_set_index,s.historical_met,s.historical_equipment,w.local_date
            FROM workout_set s JOIN workout w ON w.id=s.workout_id
            WHERE w.owner_id=%s AND s.id=ANY(%s) ORDER BY s.id""", (owner, ids)).fetchall()
         ignored = {"exercise_id", "set_index", "merged_from_exercise_id", "premerge_set_index"}
+        if preserve:
+            ignored.update(("historical_met", "historical_equipment"))
+            for previous, current in zip(records, after):
+                was_frozen = previous["historical_met"] is not None
+                source_meta = original[previous["exercise_id"]]
+                expected_met = previous["historical_met"] if was_frozen else (source_meta["met"] or 5)
+                expected_equipment = previous["historical_equipment"] if was_frozen else source_meta["equipment"]
+                if current["historical_met"] != expected_met or current["historical_equipment"] != expected_equipment:
+                    raise HTTPException(409, "历史消耗参数核验失败，已回滚")
         def stable(rows):
             return [{k: v for k, v in row.items() if k not in ignored} for row in rows]
         if stable(records) != stable(after) or any(row["exercise_id"] != target_id for row in after):
@@ -187,4 +221,5 @@ def replace(owner, data):
         return {"ok": True, "changed": True, **criteria, "movedSets": len(ids),
                 "affectedWorkouts": summary["affectedWorkouts"], "firstDate": summary["firstDate"],
                 "lastDate": summary["lastDate"], "targetExercise": _metadata(target),
-                "targetCreated": created, "updatedPrEvents": prs}
+                "targetCreated": created, "updatedPrEvents": prs,
+                "metadataMismatch": summary["metadataMismatch"], "preserveHistoricalMetadata": preserve}

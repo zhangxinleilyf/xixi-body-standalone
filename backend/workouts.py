@@ -149,7 +149,8 @@ def _burn(workout_items, weight):
     factor = 3.5 * weight / 200 if weight else None
     for workout, items in workout_items:
         for item, (elapsed, timed) in zip(items, _set_times(workout, items)):
-            intensity = max((item["met"] or 5) - 1, 0)
+            met = item.get("historical_met")
+            intensity = max((met if met is not None else (item["met"] or 5)) - 1, 0)
             value = intensity * elapsed
             # Credit each working set equally for a given MET, regardless of logged time.
             refill_net += intensity * DEFAULT_SET_MINUTES
@@ -177,7 +178,8 @@ def _workout_batches(owner, start, end):
         return []
     groups = {session["id"]: [] for session in sessions}
     for item in rows("""SELECT s.workout_id,s.id,s.set_index,s.weight_kg,s.bodyweight_kg,s.reps,s.rpe,
-            s.is_warmup,s.note,s.extra_minutes,s.exercise_id,e.name,e.muscle,e.equipment,e.met,e.public_exercise_id
+            s.is_warmup,s.note,s.extra_minutes,s.historical_met,s.historical_equipment,
+            s.exercise_id,e.name,e.muscle,e.equipment,e.met,e.public_exercise_id
             FROM workout_set s JOIN exercise e ON e.id=s.exercise_id
             WHERE s.workout_id=ANY(?) AND s.is_warmup=0 ORDER BY s.id""", list(groups)):
         groups[item.pop("workout_id")].append(item)
