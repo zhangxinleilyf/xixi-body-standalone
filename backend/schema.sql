@@ -501,3 +501,13 @@ CREATE TABLE IF NOT EXISTS personal_food_image_revision (
  media_type TEXT NOT NULL CHECK(media_type IN ('image/jpeg','image/webp','image/gif')),
  replaced_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Optional treadmill walking segment; preserve calculation and historical weight at entry.
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS incline_percent DOUBLE PRECISION CHECK (incline_percent BETWEEN 0 AND 30);
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS speed_kmh DOUBLE PRECISION CHECK (speed_kmh BETWEEN 0.1 AND 12);
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS cardio_weight_kg DOUBLE PRECISION CHECK (cardio_weight_kg BETWEEN 20 AND 500);
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS cardio_net_kcal DOUBLE PRECISION CHECK (cardio_net_kcal >= 0 AND cardio_net_kcal < 100000);
+
+-- Structured cardio segment details and immutable estimate provenance.
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS cardio_metrics JSONB;
+ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS cardio_estimate_source TEXT;

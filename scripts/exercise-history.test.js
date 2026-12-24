@@ -53,14 +53,22 @@ test('训练历史显示实际组、热身标记和训练跳转，不把缺失�
   assert.match(history({exercise:self,total:0,rows:[]}),/暂无此动作/);
 });
 
-test('有氧不展示重量预测，只用明确记录的时长或备注', () => {
-  const html=history({exercise:cardio,total:1,rows:[{workoutId:1,date:'2026-12-23',title:'混合训练',workingSets:2,
-    sets:[{index:1,durationMinutes:20,reps:0},{index:2,durationMinutes:null,reps:0,note:'坡度12'}]}]});
-  assert.match(html,/20 分钟/); assert.match(html,/坡度12/);
-  assert.doesNotMatch(html,/有效重量/);
+test('有氧历史与图表只显示训练次数、时长、净消耗及真实分段参数', () => {
+  const row={workoutId:1,date:'2026-12-23',title:'有氧训练',sessions:1,recordedMinutes:20,
+    estimatedMinutes:5,durationMinutes:25,netKcal:130,incompleteDurationSessions:0,
+    incompleteEnergySessions:0,notes:['坡度12'],segments:[{metrics:{incline_percent:12,speed_kmh:5,distance_km:1.667,pace_sec_per_km:720,avg_heart_rate_bpm:130},durationMinutes:20,estimated:false,estimateSource:'acsm_walk'}],parameters:{incline_percent:12,speed_kmh:5,distance_km:1.667,pace_sec_per_km:720,avg_heart_rate_bpm:130},estimateSources:['acsm_walk']};
+  const html=history({exercise:cardio,total:1,rows:[row]});
+  assert.match(html,/20/); assert.match(html,/坡度12/); assert.match(html,/坡度 <b>12%/); assert.match(html,/速度 <b>5 km\/h/); assert.match(html,/1.667 km/);assert.match(html,/12:00 \/km/);
+  assert.match(html,/估算时长/); assert.match(html,/估算净消耗/);
+  assert.doesNotMatch(html,/有效重量|正式组|容量|1RM/);
   assert.equal(metricAvailable(cardio,'volumeKg'),false);
   assert.equal(metricAvailable(self,'e1rmKg'),false);
-  assert.equal(metricAvailable(cardio,'workingSets'),true);
+  assert.equal(metricAvailable(cardio,'workingSets'),false);
+  assert.equal(metricAvailable(cardio,'durationMinutes'),true);
+  let chart=stats({exercise:cardio,year:'all',summary:{days:1,...row},points:[row]});
+  for(const label of ["训练次数","累计时长","估算净消耗","坡度","速度","每公里配速","平均心率"])assert.ok(chart.includes(label));
+  assert.doesNotMatch(chart,/平均实际功率|踏频|设备阻力档位/);
+  assert.doesNotMatch(chart,/容量|组数|最大重量|1RM|正式组/);
 });
 
 test('真实点排序，缺失点不补0，实际的0保留', () => {

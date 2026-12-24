@@ -64,3 +64,10 @@
   .ex-history-metrics button { padding: 9px; }
   .ex-history-table td { padding-inline: 2px; }
 }
+
+.ex-history-cardio-notes { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.ex-history-cardio-notes p { margin-top: 4px; white-space: pre-wrap; }
+
+.ex-history-cardio-segment { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin-top:7px; padding:8px; background:var(--paper); border-radius:8px; color:var(--muted); font-size:12px; }
+.ex-history-cardio-segment b { color:var(--ink); font-weight:600; }
+.ex-history-cardio-segment small { width:100%; }

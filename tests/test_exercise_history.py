@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend import auth, db
-from backend.exercise_history import _estimated_1rm, _effective_weight, _group_metrics, _parameters
+from backend.exercise_history import _estimated_1rm, _effective_weight, _group_metrics, _parameters, _parameter_trends
 from backend.main import app
 
 
@@ -30,6 +30,17 @@ class ExerciseHistoryMetrics(unittest.TestCase):
         self.assertEqual(metric["volumeKg"], 100)
         self.assertEqual(metric["maxWeightKg"], 100)
         self.assertEqual(metric["workingSets"], 1)
+
+    def test_aerobic_parameters_use_only_measured_aggregation_weights(self):
+        segment1={"metrics":{"distance_km":0.125,"pace_sec_per_km":420,"speed_kmh":5,"power_watts":100},
+                  "durationMinutes":None,"estimated":False}
+        segment2={"metrics":{"distance_km":0.375,"pace_sec_per_km":300,"speed_kmh":6,"power_watts":200},
+                  "durationMinutes":20,"estimated":True}
+        trend=_parameter_trends([segment1,segment2])
+        self.assertEqual(trend["distance_km"],0.5)
+        self.assertEqual(trend["pace_sec_per_km"],330)
+        self.assertNotIn("speed_kmh",trend)
+        self.assertNotIn("power_watts",trend)
 
     def test_unknown_year_or_page_is_not_interpreted_as_any_other_filter(self):
         self.assertEqual(_parameters({"name": "卧推"}), ("卧推", "history", "all", 1))
@@ -146,12 +157,88 @@ class ExerciseHistoryRoutes(unittest.TestCase):
             self.assertEqual(bodygroup[0]["effectiveKg"], 75)
             self.assertIsNone(bodygroup[1]["effectiveKg"])
             cardio_summary = get("测试跑步", view="stats")["summary"]
-            self.assertEqual(cardio_summary["workingSets"], 2)
-            for key in ("volumeKg", "maxWeightKg", "e1rmKg"):
-                self.assertIsNone(cardio_summary[key])
-            cardio_history = get("测试跑步")["rows"][0]["sets"]
-            self.assertEqual(cardio_history[0]["durationMinutes"], 20)
-            self.assertIsNone(cardio_history[1]["durationMinutes"])
+            self.assertEqual(cardio_summary["sessions"],1)
+            self.assertEqual(cardio_summary["recordedMinutes"],20)
+            self.assertEqual(cardio_summary["estimatedMinutes"],8)
+            self.assertEqual(cardio_summary["durationMinutes"],28)
+            self.assertIsNone(cardio_summary["netKcal"])
+            self.assertEqual(cardio_summary["incompleteEnergySessions"],1)
+            for key in ("workingSets","volumeKg","maxWeightKg","e1rmKg"):
+                self.assertNotIn(key,cardio_summary)
+            cardio_history=get("测试跑步")["rows"][0]
+            self.assertEqual(cardio_history["notes"],["20分钟"])
+            self.assertEqual(cardio_history["durationMinutes"],28)
+            self.assertNotIn("sets",cardio_history)
+            # Actual MCP record path writes ACSM snapshot, then the authenticated
+            # detail endpoint must expose the persisted grade/speed and retain
+            # the same energy even if the body-weight record is changed later.
+            from backend import mcp
+            with db.connection() as conn:
+                conn.execute("INSERT INTO body_metric(owner_id,local_date,weight_kg,created_at) VALUES (%s,'2026-12-24',65.6,0)",(a,))
+            with db.connection() as conn:
+                conn.execute("INSERT INTO exercise(owner_id,name,muscle,equipment,met,created_at) VALUES (%s,'测试坡走','有氧','跑步机',4,0)",(a,))
+            name="爬坡"
+            # This user's public NAS includes the newly created action;
+            # clean seed does not. Insert a fixture to honor exact-name guard.
+            with db.connection() as conn:
+                conn.execute("INSERT INTO exercise(owner_id,name,muscle,equipment,created_at) VALUES (%s,%s,'有氧','跑步机',0)",(a,name))
+            result=mcp.run_tool(a,["read","write"],{"name":"log_workout","arguments":{"date":"2026-12-24",
+                "requestId":uuid4().hex,"title":"有氧","exercises":[{"name":name,"muscle":"有氧","equipment":"跑步机",
+                    "durationMinutes":40,"inclinePercent":15,"speedKmh":5.3,"sets":[{"weight":0,"reps":1}]}]}})
+            self.assertFalse(result.get("isError"),result)
+            record=get(name)["rows"][0]
+            self.assertEqual(record["segments"][0]["metrics"],{"incline_percent":15,"speed_kmh":5.3})
+            self.assertEqual(record["segments"][0]["durationMinutes"],40)
+            self.assertFalse(record["segments"][0]["estimated"])
+            self.assertEqual(record["segments"][0]["estimateSource"],"acsm_walk")
+            self.assertEqual(record["recordedMinutes"],40)
+            self.assertEqual(record["durationMinutes"],40)
+            self.assertAlmostEqual(record["netKcal"],428.8,places=1)
+            self.assertEqual(record["acsmSessions"],1)
+            with db.connection() as conn:
+                conn.execute("UPDATE body_metric SET weight_kg=80 WHERE owner_id=%s AND local_date='2026-12-24'",(a,))
+                unknown=conn.execute("INSERT INTO workout(owner_id,local_date,title,created_at,updated_at) VALUES (%s,'2026-12-25','无时长',0,0) RETURNING id",(a,)).fetchone()["id"]
+                ex=conn.execute("SELECT id FROM exercise WHERE owner_id=%s AND name=%s",(a,name)).fetchone()["id"]
+                conn.execute("INSERT INTO workout_set(workout_id,exercise_id,set_index,reps,note) VALUES (%s,%s,1,1,'坡度 12，速度5')",(unknown,ex))
+            summary=get(name,view="stats")["summary"]
+            self.assertEqual(summary["sessions"],2)
+            self.assertEqual(summary["recordedMinutes"],40)
+            self.assertEqual(summary["durationMinutes"],40)
+            self.assertEqual(summary["netKcal"],record["netKcal"])
+            self.assertEqual(summary["incompleteDurationSessions"],1)
+            self.assertEqual(summary["incompleteEnergySessions"],1)
+            unknown_record=get(name)["rows"][0]
+            self.assertEqual(unknown_record["segments"],[])
+            self.assertIsNone(unknown_record["durationMinutes"])
+            self.assertIsNone(unknown_record["netKcal"])
+            self.assertEqual(unknown_record["notes"],["坡度 12，速度5"])
+            # Two genuine cycle sessions on one date: summed distance and
+            # time-weighted average power, never derive distance from speed.
+            cycle="单车"
+            for minutes, distance, power in ((10,2.125,100),(20,5.250,160)):
+                result=mcp.run_tool(a,["read","write"],{"name":"log_workout","arguments":{"date":"2026-12-24",
+                    "requestId":uuid4().hex,"title":"骑行"+str(minutes),"exercises":[{"name":cycle,"durationMinutes":minutes,
+                    "cardioMetrics":{"distance_km":distance,"power_watts":power,"cadence_rpm":55},"sets":[{"weight":0,"reps":1}]}]}})
+                self.assertFalse(result.get("isError"),result)
+            cycle_stats=get(cycle,view="stats")
+            self.assertEqual(cycle_stats["summary"]["sessions"],2)
+            self.assertEqual(cycle_stats["summary"]["durationMinutes"],30)
+            self.assertEqual(cycle_stats["summary"]["parameters"]["distance_km"],7.375)
+            self.assertEqual(cycle_stats["summary"]["parameters"]["power_watts"],140)
+            self.assertNotIn("speed_kmh",cycle_stats["summary"]["parameters"])
+            self.assertEqual(cycle_stats["summary"]["estimateSources"],["acsm_cycle"])
+            self.assertEqual(len(cycle_stats["points"]),1)
+            self.assertEqual(cycle_stats["points"][0]["parameters"]["power_watts"],140)
+            self.assertEqual(get(cycle)["rows"][0]["segments"][0]["metrics"]["power_watts"],160)
+            # Without measured cadence ACSM cycle is not applicable.
+            result=mcp.run_tool(a,["read","write"],{"name":"log_workout","arguments":{"date":"2026-12-25",
+                "requestId":uuid4().hex,"title":"单车无踏频","exercises":[{"name":cycle,"durationMinutes":10,
+                "cardioMetrics":{"power_watts":100},"sets":[{"weight":0,"reps":1}]}]}})
+            self.assertFalse(result.get("isError"),result)
+            fallback=get(cycle)["rows"][0]
+            self.assertEqual(fallback["estimateSources"],["compendium:01220"])
+            self.assertNotIn("cadence_rpm",fallback["segments"][0]["metrics"])
+
             empty = get("测试空动作", view="stats")
             self.assertEqual(empty["points"], [])
             self.assertIsNone(empty["summary"]["volumeKg"])

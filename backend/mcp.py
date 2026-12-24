@@ -75,8 +75,38 @@ class TrainingSet(Input):
     note: NOTE | None = None
 
 
+class CardioMetrics(Input):
+    speed_kmh: Annotated[float,Field(ge=0.1,le=120)] | None = None
+    incline_percent: Annotated[float,Field(ge=0,le=30)] | None = None
+    distance_km: Annotated[float,Field(ge=0.001,le=1000)] | None = None
+    pace_sec_per_km: Annotated[int,Field(ge=60,le=7200)] | None = None
+    power_watts: Annotated[int,Field(ge=1,le=2000)] | None = None
+    cadence_rpm: Annotated[int,Field(ge=1,le=300)] | None = None
+    resistance_level: Annotated[float,Field(ge=0,le=100)] | None = None
+    stroke_rate_spm: Annotated[int,Field(ge=1,le=120)] | None = None
+    pace_sec_per_500m: Annotated[int,Field(ge=30,le=3600)] | None = None
+    floors: Annotated[int,Field(ge=0,le=10000)] | None = None
+    steps: Annotated[int,Field(ge=0,le=200000)] | None = None
+    steps_per_min: Annotated[int,Field(ge=1,le=300)] | None = None
+    pool_length_m: Annotated[float,Field(ge=5,le=100)] | None = None
+    laps: Annotated[int,Field(ge=1,le=10000)] | None = None
+    pace_sec_per_100m: Annotated[int,Field(ge=10,le=3600)] | None = None
+    repetitions: Annotated[int,Field(ge=0,le=200000)] | None = None
+    reps_per_min: Annotated[int,Field(ge=1,le=500)] | None = None
+    active_minutes: Annotated[float,Field(ge=0,le=600)] | None = None
+    rest_minutes: Annotated[float,Field(ge=0,le=600)] | None = None
+    load_kg: Annotated[float,Field(ge=0,le=1000)] | None = None
+    elevation_gain_m: Annotated[int,Field(ge=0,le=20000)] | None = None
+    avg_heart_rate_bpm: Annotated[int,Field(ge=30,le=250)] | None = None
+    rpe: Annotated[float,Field(ge=0,le=10)] | None = None
+    effort_level: Literal["moderate","vigorous"] | None = None
+
+
 class Exercise(Input):
     name: NAME
+    cardioMetrics: Annotated[CardioMetrics, Field(description="有氧分段参数，仅传当前完整动作名称支持的实际测量字段；未知省略")] | None = None
+    inclinePercent: Annotated[float, Field(ge=0, le=30, description="跑步机坡度百分比（旧客户端兼容字段；新用 cardioMetrics），未知省略")] | None = None
+    speedKmh: Annotated[float, Field(ge=0.1, le=30, description="跑步机速度 km/h（旧客户端兼容字段；新用 cardioMetrics）")] | None = None
     muscle: Annotated[str, Field(max_length=40)] | None = None
     equipment: Annotated[str, Field(max_length=40)] | None = None
     durationMinutes: Annotated[float, Field(ge=1, le=600,

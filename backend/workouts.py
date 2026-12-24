@@ -1,6 +1,8 @@
 import re
 
 from fastapi import HTTPException
+from .cardio import parameters, estimate, cardio_group
+from psycopg.types.json import Jsonb
 
 from .store import (add_days, exact_catalog_candidates, execute, latest_weight, local_date, now,
                     one, round0, round1, rows, transactional, week_range)
@@ -66,16 +68,26 @@ def set_exercise_category(owner, data):
     return {"ok": True, "exercise": updated}
 
 
-def _insert_sets(owner, workout, exercise, sets, date, extra_minutes=None):
+def _insert_sets(owner, workout, exercise, sets, date, extra_minutes=None, metrics=None):
     index = one("SELECT COALESCE(MAX(set_index),0) AS n FROM workout_set WHERE workout_id=? AND exercise_id=?",
                 workout, exercise["id"])["n"]
     bodyweight = _latest_workout_weight(owner, date) if exercise["equipment"] == "自重" else None
+    cardio_weight = cardio_kcal = source = None
+    grade = (metrics or {}).get("incline_percent")
+    speed = (metrics or {}).get("speed_kmh")
+    if speed is not None and speed > 12: speed = None # full precision lives in cardio_metrics
+    if metrics is not None:
+        measured = one("""SELECT weight_kg FROM body_metric WHERE owner_id=? AND local_date<=?
+            AND weight_kg IS NOT NULL ORDER BY local_date DESC LIMIT 1""", owner, date)
+        if measured and 20 <= measured["weight_kg"] <= 500:
+            cardio_weight = measured["weight_kg"]
+        cardio_kcal,source = estimate(exercise,metrics,extra_minutes,cardio_weight)
     for offset, item in enumerate(sets, start=1):
         execute("""INSERT INTO workout_set
-            (workout_id,exercise_id,set_index,weight_kg,bodyweight_kg,reps,rpe,is_warmup,note,extra_minutes)
-            VALUES (?,?,?,?,?,?,?,?,?,?)""", workout, exercise["id"], index + offset,
+            (workout_id,exercise_id,set_index,weight_kg,bodyweight_kg,reps,rpe,is_warmup,note,extra_minutes,incline_percent,speed_kmh,cardio_weight_kg,cardio_net_kcal,cardio_metrics,cardio_estimate_source)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", workout, exercise["id"], index + offset,
                 round1(item.get("weight") or 0), bodyweight, int(item.get("reps") or 0),
-                item.get("rpe"), int(bool(item.get("warmup"))), item.get("note") or "", extra_minutes)
+                item.get("rpe"), int(bool(item.get("warmup"))), item.get("note") or "", extra_minutes, grade, speed, cardio_weight, cardio_kcal, Jsonb(metrics) if metrics is not None else None, source)
 
 
 @transactional
@@ -101,7 +113,8 @@ def log_workout(owner, data):
             if "durationMinutes" in item:
                 count = sum(not entry.get("warmup") for entry in sets)
                 extra = (item.get("durationMinutes") or 0) / max(count, 1)
-            _insert_sets(owner, workout["id"], exercise, sets, day, extra)
+            metrics = parameters(item, exercise)
+            _insert_sets(owner, workout["id"], exercise, sets, day, extra, metrics)
             output.append({"exercise": exercise["name"], "added": len(sets), "muscle": exercise["muscle"]})
     return {"workoutId": workout["id"], "exercises": output, "day": workout_day(owner, day)}
 
@@ -146,16 +159,20 @@ def _burn(workout_items, weight):
     minutes = net = refill_net = sets = 0
     estimated = False
     by_exercise = {}
+    missing_kcal = set()
     factor = 3.5 * weight / 200 if weight else None
     for workout, items in workout_items:
         for item, (elapsed, timed) in zip(items, _set_times(workout, items)):
             met = item.get("historical_met")
             intensity = max((met if met is not None else (item["met"] or 5)) - 1, 0)
-            value = intensity * elapsed
+            snapshot = item.get("cardio_net_kcal")
+            value = snapshot if snapshot is not None else intensity * elapsed * factor if factor else 0
             # Credit each working set equally for a given MET, regardless of logged time.
             refill_net += intensity * DEFAULT_SET_MINUTES
             key = (workout["id"], item["name"])
             by_exercise[key] = by_exercise.get(key, 0) + value
+            if snapshot is None and factor is None:
+                missing_kcal.add(key)
             minutes += elapsed
             net += value
             sets += 1
@@ -166,9 +183,9 @@ def _burn(workout_items, weight):
     def kcal(value):
         return round0(value * factor) if factor else None
 
-    total = {"kcal": kcal(net), "refillBaseKcal": kcal(refill_net), "minutes": round0(minutes),
+    total = {"kcal": round0(net) if not missing_kcal else None, "refillBaseKcal": kcal(refill_net), "minutes": round0(minutes),
              "sets": sets, "estimatedDuration": estimated}
-    return total, {key: kcal(value) for key, value in by_exercise.items()}
+    return total, {key: round0(value) if key not in missing_kcal else None for key, value in by_exercise.items()}
 
 
 def _workout_batches(owner, start, end):
@@ -179,6 +196,7 @@ def _workout_batches(owner, start, end):
     groups = {session["id"]: [] for session in sessions}
     for item in rows("""SELECT s.workout_id,s.id,s.set_index,s.weight_kg,s.bodyweight_kg,s.reps,s.rpe,
             s.is_warmup,s.note,s.extra_minutes,s.historical_met,s.historical_equipment,
+            s.incline_percent,s.speed_kmh,s.cardio_weight_kg,s.cardio_net_kcal,s.cardio_metrics,s.cardio_estimate_source,
             s.exercise_id,e.name,e.muscle,e.equipment,e.met,e.public_exercise_id
             FROM workout_set s JOIN exercise e ON e.id=s.exercise_id
             WHERE s.workout_id=ANY(?) AND s.is_warmup=0 ORDER BY s.id""", list(groups)):
@@ -203,7 +221,7 @@ def workout_day(owner, date):
         grouped = {}
         for item in sorted(items, key=lambda row: (row["name"], row["set_index"])):
             item.pop("note")
-            item.pop("extra_minutes")
+            item["duration_minutes"] = item.pop("extra_minutes")
             exercise = grouped.setdefault(item["name"], {
                 **{key: item[key] for key in ("exercise_id", "name", "muscle", "equipment", "met", "public_exercise_id")},
                 "sets": [], "volume": 0, "e1rm": 0,
@@ -315,13 +333,44 @@ def exercise_progress(owner, weeks=8):
 @transactional
 def fix_workout_set(owner, data):
     set_id = data.get("id")
-    item = one("""SELECT w.local_date FROM workout_set s JOIN workout w ON w.id=s.workout_id
+    item = one("""SELECT w.local_date,s.*,e.name,e.muscle,e.met FROM workout_set s
+        JOIN workout w ON w.id=s.workout_id JOIN exercise e ON e.id=s.exercise_id
         WHERE s.id=? AND w.owner_id=? FOR UPDATE OF s""", set_id, owner)
     if not item:
         return {"ok": False, "error": "没有这组记录"}
     if data.get("action") == "delete":
         execute("DELETE FROM workout_set WHERE id=?", set_id)
     else:
+        if any(key in data for key in ("inclinePercent","speedKmh","durationMinutes","cardioMetrics")):
+            if not cardio_group(item["name"],item["muscle"]):
+                raise HTTPException(422,"仅支持指定有氧动作的分段参数")
+            values=dict(item["cardio_metrics"] or {})
+            for key,column in (("incline_percent","incline_percent"),("speed_kmh","speed_kmh")):
+                if item[column] is not None: values.setdefault(key,item[column])
+            if "cardioMetrics" in data:
+                for key,val in (data.get("cardioMetrics") or {}).items():
+                    if val is None: values.pop(key,None)
+                    else: values[key]=val
+            for key,field in (("incline_percent","inclinePercent"),("speed_kmh","speedKmh")):
+                if field in data:
+                    if data[field] is None: values.pop(key,None)
+                    else: values[key]=data[field]
+            duration=data.get("durationMinutes",item["extra_minutes"])
+            metrics=parameters({"cardioMetrics":values,"durationMinutes":duration if duration else None,
+                   "sets":[{"weight": data.get("weight", item["weight_kg"]), "reps":data.get("reps",item["reps"]),
+                            "warmup":bool(item["is_warmup"])}]},item)
+            snapshot_weight=item["cardio_weight_kg"]
+            if snapshot_weight is None:
+                measured=one("""SELECT weight_kg FROM body_metric WHERE owner_id=? AND local_date<=?
+                    AND weight_kg BETWEEN 20 AND 500 ORDER BY local_date DESC LIMIT 1""",owner,item["local_date"])
+                snapshot_weight=measured["weight_kg"] if measured else None
+            snapshot,source=estimate(item,metrics,duration,snapshot_weight)
+            execute("""UPDATE workout_set SET incline_percent=?,speed_kmh=?,extra_minutes=?,cardio_weight_kg=?,cardio_net_kcal=?,
+                  cardio_metrics=?,cardio_estimate_source=? WHERE id=?""",metrics.get("incline_percent"),metrics.get("speed_kmh") if (metrics.get("speed_kmh") or 0)<=12 else None,
+                  duration,snapshot_weight,snapshot,Jsonb(metrics),source,set_id)
+        elif item["cardio_metrics"] is not None or item["incline_percent"] is not None or item["speed_kmh"] is not None:
+            if data.get("weight",item["weight_kg"]) not in (None,0) or data.get("reps",item["reps"]) not in (None,1):
+                raise HTTPException(422,"有氧段不能改为负重训练组")
         execute("""UPDATE workout_set SET weight_kg=COALESCE(?,weight_kg), reps=COALESCE(?,reps),
             rpe=CASE WHEN ? THEN ? ELSE rpe END WHERE id=?""",
                 data.get("weight"), data.get("reps"), "rpe" in data, data.get("rpe"), set_id)
@@ -338,7 +387,9 @@ def add_set(owner, data):
     exercise = resolve_exercise(owner, data.get("name"))
     if not exercise:
         return {"ok": False, "error": "动作名空着"}
-    _insert_sets(owner, workout["id"], exercise, [data], workout["local_date"], extra_minutes=0)
+    metrics=parameters({**data,"sets":[data]},exercise)
+    duration=data.get("durationMinutes") or 0
+    _insert_sets(owner, workout["id"], exercise, [data], workout["local_date"], extra_minutes=duration, metrics=metrics)
     return {"ok": True, "day": workout_day(owner, workout["local_date"])}
 
 

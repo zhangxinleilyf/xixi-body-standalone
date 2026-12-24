@@ -1,0 +1,293 @@
+{
+  "groups": {
+    "treadmill": [
+      "爬坡",
+      "跑步机步行",
+      "跑步机跑步"
+    ],
+    "run": [
+      "跑步",
+      "快走"
+    ],
+    "bike": [
+      "单车",
+      "骑行",
+      "户外骑自行车",
+      "风阻单车",
+      "卧式单车"
+    ],
+    "row": [
+      "划船机",
+      "水上划船"
+    ],
+    "stairs": [
+      "爬楼机",
+      "爬楼机（阶梯）",
+      "爬楼"
+    ],
+    "elliptical": [
+      "椭圆机"
+    ],
+    "swim": [
+      "游泳",
+      "浮板游泳",
+      "仰泳",
+      "蛙泳",
+      "蝶泳",
+      "自由泳"
+    ],
+    "water": [
+      "水中慢跑"
+    ],
+    "repetition": [
+      "跳绳",
+      "开合跳",
+      "空击拳",
+      "波比跳"
+    ],
+    "sled": [
+      "推雪橇冲刺"
+    ],
+    "skate": [
+      "滑冰"
+    ],
+    "trail": [
+      "越野跑步或步行"
+    ]
+  },
+  "groupFields": {
+    "treadmill": [
+      "speed_kmh",
+      "incline_percent",
+      "distance_km"
+    ],
+    "run": [
+      "distance_km",
+      "pace_sec_per_km"
+    ],
+    "bike": [
+      "distance_km",
+      "speed_kmh",
+      "power_watts",
+      "cadence_rpm",
+      "resistance_level"
+    ],
+    "row": [
+      "distance_km",
+      "stroke_rate_spm",
+      "pace_sec_per_500m",
+      "power_watts"
+    ],
+    "stairs": [
+      "floors",
+      "steps",
+      "steps_per_min",
+      "resistance_level"
+    ],
+    "elliptical": [
+      "resistance_level",
+      "cadence_rpm",
+      "power_watts",
+      "effort_level"
+    ],
+    "swim": [
+      "distance_km",
+      "pool_length_m",
+      "laps",
+      "pace_sec_per_100m"
+    ],
+    "water": [],
+    "repetition": [
+      "repetitions",
+      "reps_per_min",
+      "active_minutes",
+      "rest_minutes"
+    ],
+    "sled": [
+      "repetitions",
+      "reps_per_min",
+      "active_minutes",
+      "rest_minutes",
+      "load_kg",
+      "distance_km"
+    ],
+    "skate": [
+      "distance_km",
+      "pace_sec_per_km",
+      "speed_kmh"
+    ],
+    "trail": [
+      "distance_km",
+      "pace_sec_per_km",
+      "speed_kmh",
+      "elevation_gain_m"
+    ]
+  },
+  "commonFields": [
+    "avg_heart_rate_bpm",
+    "rpe"
+  ],
+  "fields": {
+    "speed_kmh": [
+      "速度",
+      "km/h",
+      0.1,
+      120,
+      0.1
+    ],
+    "incline_percent": [
+      "坡度",
+      "%",
+      0,
+      30,
+      0.1
+    ],
+    "distance_km": [
+      "距离",
+      "km",
+      0.001,
+      1000,
+      0.001
+    ],
+    "pace_sec_per_km": [
+      "每公里配速",
+      "秒/km",
+      60,
+      7200,
+      1
+    ],
+    "power_watts": [
+      "平均实际功率",
+      "W",
+      1,
+      2000,
+      1
+    ],
+    "cadence_rpm": [
+      "踏频",
+      "rpm",
+      1,
+      300,
+      1
+    ],
+    "resistance_level": [
+      "设备阻力档位",
+      "档",
+      0,
+      100,
+      0.1
+    ],
+    "stroke_rate_spm": [
+      "划频",
+      "桨/分钟",
+      1,
+      120,
+      1
+    ],
+    "pace_sec_per_500m": [
+      "500米配速",
+      "秒/500m",
+      30,
+      3600,
+      1
+    ],
+    "floors": [
+      "楼层数",
+      "层",
+      0,
+      10000,
+      1
+    ],
+    "steps": [
+      "阶数",
+      "阶",
+      0,
+      200000,
+      1
+    ],
+    "steps_per_min": [
+      "步频",
+      "阶/分钟",
+      1,
+      300,
+      1
+    ],
+    "pool_length_m": [
+      "泳池长度",
+      "m",
+      5,
+      100,
+      0.1
+    ],
+    "laps": [
+      "趟数（单程）",
+      "趟",
+      1,
+      10000,
+      1
+    ],
+    "pace_sec_per_100m": [
+      "100米配速",
+      "秒/100m",
+      10,
+      3600,
+      1
+    ],
+    "repetitions": [
+      "次数",
+      "次",
+      0,
+      200000,
+      1
+    ],
+    "reps_per_min": [
+      "频率",
+      "次/分钟",
+      1,
+      500,
+      1
+    ],
+    "active_minutes": [
+      "有效运动时长",
+      "分钟",
+      0,
+      600,
+      0.1
+    ],
+    "rest_minutes": [
+      "休息时长",
+      "分钟",
+      0,
+      600,
+      0.1
+    ],
+    "load_kg": [
+      "雪橇额外载重",
+      "kg",
+      0,
+      1000,
+      0.1
+    ],
+    "elevation_gain_m": [
+      "累计爬升",
+      "m",
+      0,
+      20000,
+      1
+    ],
+    "avg_heart_rate_bpm": [
+      "平均心率",
+      "bpm",
+      30,
+      250,
+      1
+    ],
+    "rpe": [
+      "主观用力程度 RPE",
+      "",
+      0,
+      10,
+      0.1
+    ]
+  }
+}

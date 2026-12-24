@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from .db import connection
 from .store import round1
+from .workouts import _duration, _minutes
 
 
 PAGE_SIZE = 15
@@ -156,6 +157,198 @@ def _history(conn, exercise, where, args, page):
     return {"rows": output, "page": page, "pages": pages, "total": total}
 
 
+def _positive(value):
+    return value is not None and math.isfinite(value) and value > 0
+
+
+# Parameter trends never synthesize new speeds, distance, grade or pace.
+# Extensive quantities add; rates need actual duration or distance weights.
+CARDIO_SUM_FIELDS = {"distance_km","floors","steps","laps","repetitions",
+                     "active_minutes","rest_minutes","elevation_gain_m"}
+CARDIO_TIME_FIELDS = {"speed_kmh","incline_percent","power_watts","cadence_rpm",
+                      "stroke_rate_spm","steps_per_min","reps_per_min","avg_heart_rate_bpm"}
+CARDIO_DISTANCE_FIELDS = {"pace_sec_per_km","pace_sec_per_500m","pace_sec_per_100m"}
+CARDIO_DETAIL_FIELDS = (CARDIO_SUM_FIELDS | CARDIO_TIME_FIELDS | CARDIO_DISTANCE_FIELDS |
+                        {"resistance_level","pool_length_m","load_kg","rpe"})
+
+
+def _finite_metric(value):
+    return type(value) in (int,float) and math.isfinite(value) and value >= 0
+
+
+def _structured_metrics(item):
+    raw = item.get("cardio_metrics")
+    data = {k:v for k,v in raw.items() if k in CARDIO_DETAIL_FIELDS and _finite_metric(v)} if isinstance(raw,dict) else {}
+    if isinstance(raw,dict) and raw.get("effort_level") in ("moderate","vigorous"):
+        data["effort_level"]=raw["effort_level"]
+    for key in ("incline_percent","speed_kmh","rpe"):
+        if key not in data and _finite_metric(item.get(key)):
+            data[key] = item[key]
+    return data
+
+
+def _parameter_trends(segments):
+    """Aggregate actual values only, without using estimated time as rate weights."""
+    output = {}
+    for key in sorted(CARDIO_SUM_FIELDS | CARDIO_TIME_FIELDS | CARDIO_DISTANCE_FIELDS):
+        matches = [seg for seg in segments if key in seg["metrics"]]
+        if not matches:
+            continue
+        if key in CARDIO_SUM_FIELDS:
+            output[key] = sum(seg["metrics"][key] for seg in matches)
+            continue
+        if len(matches) == 1:
+            output[key] = matches[0]["metrics"][key]
+            continue
+        weights = [seg["metrics"].get("distance_km") if key in CARDIO_DISTANCE_FIELDS else
+                   seg["durationMinutes"] if not seg["estimated"] else None for seg in matches]
+        if all(_positive(w) for w in weights):
+            output[key] = sum(seg["metrics"][key]*w for seg,w in zip(matches,weights))/sum(weights)
+    return {k:round(v,3) if k=="distance_km" else _value(v) for k,v in output.items()}
+
+
+def _cardio_metrics(session, items, exercise_id):
+    """Allocate only a real recorded session clock, never a made-up default duration.
+
+    Direct segment durations or explicit cardio notes are recorded. Unknown legacy
+    segment durations may receive a proportional share of the logged session
+    clock after known durations; later additions (extra_minutes=0) are unknown.
+    """
+    known, unknown = {}, []
+    for item in items:
+        explicit = item["extra_minutes"]
+        note = _minutes(item["note"]) if item["muscle"] == "有氧" else 0
+        if _positive(explicit):
+            known[item["id"]] = (explicit, False)
+        elif explicit is None and _positive(note):
+            known[item["id"]] = (note, False)
+        elif explicit is None:
+            unknown.append(item)
+    # A workout-level note can describe a specific exercise only if one
+    # working segment exists. Otherwise the note is too ambiguous to use.
+    if len(items) == 1 and items[0]["id"] not in known and items[0]["extra_minutes"] is None:
+        note = _minutes(session["note"])
+        if _positive(note):
+            known[items[0]["id"]] = (note, False)
+            unknown = []
+    clock = _duration(session)
+    if unknown and _positive(clock):
+        remaining = clock - sum(v[0] for v in known.values())
+        if remaining > 0:
+            for item in unknown:
+                known[item["id"]] = (remaining / len(unknown), True)
+    target = [item for item in items if item["exercise_id"] == exercise_id]
+    rec, est, net, segments = [], [], [], []
+    notes = list(dict.fromkeys(item["note"] for item in target if item["note"]))
+    missing_duration = missing_energy = False
+    default_met = acsm = met_based = False
+    sources=set()
+    for item in target:
+        duration = known.get(item["id"])
+        metrics = _structured_metrics(item)
+        segment = {"metrics": metrics,
+                   "inclinePercent": metrics.get("incline_percent"),
+                   "speedKmh": metrics.get("speed_kmh"),
+                   "durationMinutes": duration[0] if duration else None,
+                   "estimated": duration[1] if duration else False,
+                   "estimateSource": None}
+        if metrics:
+            segments.append(segment)
+        if not duration:
+            missing_duration = missing_energy = True
+            continue
+        minutes, estimated = duration
+        (est if estimated else rec).append(minutes)
+        snapshot = item.get("cardio_net_kcal")
+        if _finite_metric(snapshot):
+            # New structured sessions preserve the exact persisted energy
+            # method/weight snapshot. Old snapshot column originally only
+            # contained the ACSM treadmill-walking calculation.
+            source_name = item.get("cardio_estimate_source") or "acsm_walk"
+            segment["estimateSource"] = source_name
+            sources.add(source_name)
+            net.append(snapshot)
+            acsm = acsm or "acsm" in source_name.lower()
+            met_based = met_based or "met" in source_name.lower()
+            continue
+        weight = item.get("cardio_weight_kg") or session["historical_weight_kg"]
+        if not _positive(weight):
+            missing_energy = True
+            continue
+        met = item["historical_met"] if item["historical_met"] is not None else item["met"]
+        if not _positive(met):
+            met = 5
+            default_met = True
+        net.append(max(met - 1, 0) * 3.5 * weight / 200 * minutes)
+        source_name="legacy_met"
+        segment["estimateSource"]=source_name
+        sources.add(source_name)
+        met_based = True
+    return {"sessions": 1, "recordedMinutes": _known_sum(rec), "estimatedMinutes": _known_sum(est),
+            "durationMinutes": _known_sum(rec + est), "netKcal": _known_sum(net),
+            "incompleteDurationSessions": int(missing_duration), "incompleteEnergySessions": int(missing_energy),
+            "defaultMetSessions": int(default_met), "acsmSessions":int(acsm), "metEstimateSessions":int(met_based),
+            "estimateSources":sorted(sources),"parameters":_parameter_trends(segments),
+            "notes": notes, "segments":segments}
+
+
+def _cardio_aggregate(rows):
+    return {"sessions": sum(r["sessions"] for r in rows),
+            "estimateSources":sorted({source for r in rows for source in r["estimateSources"]}),
+            "parameters":_parameter_trends([seg for r in rows for seg in r["segments"]]),
+            **{k: _known_sum(r[k] for r in rows) for k in
+                ("recordedMinutes","estimatedMinutes","durationMinutes","netKcal")},
+            **{k: sum(r[k] for r in rows) for k in
+                ("incompleteDurationSessions","incompleteEnergySessions","defaultMetSessions","acsmSessions","metEstimateSessions")}}
+
+
+def _cardio_output(row):
+    output={**row, **{k: _value(row[k]) for k in
+        ("recordedMinutes","estimatedMinutes","durationMinutes","netKcal")}}
+    if "segments" in output:
+        output["segments"]=[{**seg,"durationMinutes":_value(seg["durationMinutes"])} for seg in row["segments"]]
+    return output
+
+
+def _cardio_history(conn, exercise, where, args, view, page):
+    where += " AND COALESCE(s.is_warmup,0)=0"
+    total = conn.execute("""SELECT COUNT(DISTINCT w.id) n FROM workout_set s
+        JOIN workout w ON w.id=s.workout_id WHERE """ + where, args).fetchone()["n"]
+    pages=max(1,(total+PAGE_SIZE-1)//PAGE_SIZE)
+    page=min(page,pages)
+    query="""SELECT w.*, (SELECT bm.weight_kg FROM body_metric bm
+        WHERE bm.owner_id=w.owner_id AND bm.local_date<=w.local_date
+        AND bm.weight_kg IS NOT NULL ORDER BY bm.local_date DESC LIMIT 1) AS historical_weight_kg
+        FROM workout w WHERE w.id IN (SELECT DISTINCT w.id FROM workout_set s
+            JOIN workout w ON w.id=s.workout_id WHERE """+where+""")
+        ORDER BY w.local_date DESC,w.id DESC"""
+    parameters=args
+    if view=="history":
+        query+=" LIMIT %s OFFSET %s"
+        parameters=(*args,PAGE_SIZE,(page-1)*PAGE_SIZE)
+    sessions=conn.execute(query,parameters).fetchall()
+    grouped={r["id"]:[] for r in sessions}
+    if grouped:
+        items=conn.execute("""SELECT s.id,s.exercise_id,s.workout_id,s.note,s.extra_minutes,s.rpe,
+            s.historical_met,s.incline_percent,s.speed_kmh,s.cardio_weight_kg,s.cardio_net_kcal,
+            s.cardio_metrics,s.cardio_estimate_source,e.met,e.muscle FROM workout_set s
+            JOIN workout w ON w.id=s.workout_id JOIN exercise e ON e.id=s.exercise_id
+            WHERE w.owner_id=%s AND e.owner_id=w.owner_id AND s.workout_id=ANY(%s)
+            AND COALESCE(s.is_warmup,0)=0 ORDER BY s.id""",(args[0],list(grouped))).fetchall()
+        for item in items:
+            grouped[item["workout_id"]].append(item)
+    raw=[{"workoutId":w["id"],"date":w["local_date"],"title":w["title"],
+          **_cardio_metrics(w,grouped[w["id"]],exercise["id"])} for w in sessions]
+    if view=="history":
+        return {"rows":[_cardio_output(r) for r in raw],"page":page,"pages":pages,"total":total}
+    dates={}
+    for row in raw:
+        dates.setdefault(row["date"],[]).append(row)
+    points=[{"date":date,**_cardio_aggregate(day_rows)} for date,day_rows in sorted(dates.items())]
+    return {"points":[_cardio_output(r) for r in points],
+            "summary":_cardio_output({"days":len(points),**_cardio_aggregate(raw)})}
+
+
 def exercise_history(owner, query):
     name, view, year, page = _parameters(query)
     with connection() as conn:
@@ -174,6 +367,9 @@ def exercise_history(owner, query):
         if year != "all":
             where += " AND w.local_date BETWEEN %s AND %s"
             args += (year + "-01-01", year + "-12-31")
-        data = _history(conn, exercise, where, args, page) if view == "history" else _stats(conn, exercise, where, args)
+        if exercise["muscle"]=="有氧":
+            data=_cardio_history(conn,exercise,where,args,view,page)
+        else:
+            data = _history(conn, exercise, where, args, page) if view == "history" else _stats(conn, exercise, where, args)
         return {"exercise": {key: exercise[key] for key in ("name", "muscle", "equipment")},
                 "year": year, "years": [int(row["year"]) for row in years], **data}

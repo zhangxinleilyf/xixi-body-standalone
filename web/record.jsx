@@ -1,3 +1,4 @@
+import cardioConfig from '../data/cardio-metrics.json';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Dumbbell, Plus, Search, Trash2, Utensils, X } from 'lucide-react';
 import {
@@ -237,6 +238,27 @@ function SetFields({ index, defaults, remove }) {
   </div>;
 }
 
+function cardioGroup(name, muscle) {
+  return muscle === '有氧' && Object.keys(cardioConfig.groups).find(group => cardioConfig.groups[group].includes(name));
+}
+function cardioKeys(group) {
+  return [...(cardioConfig.groupFields[group] || []), ...cardioConfig.commonFields];
+}
+function readCardio(fields, group) {
+  return Object.fromEntries(cardioKeys(group).map(key => [key,
+    key === 'effort_level' ? (fields['cardio_' + key] || null) : (toNumber(fields['cardio_' + key]) ?? null)]));
+}
+function CardioFields({group,defaults={}}) {
+  return <div className="columns-2">{cardioKeys(group).map(key => {
+    if (key === 'effort_level') return <Field key={key} label="运动强度（选填）">
+      <select name={'cardio_' + key} defaultValue={defaults[key] || ''}><option value="">未知</option>
+      <option value="moderate">中等强度</option><option value="vigorous">高强度</option></select></Field>;
+    const [label,unit,min,max,step] = cardioConfig.fields[key];
+    return <NumberField key={key} label={label + '（选填）'} name={'cardio_' + key}
+      min={min} max={max} step={step} unit={unit} defaultValue={defaults[key] ?? ''}/>;
+  })}</div>;
+}
+
 export function TrainingForm() {
   const { modal, date, go, done } = useApp();
   const [when, setWhen] = useState(date);
@@ -255,6 +277,9 @@ export function TrainingForm() {
   }, [sets.length]);
   const record = useRecord();
   const exercises = useData('/exercises');
+  const matched = selected ?? exercises.data?.exercises.find(ex => ex.name === name.trim());
+  const group = cardioGroup(name.trim(), matched?.muscle);
+  const walking = Boolean(group);
   async function save(fields) {
     if (!name.trim()) throw new Error('请输入动作名称');
     const title = fields.title.trim() || '日常训练';
@@ -263,19 +288,20 @@ export function TrainingForm() {
       date: when, title,
       exercises: [{
         durationMinutes: toNumber(fields.durationMinutes) ?? null,
-        name: name.trim(), muscle: exercise?.muscle || fields.muscle || '', equipment: exercise?.equipment || fields.equipment || '',
-        sets: sets.map((_, i) => readSet(fields, i))
+        name: name.trim(), muscle: exercise?.muscle || (walking ? '有氧' : fields.muscle) || '', equipment: exercise?.equipment || (walking ? '有氧器械' : fields.equipment) || '',
+        ...(walking ? { cardioMetrics: readCardio(fields, group) } : {}),
+        sets: walking ? [{ weight: 0, reps: 1 }] : sets.map((_, i) => readSet(fields, i))
       }]
     });
-    done('已记录 ' + sets.length + ' 组' + name);
+    done(walking ? '已记录本次' + name : '已记录 ' + sets.length + ' 组' + name);
     go('training', when);
   }
   return <FormModal title={modal.title ? '添加动作' : '记录训练'} wide submit="保存训练" onSave={save}>
     <div className="columns-2">
       <RecordDate value={when} onChange={setWhen}/>
       <Field label="训练名称"><input name="title" maxLength={120} defaultValue={modal.title || '日常训练'} placeholder="例如，上肢训练"/></Field>
-      <NumberField label="本次新增动作总时长（选填）" name="durationMinutes" min={1} max={600} step="1" unit="分钟"
-        hint="留空按每组 3 分钟估算消耗。填写时长不影响饮食回补。"/>
+      <NumberField label={walking ? "本段训练时长（选填）" : "本次新增动作总时长（选填）"} name="durationMinutes" min={1} max={600} step="1" unit="分钟"
+        hint={walking ? "填写实际时长；未知留空。" : "留空按每组 3 分钟估算消耗。填写时长不影响饮食回补。"}/>
     </div>
     {exercises.error && <div className="inline"><small role="alert">动作库加载失败：{exercises.error}</small><Button kind="soft" onClick={exercises.retry}>重试</Button></div>}
     <Lookup records={exercises.data?.exercises} value={name} selected={selected} onChange={v => { setName(v); setSelected(null); }}
@@ -287,7 +313,10 @@ export function TrainingForm() {
         </select></Field>
         <Field label="器械" hint="选填"><input name="equipment" maxLength={40} placeholder="例如，哑铃、自重"/></Field>
       </div>}
-    <div className="stack training-set-editor" ref={editor}>
+    {walking ? <div className="stack">
+      <CardioFields key={group} group={group}/>
+      <p className="hint">只填真实测量值，未知留空。系统按适用的 ACSM 公式或已发布 MET 估算净热量，档位不等于实际功率；饮食回补规则不变。</p>
+    </div> : <div className="stack training-set-editor" ref={editor}>
       <div className="workout-sets">
         {sets.map((set, i) => <SetFields key={set.id} index={i} defaults={set}
           remove={sets.length > 1 ? () => setSets(sets.filter(s => s.id !== set.id)) : null}/>)}
@@ -297,7 +326,7 @@ export function TrainingForm() {
         followNewSet.current = true;
         setSets([...sets, { id: sets.at(-1).id + 1, ...values }]);
       }}>再加一组</Button>
-    </div>
+    </div>}
     <p className="hint">同日同名训练会合并。自重动作只填额外负重，RPE 为 0 至 10 的主观用力程度。</p>
   </FormModal>;
 }
@@ -305,14 +334,28 @@ export function TrainingForm() {
 function SetForm() {
   const { modal: { workout, ex, set }, done } = useApp();
   const last = set || ex.sets.at(-1);
-  return <FormModal title={ex.name + (set ? ' · 编辑训练组' : ' · 加一组')} onSave={async fields => {
+  const group = cardioGroup(ex.name, ex.muscle);
+  const walking = Boolean(group);
+  const oldMetrics = {...(set?.cardio_metrics || {}), ...(set?.incline_percent != null ? {incline_percent:set.incline_percent} : {}), ...(set?.speed_kmh != null ? {speed_kmh:set.speed_kmh} : {})};
+  function walkingFields(fields) {
+    const duration = toNumber(fields.durationMinutes) ?? null;
+    const values = readCardio(fields, group);
+    if (!set) return {weight:0,reps:1,durationMinutes:duration,cardioMetrics:values};
+    const changes=Object.fromEntries(Object.entries(values).filter(([key,value]) => value !== (oldMetrics[key] ?? null)));
+    return {...(duration !== (set.duration_minutes || null) ? {durationMinutes:duration} : {}),
+      ...(Object.keys(changes).length ? {cardioMetrics:changes} : {})};
+  }
+  return <FormModal title={ex.name + (walking ? (set ? ' · 编辑有氧段' : ' · 添加有氧段') : (set ? ' · 编辑训练组' : ' · 加一组'))} onSave={async fields => {
     await request(set ? '/sets/' + set.id : '/sets', {
-      method: set ? 'PATCH' : 'POST', data: { ...readSet(fields, 0), workoutId: workout.id, name: ex.name }
+      method: set ? 'PATCH' : 'POST', data: { ...(walking ? walkingFields(fields) : readSet(fields, 0)), workoutId: workout.id, name: ex.name }
     });
     done(set ? '训练组已更新' : '已增加一组');
-  }} secondary={set && <Remove label="删除训练组" path={'/sets/' + set.id} text={'将移除' + ex.name + ' ' + set.weight_kg + ' kg × ' + set.reps + ' 次。'}/>}>
-    <div className="single-set"><SetFields index={0} defaults={{ weight: last?.weight_kg ?? 0, reps: last?.reps ?? 10, rpe: last?.rpe }}/></div>
-    {!set && <p className="hint">新增一组按 3 分钟估算。</p>}
+  }} secondary={set && <Remove label={walking?"删除有氧段":"删除训练组"} path={'/sets/' + set.id} text={walking?'将移除本段'+ex.name+'。':'将移除' + ex.name + ' ' + set.weight_kg + ' kg × ' + set.reps + ' 次。'}/>}>
+    {walking ? <div className="stack">
+      <NumberField label="实际时长（选填）" name="durationMinutes" min={1} max={600} step={1} unit="分钟" defaultValue={set?.duration_minutes || ''}/>
+      <CardioFields group={group} defaults={oldMetrics}/>
+    </div> : <div className="single-set"><SetFields index={0} defaults={{ weight: last?.weight_kg ?? 0, reps: last?.reps ?? 10, rpe: last?.rpe }}/></div>}
+    {!set && !walking && <p className="hint">新增一组按 3 分钟估算。</p>}
     <p className="hint">RPE 为 0 至 10 的主观用力程度。{ex.equipment === '自重' ? '自重动作只填额外负重。' : ''}</p>
   </FormModal>;
 }

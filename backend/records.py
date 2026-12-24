@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from . import repo
 from .db import connection
+from .cardio import valid_metrics_shape, GROUPS
 
 MEALS = ("breakfast", "lunch", "dinner", "snack")
 UNITS = ("g", "ml", "serving")
@@ -61,6 +62,10 @@ def valid_set(item, partial=False):
         and optional(item.get("rpe"), 0, 10)
         and bounded_text(item.get("note"), 1000)
         and type(item.get("warmup")) in (bool, type(None))
+        and optional(item.get("durationMinutes"),1,600)
+        and optional(item.get("inclinePercent"),0,30)
+        and optional(item.get("speedKmh"),0.1,30)
+        and valid_metrics_shape(item.get("cardioMetrics"))
     )
 
 
@@ -84,6 +89,10 @@ def valid_record(kind, data):
             isinstance(item, dict) and text(item.get("name"))
             and bounded_text(item.get("muscle"), 40) and bounded_text(item.get("equipment"), 40)
             and optional(item.get("durationMinutes"), 1, 600)
+            and optional(item.get("inclinePercent"), 0, 30)
+            and optional(item.get("speedKmh"), 0.1, 30)
+            and valid_metrics_shape(item.get("cardioMetrics"))
+            and (item.get("inclinePercent") is None and item.get("speedKmh") is None and item.get("cardioMetrics") is None or item["name"].strip() in GROUPS)
             and listed(item.get("sets"), 100) and all(valid_set(entry) for entry in item["sets"])
             for item in exercises
         )
