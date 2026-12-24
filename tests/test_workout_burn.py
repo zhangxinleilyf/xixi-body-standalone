@@ -102,6 +102,28 @@ class WorkoutBurn(unittest.TestCase):
             self.assertEqual(summary["target"]["added"], 21)
             self.assertAlmostEqual(summary["target"]["kcal"] - summary["baseTarget"]["kcal"], 21, delta=.06)
 
+    def test_heat_plot_with_estimated_training_duration(self):
+        self.date = "2026-12-08"
+        repo.set_profile(self.owner, {"sex": "male", "height_cm": 180, "birth_year": 1990})
+        repo.log_weight(self.owner, "2026-12-07", 70)
+        for meal in ("breakfast", "lunch"):
+            nutrition.add_meal(self.owner, {"date": self.date, "meal": meal, "items": [
+                {"name": "meal", "amount": 100, "unit": "g", "kcal": 600}]})
+        self.log("A", 6, None, count=2)
+        point = nutrition.daily_series(self.owner, days=2, end=self.date)[-1]
+        self.assertEqual(point["weightDate"], "2026-12-07")
+        self.assertEqual(point["status"], "estimated")
+        self.assertTrue(point["estimatedDuration"])
+        self.assertGreater(point["burn"], 0)
+        self.assertAlmostEqual(point["diff"], 1200 - point["tdee"], places=1)
+        summary = nutrition.day_summary(self.owner, self.date)
+        self.assertEqual(summary["balance"]["diff"], point["diff"])
+        self.assertTrue(summary["balance"]["estimatedDuration"])
+        self.assertEqual(repo.average_balance(self.owner, nutrition.range_totals(
+            self.owner, self.date, self.date)), {"value": point["diff"], "days": 1})
+        self.assertIsNone(repo.expenditure(self.owner, self.date, 600, 1)["diff"])
+        self.assertIsNone(repo.expenditure(self.owner, repo.local_date(), 1200, 2)["diff"])
+
     def test_heat_plot_before_first_weigh_in(self):
         self.date = "2026-12-08"
         repo.set_profile(self.owner, {"sex": "male", "height_cm": 180, "birth_year": 1990})

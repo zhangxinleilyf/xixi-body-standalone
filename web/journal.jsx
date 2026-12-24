@@ -168,7 +168,7 @@ export function Meals({ day }) {
     })}
     <div className="meal-footer">
       <span>钠 <b>{fmt(day.totals.sodium_mg)}</b> mg</span><span>糖 <b>{fmt(day.totals.sugar_g)}</b> g</span>
-      {day.balance && day.count > 0 && <span>估算热量差 <b>{day.balance.diff > 0 ? '+' : ''}{fmt(day.balance.diff)}</b> kcal</span>}
+      {day.balance && day.count > 0 && <span>估算热量差 <b>{day.balance.diff > 0 ? '+' : ''}{fmt(day.balance.diff)}</b> kcal{day.balance.estimatedDuration && '（训练时长估算）'}</span>}
       {!day.balance && day.count > 0 && day.expenditure?.status === 'day-open' && <span>全天热量差暂不计算</span>}
     </div>
   </section>;

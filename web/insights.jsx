@@ -87,10 +87,11 @@ function IntakePlot({ days }) {
         ? `摄入 ${fmt(current.intake)} − 估算消耗 ${fmt(current.tdee)}（日常 ${fmt(current.base)} + 净运动 ${fmt(current.burn)}）kcal`
         : current.status === 'day-open' ? '当天还没结束，暂不计算全天热量差。'
           : current.status === 'insufficient-meals' ? '饮食记录不足，暂不计算全天热量差。'
-          : current.status === 'uncertain-training' ? '训练时长不完整，暂不计算全天热量差。'
+          : current.status === 'uncertain-training' ? '运动消耗无法估算，暂不计算全天热量差。'
           : '缺少身体资料或体重记录，暂不计算。'}
         {current.diff != null && current.weightDate && current.weightDate !== current.date &&
-          ` · 采用 ${current.weightDate} 的体重估算`}</p>}
+          ` · 采用 ${current.weightDate} 的体重估算`}
+        {current.diff != null && current.estimatedDuration && ' · 未填写时长的训练按每组默认3分钟估算'}</p>}
       <div className={'heat-plot' + (diff ? ' diff' : '')}>{days.map(d =>
         <button key={d.date} title={shortDate(d.date) + (d.logged && d[metric] != null ? ' · ' + fmt(d[metric]) + ' kcal' : ' · 暂无数据')}
           aria-pressed={d.date === current.date} onMouseEnter={() => setSelected(d.date)} onFocus={() => setSelected(d.date)}
@@ -193,7 +194,7 @@ export function Trends() {
           </section>
         </div>
         <MuscleDistribution/>
-        <p className="hint">每日消耗为日常基线加净运动消耗。优先使用当天或此前最近的体重，首次称重前的日期用首次实测体重估算。热量差只统计已结束、至少记了两顿正餐的日期，仍可能受漏记影响。</p>
+        <p className="hint">每日消耗为日常基线加净运动消耗。优先使用当天或此前最近的体重，首次称重前的日期用首次实测体重估算。未填写训练时长时按默认每组3分钟估算。热量差只统计已结束、至少记了两顿正餐的日期，仍可能受漏记影响。</p>
         <PhysiqueCard data={physique}/>
       </div>;
     }}</Load>

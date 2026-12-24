@@ -199,11 +199,12 @@ def expenditure(owner, date, intake, main_meals, base=_UNSET, burn=_UNSET):
     status = ("day-open" if date >= local_date() else "insufficient-meals" if main_meals < 2
               else "estimated" if base else "missing-baseline")
     exercise = burn.get("kcal") or 0
-    if status == "estimated" and burn and (burn.get("estimatedDuration") or burn.get("kcal") is None):
+    if status == "estimated" and burn and burn.get("kcal") is None:
         status = "uncertain-training"
     tdee = round1(base["tdee"] + exercise) if base and (not burn or burn.get("kcal") is not None) else None
     return {"status": status, "intake": round1(intake), "bmr": base.get("bmr"), "tdee": tdee,
             "base": base.get("tdee"), "burn": exercise, "weightDate": base.get("weightDate"),
+            "estimatedDuration": bool(burn.get("estimatedDuration")),
             "diff": round1(intake - tdee) if status == "estimated" else None}
 
 
