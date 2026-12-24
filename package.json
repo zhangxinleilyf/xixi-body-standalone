@@ -58,8 +58,7 @@
       "notarize": false,
       "artifactName": "LoopBody-Desktop-${version}-mac-${arch}.${ext}",
       "extendInfo": {
-        "NSCameraUsageDescription": "用于 AI 记录中拍摄食物或其他用户主动提交的照片。",
-        "NSMicrophoneUsageDescription": "仅在用户主动使用 AI 记录的语音输入时申请麦克风。"
+        "NSCameraUsageDescription": "用于 AI 记录中拍摄食物或其他用户主动提交的照片。"
       }
     }
   },

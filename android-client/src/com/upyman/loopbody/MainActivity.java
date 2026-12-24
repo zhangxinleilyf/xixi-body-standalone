@@ -5,8 +5,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.provider.MediaStore;
-import android.speech.RecognizerIntent;
-import org.json.JSONObject;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient.FileChooserParams;
 import android.content.ContentResolver;
@@ -50,7 +48,6 @@ import java.util.Collections;
 
 public final class MainActivity extends Activity {
     private static final int MEDIA_REQUEST = 20;
-    private static final int SPEECH_ACTIVITY = 25, SPEECH_PERMISSION = 26;
     private PermissionRequest pendingMedia;
     private static final int PICK_IMAGE = 21, CAPTURE_IMAGE = 22, CAMERA_FILE_PERMISSION = 23, SAVE_APK = 24;
     private ValueCallback<Uri[]> pendingFile;
@@ -59,11 +56,10 @@ public final class MainActivity extends Activity {
     private File pendingExport;
     private boolean checkingUpdate, manualUpdateRequested;
     private static final String UPDATE_URL = TrustedUrl.HOME + "__android_check_update";
-    private static final String DICTATION_URL = TrustedUrl.HOME + "__android_dictation";
-    private boolean speechPending;
     // Inject the Android-specific entry into the currently deployed mobile menu. No JavaScript bridge.
     private static final String UPDATE_MENU_JS =
         "(function(){if(window.__loopAndroidMenu)return;window.__loopAndroidMenu=true;" +
+        "var style=document.createElement('style');style.textContent='.desktop-composer .record-mic{display:none!important}.desktop-composer .desktop-send{justify-content:space-between}';document.head.appendChild(style);" +
         "function add(){var m=document.querySelector('.more-menu');if(!m||m.querySelector('[data-loop-update]'))return;" +
         "var a=document.createElement('a');a.setAttribute('data-loop-update','');a.href='" + UPDATE_URL + "';" +
         "a.textContent='检查更新';a.style.gap='10px';a.style.padding='10px 12px';m.appendChild(a);}" +
@@ -144,10 +140,6 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
-                if (DICTATION_URL.equals(url)) {
-                    if (request.isForMainFrame() && request.hasGesture() && TrustedUrl.isAppUrl(view.getUrl())) startSpeech();
-                    return true;
-                }
                 if (UPDATE_URL.equals(url)) {
                     if (request.isForMainFrame() && request.hasGesture() && TrustedUrl.isAppUrl(view.getUrl())) checkUpdates(true);
                     return true;
@@ -168,7 +160,9 @@ public final class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView view, String url) {
-                if (TrustedUrl.isAppUrl(url)) view.evaluateJavascript("window.loopBodyAndroidSpeech=true;" + UPDATE_MENU_JS, null);
+                if (TrustedUrl.isAppUrl(url)) {
+                    view.evaluateJavascript(UPDATE_MENU_JS, null);
+                }
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 if (pendingFile != null) finishFile(null);
@@ -232,12 +226,11 @@ public final class MainActivity extends Activity {
         if (resources.length != 1 || !TrustedUrl.isAppOrigin(request.getOrigin().toString())
                 || !TrustedUrl.isAppUrl(webView.getUrl())) return null;
         if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) return Manifest.permission.CAMERA;
-        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])) return Manifest.permission.RECORD_AUDIO;
         return null;
     }
     private void requestMedia(PermissionRequest request) {
         String permission = trustedMediaPermission(request);
-        if (permission == null || pendingMedia != null || speechPending || isFinishing() || isDestroyed()) {
+        if (permission == null || pendingMedia != null || isFinishing() || isDestroyed()) {
             request.deny();
         } else if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
             request.grant(request.getResources());
@@ -246,38 +239,8 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{permission}, MEDIA_REQUEST);
         }
     }
-    private void speechResult(String text, String error) {
-        speechPending = false;
-        if (webView == null || isFinishing() || isDestroyed() || !TrustedUrl.isAppUrl(webView.getUrl())) return;
-        webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('loopbody-android-speech',{detail:{text:"
-                + JSONObject.quote(text == null ? "" : text) + ",error:" + JSONObject.quote(error == null ? "" : error) + "}}))", null);
-    }
-    private void startSpeech() {
-        if (speechPending) return;
-        if (pendingMedia != null || pendingFile != null || isFinishing() || isDestroyed()) { speechResult("", "请结束当前操作后再试"); return; }
-        speechPending = true;
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchSpeech();
-        else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, SPEECH_PERMISSION);
-    }
-    private void launchSpeech() {
-        try {
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "请描述饮食、训练或身体记录");
-            startActivityForResult(intent, SPEECH_ACTIVITY);
-        } catch (RuntimeException e) { speechResult("", "系统语音识别不可用，请使用键盘语音输入"); }
-    }
-
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == SPEECH_PERMISSION) {
-            if (!speechPending) return;
-            if (grantResults.length == 1 && grantResults[0] == PackageManager.PERMISSION_GRANTED) launchSpeech();
-            else speechResult("", "未获得麦克风权限，请在系统设置授权");
-            return;
-        }
         if (requestCode == CAMERA_FILE_PERMISSION) {
             if (pendingFile == null) return;
             if (grantResults.length == 1 && grantResults[0] == PackageManager.PERMISSION_GRANTED) launchCamera();
@@ -346,14 +309,6 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == SPEECH_ACTIVITY) {
-            if (!speechPending) return;
-            java.util.ArrayList<String> results = resultCode == RESULT_OK && data != null
-                ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
-            if (results != null && !results.isEmpty()) speechResult(results.get(0), "");
-            else speechResult("", resultCode == RESULT_CANCELED ? "已取消语音输入" : "没有识别到语音，请重试");
-            return;
-        }
         if (requestCode == SAVE_APK) {
             File selected = pendingExport;
             pendingExport = null;

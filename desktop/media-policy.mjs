@@ -1,7 +1,7 @@
 // The main window must be on the configured site; Electron may provide the
 // requesting origin alone, so compare origins separately from the page path.
 export function mediaTypeForRequest({ permission, requestingUrl, mainUrl, configuredSite, mediaTypes, isMainFrame, sameContents }) {
-  if (permission !== 'media' || isMainFrame === false || !sameContents || mediaTypes?.length !== 1 || !['audio','video'].includes(mediaTypes[0])) return null;
+  if (permission !== 'media' || isMainFrame === false || !sameContents || mediaTypes?.length !== 1 || mediaTypes[0] !== 'video') return null;
   try {
     const expected = new URL(configuredSite + '/');
     const page = new URL(mainUrl);

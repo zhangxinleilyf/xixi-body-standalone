@@ -353,6 +353,13 @@ ALTER TABLE desktop_message ADD COLUMN IF NOT EXISTS client_request_id TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS desktop_message_client_request_idx
     ON desktop_message(owner_id, client_request_id);
 
+-- The task's transient image is cleared on completion; keep the submitted
+-- chat attachment separately for account-scoped historical previews.
+CREATE TABLE IF NOT EXISTS desktop_message_photo (
+    message_id TEXT PRIMARY KEY REFERENCES desktop_message(id) ON DELETE CASCADE,
+    jpeg BYTEA NOT NULL CHECK (octet_length(jpeg) BETWEEN 1 AND 8000000)
+);
+
 -- Isolated admin illustration jobs. A desktop message supplies only the scheduling lease.
 ALTER TABLE desktop_device ADD COLUMN IF NOT EXISTS image_generation_supported BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TABLE IF NOT EXISTS exercise_image_job (

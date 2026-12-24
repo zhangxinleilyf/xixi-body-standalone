@@ -49,8 +49,8 @@ test('model-supplied HTML and external image requests are inert; unsafe schemes 
 });
 
 import { mediaTypeForRequest } from '../desktop/media-policy.mjs';
-test('microphone and camera are granted only for the configured main desktop page',()=>{
- const args={permission:'media',requestingUrl:'https://example.test',mainUrl:'https://example.test/loop-body/#ai-record',configuredSite:'https://example.test/loop-body',mediaTypes:['audio'],isMainFrame:true,sameContents:true};
- assert.equal(mediaTypeForRequest(args),'audio');assert.equal(mediaTypeForRequest({...args,mediaTypes:['video']}),'video');
+test('only camera is granted for the configured main desktop page',()=>{
+ const args={permission:'media',requestingUrl:'https://example.test',mainUrl:'https://example.test/loop-body/#ai-record',configuredSite:'https://example.test/loop-body',mediaTypes:['video'],isMainFrame:true,sameContents:true};
+ assert.equal(mediaTypeForRequest(args),'video');assert.equal(mediaTypeForRequest({...args,mediaTypes:['audio']}),null);
  for(const bad of [{mediaTypes:['audio','video']},{mediaTypes:['screen']},{permission:'geolocation'},{requestingUrl:'https://evil.test'},{mainUrl:'https://example.test/other/'},{isMainFrame:false},{sameContents:false}])assert.equal(mediaTypeForRequest({...args,...bad}),null);
 });

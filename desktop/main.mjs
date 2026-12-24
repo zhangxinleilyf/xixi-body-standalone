@@ -136,8 +136,7 @@ function openLoopBody(site, hash = '') {
       reply(false); return;
     }
     if (!isMac) { reply(true); return; }
-    const type = kind === 'audio' ? 'microphone' : 'camera';
-    systemPreferences.askForMediaAccess(type).then(allowed => reply(allowed)).catch(() => reply(false));
+    systemPreferences.askForMediaAccess('camera').then(allowed => reply(allowed)).catch(() => reply(false));
   });
   if (!isMac) window.removeMenu();
   if (isWindows) {

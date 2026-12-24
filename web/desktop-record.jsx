@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUp, ArrowUpRight, Check, Droplets, Dumbbell, Image as ImageIcon,
-  Link2, Maximize2, Mic, Minus, Monitor, RefreshCw, Scale, Settings2, Square, Unplug, Utensils, X } from 'lucide-react';
+  Link2, Maximize2, Minus, Monitor, RefreshCw, Scale, Settings2, Square, Unplug, Utensils, X } from 'lucide-react';
 import { request, today, useAction, useApp } from './api';
-import { PhotoPicker, PromptInput, useDictation, VoiceWave } from './record-input';
+import { PhotoPicker, PromptInput } from './record-input';
 import { compressRecordImage, sendRecordWithPhoto } from './record-image';
 import { RecordMarkdown } from './record-markdown';
-import { Button, IconButton, Message } from './ui';
+import { Button, IconButton, Message, Modal } from './ui';
 import './desktop-record.css';
 
 const endpoint = '/api/desktop';
@@ -180,6 +180,23 @@ function useDotPosition() {
   };
 }
 
+function RecordPhoto({ src, draft = false }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); setOpen(false); }, [src]);
+  const label = draft ? '预览待发送照片' : '查看照片';
+  return <>
+    {failed ? <small className="record-photo-unavailable">照片暂时无法加载</small> :
+      <button type="button" className={'record-photo-preview' + (draft ? ' draft' : '')}
+        aria-label={label} onClick={() => setOpen(true)}>
+        <img src={src} alt={label} loading={draft ? 'eager' : 'lazy'} onError={() => setFailed(true)}/>
+      </button>}
+    {open && <Modal title="照片预览" wide onClose={() => setOpen(false)}>
+      <div className="record-photo-large"><img src={src} alt="照片大图"/></div>
+    </Modal>}
+  </>;
+}
+
 function ConversationItem({ message }) {
   const { receipt, status, text, reply, error, liveProgress } = message;
   const waiting = ['queued', 'running', 'pending'].includes(status);
@@ -207,7 +224,10 @@ function ConversationItem({ message }) {
     return () => cancelAnimationFrame(frame);
   }, [waiting, reply]);
   return <article className="desktop-message">
-    <p className="desktop-user-message">{text || <><ImageIcon size={16}/> 发送了一张照片</>}</p>
+    <div className="desktop-user-message">
+      {message.hasImage && <RecordPhoto src={'api/desktop/messages/' + encodeURIComponent(message.id) + '/photo'}/>}
+      {text ? <p>{text}</p> : !message.hasImage && <p><ImageIcon size={16}/> 发送了一张照片</p>}
+    </div>
     <div className="desktop-answer">
       <LoopDot thinking={waiting}/>
       <div>
@@ -249,7 +269,6 @@ export function DesktopRecord({ onSaved }) {
   const panel = useRef(null);
   const launcher = useRef(null);
   const input = useRef(null);
-  const voice = useDictation(visible && !!selected && !disabled, input, setText);
   const sendAttempt = useRef(null);
   useEffect(() => {
     if (!file) { setImage(''); return; }
@@ -319,7 +338,7 @@ export function DesktopRecord({ onSaved }) {
   </button>;
 
   const ready = selected?.online && !loadError;
-  const locked = action.pending || voice.listening;
+  const locked = action.pending;
   const canSend = ready && !activeJob && !locked && (text.trim() || image) && !(file && !image);
   const settings = '#assistants/' + date;
   function stopReply() {
@@ -349,7 +368,6 @@ export function DesktopRecord({ onSaved }) {
       sendAttempt.current = null;
       setJobId(result.id);
       setText('');
-      voice.clearHint();
       setFile(null);
       setImage('');
       setFileError('');
@@ -400,29 +418,20 @@ export function DesktopRecord({ onSaved }) {
       <div className="desktop-notice">{selected ? '请在电脑端连接 Codex' : '请先在电脑端连接 Codex'}<a href={settings}>{selected ? '切换电脑' : '去配置'}</a></div>}
     {selected && <form className="desktop-composer" onSubmit={send}>
       <Message error={action.error || fileError}/>
-      {voice.hint && <small role="status">{voice.hint}</small>}
       <div className="desktop-input">
-        {file && <div className="desktop-attachment">{image && <img src={image} alt="待发送的照片"/>}<span>{file.name}</span>
+        {file && <div className="desktop-attachment">{image && <RecordPhoto src={image} draft/>}<span>{file.name}</span>
           <IconButton icon={X} label="移除照片" disabled={action.pending} onClick={() => { setFile(null); setImage(''); setFileError(''); }}/></div>}
         <PromptInput input={input} text={text} readOnly={locked} onSend={send}
-          onChange={value => { setText(value); voice.clearHint(); }}
-          placeholder={voice.listening ? '请说话…' : page === 'training' ? '做了哪些动作，几组几次？' : '写下饮食、训练或身体变化…'}/>
+          onChange={setText}
+          placeholder={page === 'training' ? '做了哪些动作，几组几次？' : '写下饮食、训练或身体变化…'}/>
         <div className="desktop-send">
-          {voice.listening ? <>
-            <IconButton icon={X} label="取消听写" size={21} onClick={voice.discard}/>
-            {voice.started ? <VoiceWave speaking={voice.speaking}/> : <span className="grow" role="status">正在开启麦克风…</span>}
-            <IconButton icon={Check} label="完成听写" className="record-finish" size={21} onClick={voice.toggle}/>
-          </> : <>
-            <PhotoPicker onPhoto={attach} disabled={locked}/>
-            <IconButton icon={Mic} label="语音转文字" className="record-mic" size={20}
-              disabled={action.pending || !!activeJob} onClick={voice.toggle}/>
-            {activeJob ? <IconButton icon={Square} label="停止回答" className="record-stop" size={16}
-              disabled={action.pending} onClick={stopReply}/> :
-              <Button type="submit" icon={ArrowUp} aria-label="发送" title="发送" disabled={!canSend} busy={action.pending}/>}
-          </>}
+          <PhotoPicker onPhoto={attach} disabled={locked}/>
+          {activeJob ? <IconButton icon={Square} label="停止回答" className="record-stop" size={16}
+            disabled={action.pending} onClick={stopReply}/> :
+            <Button type="submit" icon={ArrowUp} aria-label="发送" title="发送" disabled={!canSend} busy={action.pending}/>}
         </div>
       </div>
-      <small>{voice.listening ? '浏览器正在转写语音，停止后可编辑文字' : '记录自动保存 · 文字和照片由模型服务处理'}</small>
+      <small>记录自动保存 · 文字和照片由模型服务处理</small>
     </form>}
     </>}
   </section>;

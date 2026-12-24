@@ -9,7 +9,7 @@ import secrets
 from io import BytesIO
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from PIL import Image, ImageOps
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
@@ -233,7 +233,8 @@ def state(user=Depends(require_user)):
         for row in devices:
             expire(db, row["id"])
         messages = db.execute(
-            """SELECT id,device_id,auto_save,kind,date,text,status,reply,error,draft,receipt
+            """SELECT id,device_id,auto_save,kind,date,text,status,reply,error,draft,receipt,
+                      EXISTS (SELECT 1 FROM desktop_message_photo p WHERE p.message_id=desktop_message.id) AS "hasImage"
                FROM desktop_message WHERE owner_id=%s AND kind<>'exercise_image_generation' ORDER BY created_at DESC,id DESC LIMIT 50""",
             (owner,),
         ).fetchall()
@@ -244,6 +245,21 @@ def state(user=Depends(require_user)):
                 message["reply"] = live["reply"]
                 message["liveProgress"] = live["events"]
     return {"ok": True, "devices": devices, "messages": list(reversed(messages))}
+
+
+@router.get("/messages/{job_id}/photo")
+def message_photo(job_id: str, user=Depends(require_user)):
+    """Serve only the signed-in owner's sanitized photo; never cache shared data."""
+    with connection() as db:
+        photo = db.execute(
+            """SELECT p.jpeg FROM desktop_message_photo p JOIN desktop_message m ON m.id=p.message_id
+               WHERE p.message_id=%s AND m.owner_id=%s AND m.kind<>'exercise_image_generation'""",
+            (job_id, user["owner_id"]),
+        ).fetchone()
+    if not photo:
+        raise HTTPException(404, "照片不存在")
+    return Response(content=bytes(photo["jpeg"]), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/devices/{device_id}")
@@ -338,6 +354,9 @@ def send(body: dict, user=Depends(require_user)):
                VALUES(%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s)""",
             (job_id, owner, device_id, kind, date, text or "", image, auto_save, request_id),
         )
+        if image and auto_save:
+            db.execute("INSERT INTO desktop_message_photo(message_id,jpeg) VALUES(%s,%s)",
+                       (job_id, base64.b64decode(image.split(",", 1)[1], validate=True)))
     return {"ok": True, "id": job_id, "status": "pending"}
 
 

@@ -7,7 +7,10 @@ PLATFORM=${ANDROID_PLATFORM_JAR:-$SDK/platforms/android-35/android.jar}
 JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home -v 17)}
 export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
 [ -x "$TOOLS/aapt2" ] && [ -f "$PLATFORM" ] || { echo 'Set Android SDK build tools 35 and API 35 platform path.'; exit 1; }
-mkdir -p build/classes build/dex build/tests dist
+mkdir -p build/tests dist
+WORK=$(mktemp -d build/compiled.XXXXXX)
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/classes" "$WORK/dex"
 MODE=${1:---release}
 case "$MODE" in --release|--test-signing|--unsigned) ;; *) echo "Usage: $0 [--release|--test-signing|--unsigned]"; exit 1;; esac
 javac -d build/tests src/com/upyman/loopbody/TrustedUrl.java src/com/upyman/loopbody/ReleasePolicy.java test/com/upyman/loopbody/TrustedUrlTest.java test/com/upyman/loopbody/ReleasePolicyTest.java
@@ -15,12 +18,12 @@ java -cp build/tests com.upyman.loopbody.TrustedUrlTest
 java -cp build/tests com.upyman.loopbody.ReleasePolicyTest
 "$TOOLS/aapt2" compile --dir res -o build/resources.zip
 "$TOOLS/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml -o build/unsigned.apk build/resources.zip
-javac --release 8 -classpath "$PLATFORM" -d build/classes src/com/upyman/loopbody/*.java
-jar cf build/classes.jar -C build/classes .
-"$TOOLS/d8" --min-api 26 --lib "$PLATFORM" --output build/dex build/classes.jar
-zip -jq build/unsigned.apk build/dex/classes.dex
+javac --release 8 -classpath "$PLATFORM" -d "$WORK/classes" src/com/upyman/loopbody/*.java
+jar cf "$WORK/classes.jar" -C "$WORK/classes" .
+"$TOOLS/d8" --min-api 26 --lib "$PLATFORM" --output "$WORK/dex" "$WORK/classes.jar"
+zip -jq build/unsigned.apk "$WORK/dex/classes.dex"
 "$TOOLS/zipalign" -f -v 4 build/unsigned.apk build/aligned.apk >/dev/null
-VERSION=1.0.4
+VERSION=1.0.6
 if [ "$MODE" = --unsigned ]; then
     cp build/aligned.apk "dist/LoopBody-$VERSION-UNSIGNED.apk"
     exit 0
