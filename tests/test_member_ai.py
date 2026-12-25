@@ -162,6 +162,27 @@ class MemberAI(unittest.TestCase):
 
 
 
+    def test_provider_delete_removes_route_but_preserves_usage(self):
+        self.grant()
+        self.current=self.master
+        self.provider("remove")
+        self.provider("keep")
+        self.request("PUT","/admin/routing",{"global":["remove","keep"],"overrides":{"image":["remove"]}})
+        lease=ai.reserve(self.member_id,"chat","remove","test-model",estimated_tokens=100)
+        ai.settle(lease,success=True,input_tokens=12,output_tokens=4,images=0)
+        self.current=self.member
+        self.request("DELETE","/admin/providers/remove",{},403)
+        self.current=self.admin
+        self.request("DELETE","/admin/providers/remove",{},403)
+        self.current=self.master
+        self.request("DELETE","/admin/providers/remove",{})
+        config=self.request("GET","/admin/config")
+        self.assertEqual([p["id"] for p in config["providers"]],["keep"])
+        self.assertEqual(config["routing"],{"global":["keep"],"overrides":{"image":[]}})
+        self.assertEqual([p["provider_id"] for p in ai.candidates(self.member_id,"chat")],["keep"])
+        usage=self.request("GET","/admin/usage?providerId=remove")["summary"]
+        self.assertEqual((usage["calls"],usage["inputTokens"],usage["outputTokens"]),(1,12,4))
+
     def test_explicit_model_probes_accounted_and_permission_checked(self):
         from io import BytesIO
         from PIL import Image
