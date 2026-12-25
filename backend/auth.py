@@ -84,7 +84,7 @@ def can_deploy(user):
 
 def public(user):
     return {"username": user["username"], "displayName": user["display_name"],
-            "role": user["role"], "readOnly": bool(user.get("read_only")), "totpRequired": totp.enabled(),
+            "role": user["role"], "isSuperAdmin": user.get("owner_id") == "master" and user["role"] == "admin" and not user.get("read_only"), "readOnly": bool(user.get("read_only")), "totpRequired": totp.enabled(),
             "canDeploy": can_deploy(user)}
 
 
@@ -489,6 +489,7 @@ def list_users(request: Request):
     admin(request)
     with connection() as db:
         rows = db.execute('SELECT username,display_name AS "displayName",role,active,created_at AS "createdAt",'
+                          "(owner_id='master' AND role='admin') AS \"isSuperAdmin\","
                           'last_login AS "lastLogin", EXISTS(SELECT 1 FROM standalone_totp t WHERE t.owner_id=standalone_user.owner_id) AS "totpEnabled" FROM standalone_user ORDER BY created_at,username').fetchall()
     return {"ok": True, "users": rows}
 
