@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Dumbbell } from 'lucide-react';
+import { Dumbbell, Utensils } from 'lucide-react';
 import { request, useApp, useData } from './api';
 import { Field, FormModal, Load, NumberField, Thumb } from './ui';
 import { MuscleSelect } from './catalog-form';
@@ -76,32 +76,38 @@ export function PersonalCatalogArchiveForm({library,item,onClose,onArchived}) {
   </FormModal>
 }
 
-export function PersonalExercisePublishForm({item,onClose,onPublished}) {
+export function PersonalExercisePublishForm(props) {
+  return <PersonalCatalogPublishForm {...props} library="exercise"/>;
+}
+
+export function PersonalCatalogPublishForm({library,item,onClose,onPublished}) {
   const {done}=useApp();
-  const path=endpoint('exercise',item)+'/publish';
+  const food=library==='food', noun=food?'食物':'动作';
+  const path=endpoint(library,item)+'/publish';
   const state=useData(path);
   const [confirmed,setConfirmed]=useState(false);
   const preview=state.data;
   useEffect(()=>setConfirmed(false),[preview?.definitionDigest,preview?.imageDigest]);
-  return <FormModal title="转入公共动作库" submit="确认公开" onClose={onClose}
+  return <FormModal title={'转入公共'+noun+'库'} submit="确认公开" onClose={onClose}
     disabled={!preview||!confirmed}
     onSave={async()=>{
       if(!preview||!confirmed)throw new Error('请预览并确认公开');
       const result=await request(path,{method:'POST',data:{name:preview.item.name,confirmed:true,
         imageDigest:preview.imageDigest,definitionDigest:preview.definitionDigest}});
-      onPublished(result);done('已转入公共动作库，历史训练记录保留');
+      onPublished(result);done('已转入公共'+noun+'库，历史记录保留');
     }}>
     <Load state={state}>{data=><>
       <div className="exercise-detail">
-        <Thumb src={data.image} icon={Dumbbell} alt={data.item.name+' 当前个人配图'}/>
+        <Thumb src={data.image} icon={food?Utensils:Dumbbell} alt={data.item.name+' 当前个人配图'}/>
         <strong>{data.item.name}</strong>
         {data.item.alias&&<p className="hint">别名：{data.item.alias}</p>}
-        <p className="hint">训练部位：{data.item.muscle||'待补'} · 器械：{data.item.equipment||'待补'} · MET：{data.item.met??'待补'}</p>
+        {food?<dl className="info-rows">{Object.entries(nutrients).map(([key,label])=><div key={key}><dt>{label} / 100 g</dt><dd>{data.item[key]} {key==='kcal'?'kcal':'g'}</dd></div>)}</dl>:<p className="hint">训练部位：{data.item.muscle||'待补'} · 器械：{data.item.equipment||'待补'} · MET：{data.item.met??'待补'}</p>}
+        {food&&data.item.serving_grams>0&&<p className="hint">参考份量：{data.item.serving_grams} g/份</p>}
       </div>
-      <p>动作名称、别名、训练部位、器械、MET、肌群标注{data.hasImage?'和当前这张个人配图':''}将公开给所有用户，并从你的个人动作库移除。</p>
-      <p className="hint">训练组、重量、次数、历史消耗及训练备注不会公开或删除；同名公共动作存在时不会覆盖或自动合并。请确保配图不包含私人或不适合公开的内容。</p>
+      <p>{food?'食物名称、别名、份量和营养参考值':'动作名称、别名、训练部位、器械、MET、肌群标注'}{data.hasImage?'和当前这张个人配图':''}将公开给所有用户，并从你的个人{noun}库移除。</p>
+      <p className="hint">{food?'饮食历史、原有营养记录和私人备注':'训练组、重量、次数、历史消耗及训练备注'}不会公开或删除；同名公共{noun}存在时不会覆盖或自动合并。请确保配图不包含私人或不适合公开的内容。</p>
       <label className="inline"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} required/>
-        我确认公开此动作{data.hasImage?'及当前配图':''}</label>
+        我确认公开此{noun}{data.hasImage?'及当前配图':''}</label>
     </>}</Load>
   </FormModal>;
 }

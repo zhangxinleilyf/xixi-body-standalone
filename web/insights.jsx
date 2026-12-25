@@ -7,7 +7,7 @@ import { CatalogForm, MuscleSelect } from './catalog-form';
 import { MuscleDistribution, ExerciseMuscleMap } from './muscle-distribution';
 import { ExerciseLibraryLayout } from './exercise-library-layout';
 import { ExerciseHistoryTabs } from './exercise-history';
-import { PersonalCatalogEditForm, PersonalCatalogArchiveForm, PersonalExercisePublishForm } from './personal-catalog-edit';
+import { PersonalCatalogEditForm, PersonalCatalogArchiveForm, PersonalExercisePublishForm, PersonalCatalogPublishForm } from './personal-catalog-edit';
 import { AdminExerciseForm, FillExerciseMuscles, ArchiveExerciseForm, ExerciseImageGeneration, FoodImageGeneration, PublicExerciseImageUpload } from './exercise-admin';
 
 const colors = ['var(--accent)','#87c3e5','#ffcb70','#84d3b0','#b6a5ed','#ec93a4','#ded5aa','#91a0ad'];
@@ -596,6 +596,7 @@ export function FoodLibrary() {
     {current && generating && !user.readOnly && (scope==='personal' || user.role==='admin' && current.publicFood) && <FoodImageGeneration food={current} scope={scope}
       onClose={()=>setGenerating(false)} onPublished={()=>{setGenerating(false);setCurrent(null);state.retry();}}/>}
     {current && scope==='personal' && !user.readOnly && foodAction==='edit' && <PersonalCatalogEditForm library="food" item={current} onClose={()=>setFoodAction(null)} onSaved={()=>{setFoodAction(null);setCurrent(null);state.retry();}}/>}
+    {current && scope==='personal' && !user.readOnly && user.role==='admin' && foodAction==='publish' && <PersonalCatalogPublishForm library="food" item={current} onClose={()=>setFoodAction(null)} onPublished={()=>{setFoodAction(null);setCurrent(null);setScope('public');setPage(1);setQuery(current.name);state.retry();}}/>}
     {current && scope==='personal' && !user.readOnly && foodAction==='archive' && <PersonalCatalogArchiveForm library="food" item={current} onClose={()=>setFoodAction(null)} onArchived={()=>{setFoodAction(null);setCurrent(null);state.retry();}}/>}
     {current && scope==='personal' && !user.readOnly && foodAction==='upload' && <PublicExerciseImageUpload library="food" scope="personal" exercise={current} onClose={()=>setFoodAction(null)} onPublished={()=>{setFoodAction(null);setCurrent(null);state.retry();}}/>}
     {current && !generating && !foodAction && <Modal title={current.name} onClose={() => setCurrent(null)}>
@@ -608,7 +609,7 @@ export function FoodLibrary() {
         {current.serving_grams > 0 && <p className="hint">参考份量：每份 {fmt(current.serving_grams)} g</p>}
         {current.nutritionSource && <p className="hint">来源：{current.nutritionUrl ? <a href={current.nutritionUrl} target="_blank" rel="noreferrer">{current.nutritionSource}</a> : current.nutritionSource}</p>}
       </div>
-      {!user.readOnly && <footer className="exercise-admin-footer">{(scope==='personal' || user.role==='admin' && current.publicFood) && <Button kind="secondary" icon={ImagePlus} onClick={()=>setGenerating(true)}>AI 生图</Button>}{scope==='personal' && <><Button kind="secondary" icon={Pencil} onClick={()=>setFoodAction('edit')}>编辑食物</Button><Button kind="secondary" onClick={()=>setFoodAction('upload')}>上传图片/动图</Button><Button kind="ghost" icon={Archive} onClick={()=>setFoodAction('archive')}>删除食物</Button></>}<Button icon={Plus} onClick={() => open('meal', { food: current })}>{current.hasNutrition ? '用此食物记录饮食' : '手动填写营养并记录'}</Button></footer>}
+      {!user.readOnly && <footer className="exercise-admin-footer">{(scope==='personal' || user.role==='admin' && current.publicFood) && <Button kind="secondary" icon={ImagePlus} onClick={()=>setGenerating(true)}>AI 生图</Button>}{scope==='personal' && <><Button kind="secondary" icon={Pencil} onClick={()=>setFoodAction('edit')}>编辑食物</Button><Button kind="secondary" onClick={()=>setFoodAction('upload')}>上传图片/动图</Button>{user.role==='admin'&&<Button kind="secondary" onClick={()=>setFoodAction('publish')}>转入公共食物库</Button>}<Button kind="ghost" icon={Archive} onClick={()=>setFoodAction('archive')}>删除食物</Button></>}<Button icon={Plus} onClick={() => open('meal', { food: current })}>{current.hasNutrition ? '用此食物记录饮食' : '手动填写营养并记录'}</Button></footer>}
     </Modal>}
   </>;
 }

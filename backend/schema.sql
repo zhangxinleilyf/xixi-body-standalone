@@ -511,3 +511,15 @@ ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS cardio_net_kcal DOUBLE PRECISIO
 -- Structured cardio segment details and immutable estimate provenance.
 ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS cardio_metrics JSONB;
 ALTER TABLE workout_set ADD COLUMN IF NOT EXISTS cardio_estimate_source TEXT;
+
+-- Published food definitions and stable account projections.
+CREATE TABLE IF NOT EXISTS public_food (
+ food_key TEXT PRIMARY KEY, name TEXT NOT NULL, alias TEXT NOT NULL DEFAULT '',
+ base_unit TEXT NOT NULL DEFAULT 'g', serving_grams DOUBLE PRECISION,
+ carbs DOUBLE PRECISION NOT NULL, protein DOUBLE PRECISION NOT NULL,
+ fat DOUBLE PRECISION NOT NULL, kcal DOUBLE PRECISION NOT NULL
+);
+ALTER TABLE public_food_image DROP CONSTRAINT IF EXISTS public_food_image_media_type_check;
+ALTER TABLE public_food_image ADD CONSTRAINT public_food_image_media_type_check CHECK(media_type IN ('image/jpeg','image/webp','image/gif'));
+ALTER TABLE public_food_image_revision DROP CONSTRAINT IF EXISTS public_food_image_revision_media_type_check;
+ALTER TABLE public_food_image_revision ADD CONSTRAINT public_food_image_revision_media_type_check CHECK(media_type IN ('image/jpeg','image/webp','image/gif'));

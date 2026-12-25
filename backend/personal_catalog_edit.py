@@ -64,11 +64,13 @@ def _locks(conn,owner,library):
         # Prevent concurrent log_workout/add_set/replacement or admin
         # definition mutation while snapshotting old exercise values.
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('public-exercise-catalogue',0))")
+    else:
+        from .public_foods import lock
+        lock(conn)
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(f"catalog/{owner}/{library}",))
 
 
 def _validate_name(conn,owner,library,old,data):
-    from .api import public_food_names
     if "name" in data:
         # An unchanged legacy spelling is not normalized into a rename.
         raw=data["name"]
@@ -91,8 +93,9 @@ def _validate_name(conn,owner,library,old,data):
     if library=="exercise":
         candidates+=conn.execute("SELECT name,alias FROM public_exercise").fetchall()
     else:
-        candidates+=[{"name":name,"alias":""} for name in public_food_names().values()]
-    if any(changed&_keys(row["name"],row["alias"]) for row in candidates):
+        from .api import scoped_food_rows
+        candidates+=list(scoped_food_rows(owner,"public").values())
+    if any(changed&_keys(row["name"],row.get("alias","")) for row in candidates):
         raise HTTPException(409,"名称或别名已被公共或个人条目使用")
 
 
@@ -315,3 +318,81 @@ def publish_exercise(item_id:ItemId,body:PublishInput,user=Depends(require_admin
                     "imagePublished":image is not None,"historyPreserved":True}
     except UniqueViolation as exc:
         raise HTTPException(409,"动作名称冲突，未覆盖或合并任何数据，请重新预览") from exc
+
+
+def _food_definition(row):
+    from .public_foods import FIELDS
+    return {key:row[key] for key in FIELDS}
+
+
+def _food_digest(row):
+    return hashlib.sha256(json.dumps(_food_definition(row),ensure_ascii=False,
+        sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def _food_publish_check(conn,owner,row):
+    from . import api
+    if row["archived"]:
+        raise HTTPException(409,"该个人食物已归档，不能公开")
+    try:
+        catalog.FoodInput.model_validate({"requestId":"publish",**{k:v for k,v in _food_definition(row).items() if k!="base_unit"}})
+        if sum(row[k] for k in ("carbs","protein","fat"))>101 or row["base_unit"] not in ("g","ml"):
+            raise ValueError()
+    except (ValueError,TypeError):
+        raise HTTPException(422,"食物名称、单位或每100克营养参考值不符合公共库要求")
+    keys=_keys(row["name"],row["alias"])
+    for existing in api.scoped_food_rows(owner,"public").values():
+        if keys & _keys(existing["name"],existing.get("alias","")):
+            raise HTTPException(409,"名称或别名与已有公共食物冲突，未覆盖或合并")
+    for existing in conn.execute("SELECT name,alias FROM food WHERE id<>%s",(row["id"],)).fetchall():
+        if keys & _keys(existing["name"],existing["alias"]):
+            raise HTTPException(409,"存在同名或别名冲突的个人或历史食物，无法安全公开；原记录未改动")
+
+
+def _food_preview(conn,owner,item_id):
+    from . import personal_food_images
+    row=_lookup(conn,owner,"food",item_id)
+    _food_publish_check(conn,owner,row)
+    image,mime=personal_food_images.current(conn,personal_food_images.get_food(conn,owner,item_id))
+    digest=fingerprint(image,mime)
+    return row,image,mime,{"ok":True,"item":_food_definition(row),"hasImage":image is not None,
+        "imageDigest":digest,"definitionDigest":_food_digest(row),
+        "image":f"/api/personal/foods/{item_id}/image/content?v={digest}" if image is not None else None,
+        "requiresConfirmation":True}
+
+
+@router.get("/food/{item_id}/publish")
+def preview_publish_food(item_id:ItemId,user=Depends(require_admin)):
+    with connection() as conn:
+        return _food_preview(conn,user["owner_id"],item_id)[3]
+
+
+@router.post("/food/{item_id}/publish")
+def publish_food(item_id:ItemId,body:PublishInput,user=Depends(require_admin)):
+    from . import api
+    if not body.confirmed:
+        raise HTTPException(422,"请先确认公开当前食物及配图")
+    owner=user["owner_id"]
+    try:
+        with connection() as conn:
+            _locks(conn,owner,"food")
+            row,image,mime,preview=_food_preview(conn,owner,item_id)
+            if body.name!=row["name"] or body.definitionDigest!=preview["definitionDigest"] or body.imageDigest!=preview["imageDigest"]:
+                raise HTTPException(409,"食物资料或配图已变化，请重新预览确认")
+            key=api.food_key(row["name"])
+            conn.execute("""INSERT INTO public_food(food_key,name,alias,base_unit,serving_grams,carbs,protein,fat,kcal)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(key,*_food_definition(row).values()))
+            if image is not None:
+                if mime not in ("image/jpeg","image/webp","image/gif"):
+                    raise HTTPException(422,"当前配图格式不支持公开")
+                conn.execute("INSERT INTO public_food_image(food_key,image_bytes,media_type) VALUES (%s,%s,%s)",(key,image,mime))
+            # Keep the original food ID and each historical nutrition snapshot.
+            conn.execute("UPDATE food SET source='builtin',updated_at=%s WHERE owner_id=%s AND id=%s",(now(),owner,item_id))
+            stamp=now()
+            conn.execute("""INSERT INTO food(owner_id,name,alias,base_unit,serving_grams,carbs,protein,fat,kcal,source,created_at,updated_at)
+                SELECT u.owner_id,p.name,p.alias,p.base_unit,p.serving_grams,p.carbs,p.protein,p.fat,p.kcal,'builtin',%s,%s
+                FROM standalone_user u JOIN public_food p ON p.food_key=%s WHERE u.owner_id<>%s""",(stamp,stamp,key,owner))
+            return {"ok":True,"foodId":item_id,"catalogKey":key,"name":row["name"],
+                "imagePublished":image is not None,"historyPreserved":True}
+    except UniqueViolation as exc:
+        raise HTTPException(409,"公开食物名称或配图冲突，未覆盖或合并，重新预览后再试") from exc

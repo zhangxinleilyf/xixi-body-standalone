@@ -87,6 +87,9 @@ def add(owner, library, raw):
     digest = hashlib.sha256(json.dumps([library, data], sort_keys=True, ensure_ascii=False,
                                        separators=(",", ":")).encode()).hexdigest()
     with connection() as conn:
+        if library == "food":
+            from .public_foods import lock
+            lock(conn)
         claimed = conn.execute(
             "INSERT INTO standalone_request(key,digest) VALUES (%s,%s) ON CONFLICT DO NOTHING RETURNING key",
             (scoped, digest),

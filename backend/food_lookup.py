@@ -67,6 +67,8 @@ def create_personal(owner,data):
     confirmed=data.pop("confirmed",False)
     token=data.pop("createPlanToken",None)
     with connection() as conn:
+        from .public_foods import lock
+        lock(conn)
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(f"catalog/{owner}/food",))
         result,exact=_query(conn,owner,data["name"])
         if len(exact)==1:

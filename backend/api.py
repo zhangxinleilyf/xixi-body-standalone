@@ -86,10 +86,12 @@ def food_key(name):
 
 
 def public_food_names():
-    # Only the shared seed/reference/image catalog is eligible; never promote private account data.
+    # Shared packaged definitions plus explicitly administrator-published definitions.
     with (DATA / 'food.csv').open(encoding='utf-8', newline='') as source:
         seeded = [row['name'] for row in csv.DictReader(source)]
-    return {food_key(name): name for name in [*STEMS, *FOOD_REFERENCE, *seeded]}
+    from .public_foods import definitions
+    return {**{food_key(name): name for name in [*STEMS, *FOOD_REFERENCE, *seeded]},
+            **{row["food_key"]:row["name"] for row in definitions()}}
 
 
 def public_food_url(row):
@@ -137,6 +139,9 @@ def food_rows(owner):
         rows.setdefault(food_key(name), {"name": name, **values})
     for name, file in STEMS.items():
         rows.setdefault(food_key(name), {"name": name})["image"] = image_url(file, True)
+    from .public_foods import definitions
+    for row in definitions():
+        rows.setdefault(row["food_key"], {**row,"source":"builtin","nutritionSource":"管理员发布的参考值"})
     shared_names = public_food_names()
     shared_images = public_food_image_index()
     for key, row in rows.items():
@@ -221,6 +226,12 @@ def scoped_food_rows(owner, scope):
         result.setdefault(food_key(name), {"name": name, **data})
     for name, file in STEMS.items():
         result.setdefault(food_key(name), {"name":name})["image"] = image_url(file, True)
+    from .public_foods import definitions
+    for row in definitions():
+        key=row["food_key"]
+        result[key]={**row,"source":"builtin","nutritionSource":"管理员发布的参考值"}
+        if key in builtins:
+            result[key]["id"]=builtins[key]
     images = public_food_image_index()
     for key,row in result.items():
         row["publicFood"] = True

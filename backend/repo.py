@@ -21,7 +21,12 @@ def seed_exercises(owner="master"):
 
 @transactional
 def seed_foods(owner="master"):
-    count = one("SELECT COUNT(*) AS n FROM food WHERE owner_id=?", owner)["n"]
+    from .db import connection
+    from . import public_foods
+    with connection() as conn:
+        public_foods.lock(conn)
+        count = one("SELECT COUNT(*) AS n FROM food WHERE owner_id=?", owner)["n"]
+        public_foods.project(conn,owner)
     if count:
         return count
     with (DATA / "food.csv").open(encoding="utf-8", newline="") as source:
