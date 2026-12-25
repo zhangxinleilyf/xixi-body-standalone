@@ -6,13 +6,14 @@ import { PhotoPicker, PromptInput } from './record-input';
 import { compressRecordImage, sendRecordWithPhoto } from './record-image';
 import { RecordMarkdown } from './record-markdown';
 import { Button, IconButton, Message, Modal } from './ui';
+import { MemberAiQuickSwitch } from './member-ai';
 import './desktop-record.css';
 
 const endpoint = '/api/desktop';
-const kinds = { meals: '饮食', workouts: '训练', water: '饮水', body: '身体指标', profile: '个人档案', image: '资料库补图', nutrients: '营养数据', food_library: '食物库', exercise_library: '动作库', workout_edit: '历史训练修改', catalog_delete: '个人资料库归档' };
+const kinds = { meals: '饮食', workouts: '训练', water: '饮水', body: '身体指标', profile: '个人档案', image: '资料库补图', nutrients: '营养数据', food_library: '食物库', exercise_library: '动作库', workout_edit: '历史训练修改', catalog_delete: '个人资料库归档', feedback: '问题反馈', feedback_status: '反馈问题状态' };
 const receiptTools = { log_meal: 'meals', log_workout: 'workouts', log_water: 'water', log_body_metrics: 'body',
   update_body_profile: 'profile', add_library_image: 'image', update_meal_nutrients: 'nutrients',
-  add_food: 'food_library', add_exercise: 'exercise_library', replace_workout_exercise: 'workout_edit', delete_personal_exercise: 'catalog_delete', delete_personal_food: 'catalog_delete' };
+  add_food: 'food_library', add_exercise: 'exercise_library', replace_workout_exercise: 'workout_edit', delete_personal_exercise: 'catalog_delete', delete_personal_food: 'catalog_delete', submit_feedback:'feedback', update_feedback_issue_status:'feedback_status' };
 function receiptLabel(receipt, kind) {
   const labels = (receipt.tools || []).map(tool => kinds[receiptTools[tool]]).filter(Boolean);
   return [...new Set(labels)].join('、') || kinds[receipt.kind || kind] || '资料';
@@ -48,6 +49,12 @@ function useDesktopState(active = true) {
     load();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [revision, active]);
+  useEffect(()=>{
+    if(!active)return;
+    const changed=()=>refresh(v=>v+1);
+    window.addEventListener('member-ai-mode-changed',changed);
+    return ()=>window.removeEventListener('member-ai-mode-changed',changed);
+  },[active]);
   const devices = state?.devices || [];
   const selected = devices.find(device => device.id === deviceId && device.online) || devices.find(device => device.online) || devices.find(device => device.id === deviceId) || devices[0];
   function selectDevice(id) {
@@ -235,7 +242,9 @@ function RecordPhoto({ src, draft = false }) {
   </>;
 }
 
-function ConversationItem({ message }) {
+function ConversationItem({ message,onChanged,onSaved }) {
+  const member=message.mode==='member';
+  const confirmation=useAction();
   const { receipt, status, text, reply, error, liveProgress } = message;
   const waiting = ['queued', 'running', 'pending'].includes(status);
   const [typed, setTyped] = useState(waiting ? '' : reply);
@@ -271,9 +280,9 @@ function ConversationItem({ message }) {
       <div>
         {waiting && <details className="desktop-live-progress">
             <summary><small role="status">{liveProgress?.at(-1)?.kind !== 'summary' && liveProgress?.at(-1)?.text ||
-              (status === 'running' ? '正在整理记录…' : '等待电脑响应…')} · 查看执行过程</small></summary>
+              (status === 'running' ? '正在整理记录…' : member?'等待平台 AI 调度…':'等待电脑响应…')} · 查看执行过程</small></summary>
             <ol aria-label="实时执行步骤">
-              {(liveProgress?.length ? liveProgress : [{ kind: 'step', text: status === 'running' ? '正在准备 Codex 会话' : '等待电脑响应' }])
+              {(liveProgress?.length ? liveProgress : [{ kind: 'step', text: status === 'running' ? (member?'正在调用平台 AI':'正在准备 Codex 会话') : (member?'等待平台 AI 调度':'等待电脑响应') }])
                 .map((event, index) => <li key={index} data-kind={event.kind}>
                   {event.kind === 'summary' && <span className="desktop-progress-label">思考摘要</span>}
                   <span>{event.text}</span>
@@ -282,7 +291,19 @@ function ConversationItem({ message }) {
           </details>}
         {status === 'cancelled' && <small>已停止，未保存记录</small>}
         {reply && <div ref={answer} className={'record-markdown' + (typed !== reply ? ' record-typing' : '')}><RecordMarkdown text={typed}/></div>}
-        {['failed', 'error'].includes(status) && <Message error={error || '处理失败，请检查电脑状态后重试'}/>}
+        {['failed', 'error'].includes(status) && <Message error={error || (member?'会员 AI 处理失败，请稍后重试':'处理失败，请检查电脑状态后重试')}/>}
+        {member && message.member_model && !waiting && <small className="hint">会员 AI · {message.member_model}</small>}
+        {member && status==='draft' && message.memberActions?.length>0 && <div className="member-record-confirm">
+          <b>待确认 · 尚未保存</b>
+          <details><summary>核对本次拟保存的 {message.memberActions.length} 项操作</summary>
+            {message.memberActions.map((a,i)=><div key={i}><b>{kinds[receiptTools[a.name]]||a.name}</b><pre>{JSON.stringify(a.arguments,null,2)}</pre></div>)}
+          </details>
+          <Message error={confirmation.error}/>
+          <div className="inline">
+            <Button kind="secondary" disabled={confirmation.pending} onClick={()=>confirmation.run(async()=>{await request(endpoint+'/messages/'+encodeURIComponent(message.id)+'/cancel',{method:'POST',data:{}});onChanged?.();})}>放弃</Button>
+            <Button busy={confirmation.pending} onClick={()=>confirmation.run(async()=>{await request(endpoint+'/messages/'+encodeURIComponent(message.id)+'/member-confirm',{method:'POST',data:{confirmed:true}});onChanged?.();onSaved?.();})}>确认保存</Button>
+          </div>
+        </div>}
         {receipt && !waiting && typed === reply && <span className="desktop-receipt"><Check size={15}/>已记入{receiptLabel(receipt, message.kind)}</span>}
       </div>
     </div>
@@ -319,10 +340,10 @@ export function DesktopRecord({ onSaved }) {
   const messages = state?.messages || [];
   const last = messages.at(-1);
   const job = messages.find(item => item.id === jobId);
-  const activeJob = jobId || messages.find(item => item.auto_save && item.device_id === selected?.id &&
+  const activeJob = jobId || messages.find(item => item.auto_save &&
     ['pending', 'running'].includes(item.status))?.id;
   useEffect(() => {
-    if (!job || !['done', 'error', 'failed', 'cancelled'].includes(job.status)) return;
+    if (!job || !['done', 'error', 'failed', 'cancelled', 'draft'].includes(job.status)) return;
     setJobId(null);
     if (job.receipt) onSaved();
   }, [job, onSaved]);
@@ -375,6 +396,7 @@ export function DesktopRecord({ onSaved }) {
     <LoopDot thinking={!!jobId}/>
   </button>;
 
+  const member=state?.mode==='member'||selected?.member;
   const ready = selected?.online && !loadError;
   const locked = action.pending;
   const canSend = ready && !activeJob && !locked && (text.trim() || image) && !(file && !image);
@@ -435,13 +457,14 @@ export function DesktopRecord({ onSaved }) {
         <IconButton icon={Minus} label="收起 AI 记录" onClick={() => setExpanded(false)}/>
       </>}
     </header>
+    <MemberAiQuickSwitch onSwitched={()=>refresh(v=>v+1)}/>
     {disabled ? <RecordingUnavailable refresh={refresh} settings={settings}/> : <>
     <div className="desktop-messages" ref={thread} role="log" aria-label="记录对话">
       {!state && !loadError && <div className="desktop-empty" role="status"><LoopDot thinking/>正在读取对话…</div>}
       {state && !loadError && !messages.length && <div className="desktop-empty">
         <LoopDot/>
         <strong>{selected ? '想记点什么？' : '先配置 AI 记录'}</strong>
-        <p>{selected ? '发一张照片，或用一句话记下饮食和运动。' : '连接一台运行 Codex CLI 的电脑，就能用文字或照片记录饮食和训练。'}</p>
+        <p>{selected ? '发一张照片，或用一句话记下饮食和运动。' : member?'会员 AI 尚不可用，请查看服务配置。':'连接一台运行 Codex CLI 的电脑，就能用文字或照片记录饮食和训练。'}</p>
         {!selected ? <a className="btn primary" href={settings}>去配置 <ArrowRight size={17}/></a> :
           <div className="desktop-prompts">{prompts.map(([Icon, label, prefix]) =>
             <button type="button" key={label} disabled={locked} onClick={() => {
@@ -449,11 +472,11 @@ export function DesktopRecord({ onSaved }) {
               input.current.focus();
             }}><Icon size={17}/>{label}</button>)}</div>}
       </div>}
-      {messages.map(message => <ConversationItem key={message.id} message={message}/>)}
+      {messages.map(message => <ConversationItem key={message.id} message={message} onChanged={()=>refresh(v=>v+1)} onSaved={onSaved}/>)}
     </div>
     {loadError && <div className="desktop-notice"><Message error={loadError}/><Button kind="ghost" icon={RefreshCw} onClick={() => refresh(value => value + 1)}>重试</Button></div>}
     {state && !ready && !loadError && (selected || messages.length > 0) &&
-      <div className="desktop-notice">{selected ? '请在电脑端连接 Codex' : '请先在电脑端连接 Codex'}<a href={settings}>{selected ? '切换电脑' : '去配置'}</a></div>}
+      <div className="desktop-notice">{member?(selected?.error||'会员 AI 暂不可用，请检查权限或服务配置'):(selected ? '请在电脑端连接 Codex' : '请先在电脑端连接 Codex')}<a href={settings}>{member?'AI 配置':selected ? '切换电脑' : '去配置'}</a></div>}
     {selected && <form className="desktop-composer" onSubmit={send}>
       <Message error={action.error || fileError}/>
       <div className="desktop-input">
@@ -469,7 +492,7 @@ export function DesktopRecord({ onSaved }) {
             <Button type="submit" icon={ArrowUp} aria-label="发送" title="发送" disabled={!canSend} busy={action.pending}/>}
         </div>
       </div>
-      <small>记录自动保存 · 文字和照片由模型服务处理</small>
+      <small>{member?'会员 AI · 记录确认后保存 · 文字和照片由平台模型处理':'记录自动保存 · 文字和照片由模型服务处理'}</small>
     </form>}
     </>}
   </section>;

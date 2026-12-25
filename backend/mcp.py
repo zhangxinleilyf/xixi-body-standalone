@@ -218,10 +218,45 @@ class PublicLibraryImage(Input):
     confirmed: Literal[True]
 
 
+class FeedbackQuery(Input):
+    limit: Annotated[int,Field(ge=1,le=50)] = 20
+    offset: Annotated[int,Field(ge=0,le=10000)] = 0
+
+
+class FeedbackSubmit(Input):
+    text: Annotated[str,Field(min_length=1,max_length=3000)]
+    requestId: Annotated[str,Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
+    attachmentIds: Annotated[list[str],Field(max_length=4)] = []
+    screenshots: Annotated[list[Annotated[str,Field(min_length=4,max_length=300000)]],Field(max_length=4)] = []
+    useMessageImage: bool = False
+
+
+class FeedbackStatus(Input):
+    issueId: Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
+    status: Literal["pending","processing","resolved"]
+    fixTag: Annotated[str,Field(min_length=1,max_length=80)] | None = None
+    note: Annotated[str,Field(max_length=2000)] | None = None
+    confirmed: Literal[True]
+
+
 PUBLIC_IMAGE_TOOLS = {"list_missing_public_images", "add_public_library_image"}
+FEEDBACK_ADMIN_TOOLS = {"list_all_feedback", "update_feedback_issue_status"}
+
+
+def feedback_admin_allowed(owner):
+    if not owner:
+        return False
+    from .db import connection
+    with connection() as conn:
+        row=conn.execute("SELECT role,active FROM standalone_user WHERE owner_id=%s",(owner,)).fetchone()
+        return bool(row and row["role"]=="admin" and row["active"])
 
 
 TOOLS = {
+    "submit_feedback": (FeedbackSubmit,"feedback","用户明确要求提交问题反馈时使用，保留用户原文和明确授权的截图；平台免费异步分析。截图可传已上传 attachmentIds 或压缩后的原始 base64，最多4张。重试复用 requestId。当前 AI 聊天若用户明确要求包含本条照片可用 useMessageImage=true。"),
+    "list_my_feedback": (FeedbackQuery,None,"查询当前账号的反馈原文、AI 拆分及解决状态；不访问其他用户。"),
+    "list_all_feedback": (FeedbackQuery,None,"仅管理员，查询反馈及关联问题编号、原文和处理状态。"),
+    "update_feedback_issue_status": (FeedbackStatus,"feedback_status","仅管理员且用户已确认后更新问题处理状态、关联修复版本及说明。开发完成但未上线仍为 processing；只有部署已核验包含修复版本才能 resolved。"),
     "list_missing_public_images": (MissingImages, None, "仅管理员且已获读写授权。查询公共动作或食物缺图清单，返回公共标准 ID、名称，不返回个人信息。"),
     "add_public_library_image": (PublicLibraryImage, "public_image", "仅管理员且已获读写授权。先取得用户明确同意将新生成或授权使用的非个人图片向全体用户公开，再提交 confirmed=true。精确使用 list_missing_public_images 返回的公共 ID 和名称；只补缺，不覆盖，不发布个人照片。图片为 Data URL，建议原图压缩至 170 KB 以内以兼容反代请求体限制，服务端最大 5 MiB，JPEG/PNG/GIF/WebP；动作支持动图，食物仅静态图。"),
     "search_foods": (ExerciseSearch, None, "新增食物或补图前查询公共和本人食物库；精确名称/别名与近似候选分开并注明来源、每100g营养或未知。品牌/做法近似不等于同款，先让用户选择；明确要求自建后才使用 createPlanToken 与 confirmed=true。"),
@@ -264,6 +299,7 @@ def server_info(origin, resource=None):
 def tool_list(scopes, owner=None):
     from .public_mcp_images import allowed
     public_access = {"read", "write"}.issubset(scopes) and allowed(owner)
+    feedback_access=feedback_admin_allowed(owner)
     return [
         {
             "name": name, "description": description, "inputSchema": model.model_json_schema(),
@@ -275,6 +311,7 @@ def tool_list(scopes, owner=None):
         for name, (model, kind, description) in TOOLS.items()
         if ("write" if kind else "read") in scopes
         and (name not in PUBLIC_IMAGE_TOOLS or public_access)
+        and (name not in FEEDBACK_ADMIN_TOOLS or feedback_access)
     ]
 
 
@@ -292,6 +329,31 @@ def reply_error(message):
 
 def tool_service(owner, name, kind, data):
     from . import repo
+
+    if name in ("submit_feedback","list_my_feedback","list_all_feedback","update_feedback_issue_status"):
+        from . import feedback
+        from .db import connection
+        if name=="list_my_feedback":
+            return feedback.list_feedback(owner,**data)
+        if name=="list_all_feedback":
+            return feedback.list_feedback(owner,admin=True,**data)
+        if name=="update_feedback_issue_status":
+            return feedback.admin_status(owner,data["issueId"],data["status"],data.get("fixTag"),data.get("note"),data["confirmed"])
+        if data.get("useMessageImage") and not data.get("screenshots"):
+            raise HTTPException(422,"未提供当前消息截图")
+        key=data["requestId"]
+        ids=list(data.get("attachmentIds") or [])
+        images=data.get("screenshots") or []
+        if len(ids)+len(images)>4:
+            raise HTTPException(422,"最多上传4张截图")
+        with connection() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,45172821))",(owner,))
+            existing=conn.execute("SELECT id FROM feedback_entry WHERE owner_id=%s AND client_id=%s",(owner,key)).fetchone()
+            if existing:
+                return feedback.submit_feedback(owner,data["text"],ids or None,key)
+            for raw in images:
+                ids.append(feedback.upload_screenshot(owner,raw)["attachment"]["id"])
+            return feedback.submit_feedback(owner,data["text"],ids,key)
 
     if name == "get_body_profile":
         profile = repo.get_profile(owner) or {}
@@ -374,6 +436,8 @@ def run_tool(owner, scopes, params):
     if not definition:
         return reply_error("未知工具")
     model, kind, _ = definition
+    if params["name"] in FEEDBACK_ADMIN_TOOLS and not feedback_admin_allowed(owner):
+        return reply_error("仅管理员可管理反馈")
     if params["name"] in PUBLIC_IMAGE_TOOLS and not {"read","write"}.issubset(scopes):
         return reply_error("Shared image tools require read and write permission")
     if ("write" if kind else "read") not in scopes:

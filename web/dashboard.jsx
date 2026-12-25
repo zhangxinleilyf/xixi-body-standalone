@@ -14,6 +14,8 @@ import { AiConnections } from './ai-connections';
 import { DesktopDeviceSettings, DesktopRecord, LocalConnector } from './desktop-record';
 import { AgentPairingScanner } from './agent-pairing';
 import { DeployPage } from './deploy';
+import { MemberAiMode, MemberAiAdminPage, MemberAiUsagePage } from './member-ai';
+import { FeedbackPage, FeedbackAdminPage } from './feedback';
 import { RecordDialog } from './record';
 import { MealReuseDialog, MealTemplateSaveDialog } from './meal-reuse';
 
@@ -29,7 +31,11 @@ const pages = {
   'ai-record': ['AI 记录', Sparkles, null],
   settings: ['个人设置', Settings2, Settings],
   users: ['用户管理', UsersRound, Users],
-  deploy: ['发版', Rocket, DeployPage]
+  deploy: ['发版', Rocket, DeployPage],
+  feedback: ['问题反馈', ClipboardList, FeedbackPage],
+  'feedback-admin': ['反馈管理', ClipboardList, FeedbackAdminPage],
+  'ai-admin': ['AI 服务管理', Sparkles, MemberAiAdminPage],
+  'ai-usage': ['AI 用量统计', ChartNoAxesCombined, MemberAiUsagePage]
 };
 const mainNav = ['home', 'training', 'trends', 'history', 'review', 'library', 'foods'];
 const photos = {
@@ -59,12 +65,14 @@ function AssistantPage() {
       <h1>AI 配置</h1>
       <a className="btn secondary" href={'#ai-record/' + date}><ArrowLeft size={17}/> 返回 AI 记录</a>
     </div>
+    <MemberAiMode>
     {window.loopBodyConnector && <LocalConnector connector={window.loopBodyConnector}/>}
     <DesktopDeviceSettings/>
     <details className="desktop-external-mcp">
       <summary><Cable size={21}/><span>高级：外部 MCP（可选）<small>仅独立外部助手需要，LoopBody 内置助手无需配置</small></span><ChevronDown size={18}/></summary>
       <AiConnections/>
     </details>
+    </MemberAiMode>
   </div>;
 }
 
@@ -81,16 +89,16 @@ function readRoute() {
 }
 
 function NavItem({ id, short }) {
-  const { page, date, close } = useApp();
+  const { page, date, close, pendingAiApplications=0 } = useApp();
   const [label, Icon] = pages[id];
   const current = page === 'assistants' ? 'ai-record' : page;
   return <a href={'#' + id + '/' + date} aria-current={current === id ? 'page' : undefined} onClick={close}>
-    <Icon size={short ? 22 : 18}/>{short || label}
+    <Icon size={short ? 22 : 18}/>{short || label}{id==='ai-admin'&&pendingAiApplications>0&&<span className="tag warm" aria-label={pendingAiApplications+'条会员申请'}>{pendingAiApplications}</span>}
   </a>;
 }
 
 function Navigation() {
-  const { user, page, open, close, canManage, theme } = useApp();
+  const { user, page, open, close, canManage, theme, pendingAiApplications=0 } = useApp();
   const ThemeIcon = { auto: SunMoon, light: Sun, dark: Moon }[theme.mode];
   const nextMode = nextThemeMode(theme.mode);
   const ref = useRef(null);
@@ -121,12 +129,14 @@ function Navigation() {
             onClick={() => { setMenu(false); theme.selectMode(nextMode); }}/>
           <button className="account-trigger" aria-label="账号菜单" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             <span className="avatar">{[...user.displayName][0]?.toUpperCase()}</span>
-            <span className="account-name">{user.displayName}</span><ChevronDown size={15}/>
+            <span className="account-name">{user.displayName}</span>{pendingAiApplications>0&&<span className="tag warm" aria-label="有新的会员申请">{pendingAiApplications}</span>}<ChevronDown size={15}/>
           </button>
           {menu && <nav className="account-menu" aria-label="账号操作" onClick={() => setMenu(false)}>
-            <div><strong>{user.displayName}</strong><small>{user.role === 'admin' ? '管理员' : '成员'}</small></div>
+            <div><strong>{user.displayName}</strong><small>{user.isSuperAdmin?'超级管理员':user.role === 'admin' ? '管理员' : '成员'}</small></div>
             <NavItem id="settings"/>
-            {canManage && <NavItem id="users"/>}
+            {!user.readOnly && <NavItem id="feedback"/>}
+            {canManage && <><NavItem id="users"/><NavItem id="feedback-admin"/><NavItem id="ai-usage"/></>}
+            {user.isSuperAdmin && !user.readOnly && <NavItem id="ai-admin"/>}
             {user.canDeploy && <NavItem id="deploy"/>}
             <button onClick={() => open('logout')}><LogOut size={18}/>退出登录</button>
           </nav>}
@@ -151,7 +161,9 @@ function Overlay() {
       {['history', 'review', 'library', 'foods'].map(id => <NavItem id={id} key={id}/>)}
       {!user.readOnly && <NavItem id="ai-record"/>}
       <NavItem id="settings"/>
-      {canManage && <NavItem id="users"/>}
+      {!user.readOnly && <NavItem id="feedback"/>}
+      {canManage && <><NavItem id="users"/><NavItem id="feedback-admin"/><NavItem id="ai-usage"/></>}
+      {user.isSuperAdmin && !user.readOnly && <NavItem id="ai-admin"/>}
       {user.canDeploy && <NavItem id="deploy"/>}
     </nav>
   </Modal>;
@@ -190,9 +202,12 @@ export default function Dashboard({ user, setUser }) {
   const [profileSex, setProfileSex] = useState();
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
+  const [pendingAiApplications,setPendingAiApplications]=useState(0);
   const canManage = user.role === 'admin' && !user.readOnly;
-  const restrictedPage = (route.page === 'users' && !canManage) || (route.page === 'deploy' && !user.canDeploy)
-    || (['assistants', 'ai-record'].includes(route.page) && user.readOnly);
+  const restrictedPage = (['users','feedback-admin','ai-usage'].includes(route.page) && !canManage)
+    || (route.page==='ai-admin' && (!user.isSuperAdmin || user.readOnly))
+    || (route.page === 'deploy' && !user.canDeploy)
+    || (['assistants','ai-record','feedback'].includes(route.page) && user.readOnly);
   const page = restrictedPage ? 'home' : route.page;
   const View = pages[page][2];
   function close() { setModal(null); }
@@ -216,6 +231,13 @@ export default function Dashboard({ user, setUser }) {
     });
     return () => controller.abort();
   }, [user.username, user.role, user.readOnly]);
+  useEffect(()=>{
+    if(!user.isSuperAdmin||user.readOnly){setPendingAiApplications(0);return;}
+    let active=true;const controller=new AbortController();
+    async function load(){try{const data=await request('/api/ai/status',{signal:controller.signal});if(active)setPendingAiApplications(Number(data.pendingApplications)||0);}catch{}}
+    load();const timer=setInterval(load,15000);
+    return ()=>{active=false;controller.abort();clearInterval(timer);};
+  },[user.username,user.isSuperAdmin,user.readOnly,revision]);
   useEffect(() => {
     function change() {
       const next = readRoute();
@@ -237,7 +259,7 @@ export default function Dashboard({ user, setUser }) {
   }, [toast]);
   const photo = pagePhoto(page, profileSex, route.date);
   return <AppContext.Provider value={{ user, theme, page, date: route.date, photo, setProfileSex,
-    canManage, setUser, go, modal, open, close, done, revision, recordLink:route.recordLink }}>
+    canManage, pendingAiApplications, setUser, go, modal, open, close, done, revision, recordLink:route.recordLink }}>
     <Navigation/>
     <main className={'frame content' + (page === 'ai-record' ? ' desktop-chat-page' : '')}>
       {View && <View key={page + (route.recordLink ? JSON.stringify(route.recordLink) : '')}/>}

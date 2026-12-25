@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
-from . import review_jobs, personal_catalog_edit
+from . import review_jobs, personal_catalog_edit, member_ai, member_jobs, feedback
 from . import admin_exercises, agent_connections, api, auth, db, deploy, desktop, exercise_image_jobs, mcp, oauth, oauth_pairing, phone, public_exercise_images
 
 
@@ -60,7 +60,21 @@ async def lifespan(app):
     db.init_db()
     deploy.init_deploy_db()
     auth.bootstrap()
-    yield
+    member_ai.init_db()
+    member_jobs.init_db()
+    feedback.init_db()
+    from . import deploy_notes
+    with db.connection() as conn:
+        deployed=conn.execute("SELECT id,tag,action FROM deploy_task WHERE status='success' ORDER BY id DESC LIMIT 1").fetchone()
+        if deployed:
+            feedback.record_deployment(conn,deployed["tag"],deployed["id"],deployed["action"],deploy_notes.verified_ancestor_tags(deployed["tag"]))
+    stop,threads=member_jobs.start_workers()
+    try:
+        yield
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=0.3)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -137,10 +151,12 @@ def response_headers(response, request):
 async def request_contract(request: Request, call_next):
     response = reject_request(request)
     path = request.scope["path"]
-    if response is None and path.startswith("/api/desktop/") and not desktop.enabled():
+    if response is None and path.startswith("/api/desktop/") and not desktop.enabled() and not desktop.member_request(request):
         response = error_response(404, "AI 记录未启用")
     if response is None and path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
         limit = 4096 if path.startswith("/api/auth/") or path.startswith("/api/users") else 65536
+        if request.method == "POST" and path == "/api/feedback/uploads":
+            limit = 300000
         if request.method == "POST" and path == "/api/desktop/messages":
             limit = 8_010_000
         if request.method == "POST" and (
@@ -220,6 +236,8 @@ app.include_router(exercise_image_jobs.router)
 app.include_router(review_jobs.router)
 app.include_router(personal_catalog_edit.router)
 app.include_router(deploy.router)
+app.include_router(member_ai.router)
+app.include_router(feedback.router)
 
 
 @app.get("/{asset}")

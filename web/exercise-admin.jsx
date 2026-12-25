@@ -85,6 +85,7 @@ function LibraryImageGeneration({item,library,onClose,onPublished,scope="public"
   const [description,setDescription] = useState('');
   const [devices,setDevices] = useState([]);
   const [device,setDevice] = useState('');
+  const [mode,setMode] = useState('codex');
   const [job,setJob] = useState(null);
   const [loading,setLoading] = useState(true);
   const [loadError,setLoadError] = useState('');
@@ -98,11 +99,6 @@ function LibraryImageGeneration({item,library,onClose,onPublished,scope="public"
     let timer, needsInitialJob=true;
     async function refresh() {
       try {
-        const response = await request(imagesEndpoint+'/devices'+suffix,{signal:ctrl.signal});
-        if (ctrl.signal.aborted) return;
-        setDevices(response.devices);
-        setDevice(prev=>response.devices.some(d=>d.id===prev && d.online && d.imageGenerationSupported)
-          ? prev : (response.devices.find(d=>d.online && d.imageGenerationSupported)?.id || ''));
         if (needsInitialJob) {
           const result = await request(imagesEndpoint+'/jobs?'+new URLSearchParams({[keyField]:itemId,scope}),
             {signal:ctrl.signal});
@@ -111,6 +107,11 @@ function LibraryImageGeneration({item,library,onClose,onPublished,scope="public"
             if (result.job) {setJob(result.job);setDescription(result.job.description || '');}
           }
         }
+        const response = await request(imagesEndpoint+'/devices'+suffix,{signal:ctrl.signal});
+        if (ctrl.signal.aborted) return;
+        setMode(response.mode || 'codex');setDevices(response.devices);
+        setDevice(prev=>response.devices.some(d=>d.id===prev && d.online && d.imageGenerationSupported)
+          ? prev : (response.devices.find(d=>d.online && d.imageGenerationSupported)?.id || ''));
         if (!ctrl.signal.aborted) setLoadError('');
       } catch(err) {
         if (!ctrl.signal.aborted) setLoadError(err.status===404?'AI 记录未启用，请联系管理员启用连接器。':err.message);
@@ -159,28 +160,30 @@ function LibraryImageGeneration({item,library,onClose,onPublished,scope="public"
   const readyDevices = devices.filter(d=>d.online && d.imageGenerationSupported);
   const online = devices.some(d=>d.online);
   const hasPreview = job?.status==='draft' && job.previewUrl;
-  const stageLabel = job?.status==='pending'?'等待连接器领取':({preparing:'正在准备 Codex',generating:'Codex 正在生图',finalizing:'图片已生成，正在校验',uploading:'正在上传到 NAS'}[job?.stage]||'Codex 正在生图');
+  const isMember=(job?.executionMode || mode)==='member';
+  const stageLabel = isMember?(job?.status==='pending'?'等待会员 AI 处理':({preparing:'正在准备平台模型',generating:'平台模型正在生图',finalizing:'图片已生成，正在校验',uploading:'正在保存图片'}[job?.stage]||'平台模型正在生图')):job?.status==='pending'?'等待连接器领取':({preparing:'正在准备 Codex',generating:'Codex 正在生图',finalizing:'图片已生成，正在校验',uploading:'正在上传到 NAS'}[job?.stage]||'Codex 正在生图');
   const elapsed=Number(job?.elapsedSeconds);
   const elapsedLabel=Number.isFinite(elapsed)?Math.floor(elapsed/60)+'分'+Math.floor(elapsed%60)+'秒':null;
   return <Modal title={'AI 生图 · '+item.name} onClose={onClose} wide busy={action.pending}>
     <div className="stack exercise-image-form">
-      <p className="hint">使用当前账号已连接的 Codex；有原图时结合名称和描述修改，动图取首帧。{personal?'仅使用本人原图，确认后只保存到我的'+label+'库。':'仅发送公共资料，不发送个人记录。'}{food?'统一白底食物照片，不修改营养数据。':'动作图按固定规范生成。'}</p>
+      <p className="hint">{isMember?'使用会员专属 AI，无需连接电脑；':'使用当前账号已连接的 Codex；'}有原图时结合名称和描述修改，动图取首帧。{personal?'仅使用本人原图，确认后只保存到我的'+label+'库。':'仅发送公共资料，不发送个人记录。'}{food?'统一白底食物照片，不修改营养数据。':'动作图按固定规范生成。'}</p>
       <div className="exercise-image-compare">
         <section><h3>当前原图</h3><Thumb src={original} icon={food?Utensils:Dumbbell} alt={item.name+'原图'}/>
           {!original&&<small className="hint">暂无配图</small>}</section>
-        <section><h3>生成预览</h3>{hasPreview?<img className="exercise-image-preview" src={job.previewUrl.slice(1)} alt={'Codex 生成的新'+label+'示意图'}/>:
+        <section><h3>生成预览</h3>{hasPreview?<img className="exercise-image-preview" src={job.previewUrl.slice(1)} alt={'AI 生成的新'+label+'示意图'}/>:
           <div className="exercise-image-placeholder">{active?<><LoaderCircle className="spinner" size={28}/><span role="status">{pollError?'状态暂不可用，正在重新查询':stageLabel}</span>{elapsedLabel&&<small className="hint">{pollError?'上次确认耗时：':'已等待：'}{elapsedLabel}</small>}</>:<><ImagePlus size={28}/><span>等待生成</span></>}</div>}</section>
       </div>
-      {!job && <><Field label="生图连接器">
+      {!job && <>{mode==='member'?<Field label="AI 服务"><div className="hint">会员专属 AI · {readyDevices.length?'平台自动选择模型':(devices.find(d=>d.member)?.error||'管理员尚未配置生图模型')}</div></Field>:<><Field label="生图连接器">
         <select value={device} onChange={event=>setDevice(event.target.value)} disabled={!readyDevices.length || loading}>
           {!readyDevices.length&&<option value="">暂无支持生图的在线连接器</option>}
           {readyDevices.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
         </select></Field>
-        {!loading&&!readyDevices.length&&<p className="hint">{online?'当前连接器未报告生图能力，请升级 Windows 客户端并使用支持原生生图的 Codex CLI。':'请先打开 Windows 客户端并连接 Codex。'}</p>}
+        {!loading&&!readyDevices.length&&<p className="hint">{online?'当前连接器未报告生图能力，请升级 Windows 客户端并使用支持原生生图的 Codex CLI。':'请先打开 Windows 客户端并连接 Codex。'}</p>}</>}
         <Field label="补充描述" hint="选填"><textarea rows={4} maxLength={1000} value={description}
             onChange={event=>setDescription(event.target.value)} placeholder={food?'例如：白底、保持烤制外观，完整展示食物，不添加其他配料。':'例如：强调三角肌中束，双臂保持微弯，严格保留器械及动作轨迹。'}/></Field>
       </>}
       {active&&<p className="hint">{pollError?'当前无法确认任务是否仍在运行，请勿重复提交；可关闭窗口后重新查看。':'生图可能需要几分钟。关闭此窗口后还可以重新打开查看；原图在确认应用前不会改变。'}</p>}
+      {hasPreview&&isMember&&job.model&&<p className="hint">生成模型：{job.model}</p>}
       {hasPreview&&<p className="hint">{food?'检查食物品种和烹饪外观是否准确，再确认应用到'+(personal?'我的':'公共')+'食物库。':'检查动作姿势、器械及肌群是否准确，再确认应用到相应动作库。'}原图会保留备份。</p>}
       <Message error={action.error||pollError||loadError||(job?.status==='error'?job.error:'')}/>
     </div>

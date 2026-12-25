@@ -22,8 +22,35 @@ def enabled():
     return os.environ.get("BODY_DESKTOP_RECORDING_ENABLED") == "1"
 
 
-def require_enabled():
-    if not enabled():
+def member_request(request):
+    """Member browser features are separate from desktop connector availability."""
+    if request is None or request.headers.get("authorization"):
+        return False
+    path=request.scope["path"]
+    if not (path in ("/api/desktop/state", "/api/desktop/messages") or
+            path.startswith(("/api/desktop/messages/","/api/desktop/exercise-images/",
+                             "/api/desktop/food-images/","/api/desktop/reviews/"))):
+        return False
+    if "/results/" in path:
+        return False
+    from . import member_ai
+    try:
+        owner=require_user(request)["owner_id"]
+        if member_ai.get_mode(owner)=="member":
+            return True
+        match=re.search(r"/(?:messages|jobs)/([a-f0-9]{32})(?:/|$)",path)
+        if match:
+            from .member_jobs import is_member_device
+            with connection() as conn:
+                job=conn.execute("SELECT device_id FROM desktop_message WHERE owner_id=%s AND id=%s",(owner,match.group(1))).fetchone()
+                return bool(job and is_member_device(job["device_id"]))
+        return False
+    except HTTPException:
+        return False
+
+
+def require_enabled(request: Request = None):
+    if not enabled() and not member_request(request):
         raise HTTPException(404, "AI 记录未启用")
 
 
@@ -41,7 +68,8 @@ def identity():
 
 
 def expire(db, device_id):
-    expired = db.execute(
+    from .member_jobs import is_member_device
+    expired = [] if is_member_device(device_id) else db.execute(
         """UPDATE desktop_message SET status='error', image=NULL, error='电脑连接超时，请重新发送'
            WHERE device_id=%s AND (
              (status='pending' AND created_at < now() - interval '20 seconds') OR
@@ -224,7 +252,9 @@ def pair_claim(body: dict):
 
 @router.get("/state")
 def state(user=Depends(require_user)):
+    from . import member_jobs, member_ai
     owner = user["owner_id"]
+    mode=member_ai.get_mode(owner)
     with connection() as db:
         devices = db.execute(
             """SELECT d.id,d.name,d.image_generation_supported AS "imageGenerationSupported",d.food_image_generation_supported AS "foodImageGenerationSupported",COALESCE(d.seen_at > now() - interval '20 seconds', FALSE) AND (
@@ -235,19 +265,29 @@ def state(user=Depends(require_user)):
         ).fetchall()
         for row in devices:
             expire(db, row["id"])
+        if mode=="member":
+            devices=[member_jobs.virtual_device(owner,"chat")]
+        expire(db,member_jobs.device_id(owner))
         messages = db.execute(
-            """SELECT id,device_id,auto_save,kind,date,text,status,reply,error,draft,receipt,
+            """SELECT id,device_id,auto_save,kind,date,text,status,reply,error,draft,receipt,member_provider,member_model,
                       EXISTS (SELECT 1 FROM desktop_message_photo p WHERE p.message_id=desktop_message.id) AS "hasImage"
                FROM desktop_message WHERE owner_id=%s AND kind NOT IN ('exercise_image_generation','food_image_generation','assessment_review') ORDER BY created_at DESC,id DESC LIMIT 50""",
             (owner,),
         ).fetchall()
     for message in messages:
+        if member_jobs.is_member_device(message["device_id"]):
+            message["mode"]="member"
+            message["memberActions"]=member_jobs.public_draft(message) if message["status"]=="draft" else None
+            message["draft"]=None
+        else:
+            message.pop("member_provider",None)
+            message.pop("member_model",None)
         if message["status"] == "running":
             live = desktop_progress.get(message["id"], owner)
             if live:
                 message["reply"] = live["reply"]
                 message["liveProgress"] = live["events"]
-    return {"ok": True, "devices": devices, "messages": list(reversed(messages))}
+    return {"ok": True, **({"mode":"member"} if mode=="member" else {}),"devices": devices, "messages": list(reversed(messages))}
 
 
 @router.get("/messages/{job_id}/photo")
@@ -267,7 +307,10 @@ def message_photo(job_id: str, user=Depends(require_user)):
 
 @router.delete("/devices/{device_id}")
 def revoke(device_id: str, user=Depends(require_user)):
+    from .member_jobs import is_member_device
     owner = user["owner_id"]
+    if is_member_device(device_id):
+        raise HTTPException(403,"会员 AI 不是本机设备，请在 AI 配置中管理")
     with connection() as db:
         deleted = db.execute("DELETE FROM desktop_device WHERE id=%s AND owner_id=%s RETURNING id", (device_id, owner)).fetchone()
         if deleted:
@@ -339,19 +382,32 @@ def send(body: dict, user=Depends(require_user)):
             ).fetchone()
             if previous:
                 return {"ok": True, **previous}
-        row = db.execute(
-            """SELECT d.seen_at > now() - interval '20 seconds' AND (
-                 d.session_token_hash IS NULL OR EXISTS (SELECT 1 FROM standalone_session s
-                   WHERE s.token_hash=d.session_token_hash AND s.owner_id=d.owner_id
-                     AND s.expires_at>%s AND s.read_only=0)) AS online FROM desktop_device d
-               WHERE d.id=%s AND d.owner_id=%s FOR UPDATE OF d""", (now(), device_id, owner),
-        ).fetchone()
-        if not row or not row["online"]:
-            raise HTTPException(409, "电脑离线，请上线后重试")
+        from . import member_jobs
+        mode=member_jobs.assert_mode(owner,"chat")
+        member=mode=="member"
+        if member:
+            if device_id!=member_jobs.device_id(owner):
+                raise HTTPException(409,"AI 服务已切换，请刷新后重试")
+            db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",("member-chat:"+owner,))
+        else:
+            if member_jobs.is_member_device(device_id):
+                raise HTTPException(409,"AI 服务已切换，请刷新后重试")
+            require_enabled()
+            row = db.execute(
+                """SELECT d.seen_at > now() - interval '20 seconds' AND (
+                     d.session_token_hash IS NULL OR EXISTS (SELECT 1 FROM standalone_session s
+                       WHERE s.token_hash=d.session_token_hash AND s.owner_id=d.owner_id
+                         AND s.expires_at>%s AND s.read_only=0)) AS online FROM desktop_device d
+                   WHERE d.id=%s AND d.owner_id=%s FOR UPDATE OF d""", (now(), device_id, owner),
+            ).fetchone()
+            if not row or not row["online"]:
+                raise HTTPException(409, "电脑离线，请上线后重试")
         expire(db, device_id)
-        if db.execute("SELECT 1 FROM desktop_message WHERE device_id=%s AND status IN ('pending','running')",
-                      (device_id,)).fetchone():
-            raise HTTPException(409, "电脑正在处理上一条消息")
+        if db.execute("SELECT 1 FROM desktop_message WHERE device_id=%s AND owner_id=%s AND status IN ('pending','running') AND kind NOT IN ('exercise_image_generation','food_image_generation','assessment_review')",
+                      (device_id,owner)).fetchone():
+            raise HTTPException(409, "会员 AI 正在处理上一条消息" if member else "电脑正在处理上一条消息")
+        if not member and db.execute("SELECT 1 FROM desktop_message WHERE device_id=%s AND status IN ('pending','running')",(device_id,)).fetchone():
+            raise HTTPException(409,"电脑正在处理上一项任务")
         db.execute(
             """INSERT INTO desktop_message(id,owner_id,device_id,kind,date,text,image,status,auto_save,client_request_id)
                VALUES(%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s)""",
@@ -367,8 +423,9 @@ def send(body: dict, user=Depends(require_user)):
 def cancel_message(job_id: str, user=Depends(require_user)):
     with connection() as db:
         row = db.execute(
-            """UPDATE desktop_message SET status='cancelled',image=NULL
-               WHERE id=%s AND owner_id=%s AND auto_save AND receipt IS NULL AND status IN ('pending','running','cancelled')
+            """UPDATE desktop_message SET status='cancelled',image=NULL,draft=NULL
+               WHERE id=%s AND owner_id=%s AND auto_save AND receipt IS NULL
+               AND (status IN ('pending','running','cancelled') OR (status='draft' AND device_id LIKE 'm-%%'))
                RETURNING id""", (job_id, user["owner_id"]),
         ).fetchone()
         if not row:
@@ -601,6 +658,14 @@ def result(job_id: str, body: dict, request: Request):
     return {"ok": True}
 
 
+@router.post("/messages/{job_id}/member-confirm")
+def member_confirm(job_id: str, body: dict, user=Depends(require_user)):
+    from .member_jobs import confirm_actions
+    if body.get("confirmed") is not True:
+        raise HTTPException(422,"请明确确认待保存操作")
+    return confirm_actions(user["owner_id"],job_id)
+
+
 @router.post("/messages/{job_id}/confirm")
 def confirm(job_id: str, body: dict, user=Depends(require_user)):
     owner = user["owner_id"]
@@ -608,7 +673,8 @@ def confirm(job_id: str, body: dict, user=Depends(require_user)):
     with connection() as db:
         job = db.execute("SELECT * FROM desktop_message WHERE id=%s AND owner_id=%s FOR UPDATE",
                          (job_id, owner)).fetchone()
-        if not job or job["status"] not in ("draft", "done") or job["draft"] is None:
+        from .member_jobs import is_member_device
+        if not job or is_member_device(job["device_id"]) or job["status"] not in ("draft", "done") or job["draft"] is None:
             raise HTTPException(404, "未找到可确认的草稿")
         if not valid_draft(job["kind"], draft):
             raise HTTPException(422, "草稿记录内容无效")
@@ -658,11 +724,19 @@ def desktop_mcp_call(request, params):
             if not encoded or len(encoded) > 1398104:
                 return mcp.reply_error("请在本条消息上传不超过 1 MiB 的图片")
             args = {**args, "imageBase64": encoded}
+        if name=="submit_feedback" and args.get("useMessageImage") and not args.get("screenshots"):
+            from .member_jobs import feedback_image
+            if not job["image"]:
+                return mcp.reply_error("本条消息没有截图")
+            try: args={**args,"screenshots":[feedback_image(job["image"])]}
+            except (HTTPException,ValueError): return mcp.reply_error("截图过大或不可读取")
         # Stable per-message key even if the model supplies a different requestId on retry.
         if "requestId" in args:
             canonical = json.dumps({k: v for k, v in args.items() if k != "requestId"},
                                    sort_keys=True, ensure_ascii=False)
-            args = {**args, "requestId": "desktop:" + job_id + ":" + digest(name + canonical)[:32]}
+            request_id=("desktop-"+job_id+"-"+digest(name+canonical)[:32] if name=="submit_feedback"
+                        else "desktop:" + job_id + ":" + digest(name + canonical)[:32])
+            args = {**args, "requestId": request_id}
         if name in ("delete_personal_exercise", "delete_personal_food"):
             from .personal_catalog_delete import apply
             try:
