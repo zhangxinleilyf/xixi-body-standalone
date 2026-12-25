@@ -3,6 +3,7 @@ import { MessageSquarePlus, MessageSquareText, ImagePlus, X, RefreshCw, ChevronL
 import { request, useApp } from './api';
 import { Button, Modal } from './ui';
 import { compressRecordImage } from './record-image';
+import { clipboardImages, feedbackUploadFiles, MAX_FEEDBACK_SCREENSHOTS } from './feedback-attachments';
 import './feedback.css';
 
 const BASE = '/api/feedback';
@@ -39,12 +40,13 @@ function FeedbackForm({entry,close,save}) {
   const clientId=useRef(globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2));
   async function upload(files) {
     if(lock.current) return;
-    const chosen=Array.from(files||[]);
-    if(chosen.length+attachments.length>4){setError('每条反馈最多4张截图');return;}
+    let chosen;
+    try { chosen=feedbackUploadFiles(files,attachments.length); }
+    catch(e) { setError(e.message); if(input.current)input.current.value=''; return; }
+    if(!chosen.length)return;
     lock.current=true;setBusy(true);setError('');
     try {
       for(const file of chosen){
-        if(file.size>20*1024*1024) throw new Error('截图不能超过20MB');
         let image=await compressRecordImage(file,220000);
         const post=()=>request(BASE+'/uploads',{method:'POST',data:{imageBase64:image.split(',')[1]}});
         let res;
@@ -52,6 +54,13 @@ function FeedbackForm({entry,close,save}) {
         setAttachments(old=>[...old,res.attachment]);
       }
     }catch(e){setError(e.message);}finally{lock.current=false;setBusy(false);if(input.current)input.current.value='';}
+  }
+  function paste(e) {
+    const images=clipboardImages(e.clipboardData);
+    if(!images.length)return;
+    // Screenshot-only paste attaches the image; mixed clipboard content keeps normal text insertion.
+    if(!e.clipboardData?.getData('text/plain')) e.preventDefault();
+    upload(images);
   }
   async function submit(e){
     e.preventDefault();
@@ -69,12 +78,17 @@ function FeedbackForm({entry,close,save}) {
       <form onSubmit={submit} className="feedback-form">
         <p className="feedback-muted">描述你遇到的问题，可附截图。系统会使用已配置的 AI 免费拆解问题，原文和每次修改均会保留，截图仅你和管理员可见。请勿上传密码、密钥等隐私内容。</p>
         <label htmlFor="feedback-text">问题描述</label>
-        <textarea id="feedback-text" rows="6" maxLength={3000} value={text} onChange={e=>setText(e.target.value)} required disabled={busy} placeholder="发生了什么？你期待怎样的结果？可一次填写多个问题。"/>
-        <div className="feedback-count">{text.length}/3000</div>
-        <div className="feedback-upload-label"><b>问题截图</b><small>{attachments.length}/4 · 选填</small></div>
-        <Screenshots items={attachments} onRemove={busy?null:id=>setAttachments(old=>old.filter(a=>a.id!==id))} onPreview={setPreview}/>
-        <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden ref={input} onChange={e=>upload(e.target.files)}/>
-        {attachments.length<4&&<Button kind="secondary" icon={ImagePlus} disabled={busy} onClick={()=>input.current.click()}>添加截图</Button>}
+        <textarea id="feedback-text" rows="6" maxLength={3000} value={text} onChange={e=>setText(e.target.value)} onPaste={paste} aria-describedby="feedback-paste-tip" required disabled={busy} placeholder="发生了什么？你期待怎样的结果？可一次填写多个问题。"/>
+        <div className="feedback-input-meta"><small id="feedback-paste-tip">支持直接粘贴截图（Ctrl+V）</small><span>{text.length}/3000</span></div>
+        <section className="feedback-upload-panel" aria-label="问题截图附件">
+          <div className="feedback-upload-label"><b>问题截图 <small>选填</small></b><span>{attachments.length}/{MAX_FEEDBACK_SCREENSHOTS}</span></div>
+          <Screenshots items={attachments} onRemove={busy?null:id=>setAttachments(old=>old.filter(a=>a.id!==id))} onPreview={setPreview}/>
+          <input className="feedback-file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden ref={input} onChange={e=>upload(e.target.files)}/>
+          {attachments.length<MAX_FEEDBACK_SCREENSHOTS&&<button type="button" className="feedback-upload-tile" disabled={busy} onClick={()=>input.current.click()}>
+            <span className="feedback-upload-icon"><ImagePlus size={23}/></span>
+            <span className="feedback-upload-copy"><b>{busy?'正在处理…':'添加截图'}</b><small>选择图片或在描述框中粘贴 · PNG / JPG / WebP</small></span>
+          </button>}
+        </section>
         {error&&<p role="alert" className="feedback-error">{error}</p>}
         <footer><Button kind="ghost" disabled={busy} onClick={close}>取消</Button><Button type="submit" busy={busy} disabled={!text.trim()}>{entry?'保存修改':'提交反馈'}</Button></footer>
       </form>
