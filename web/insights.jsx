@@ -67,7 +67,7 @@ function WeightPlot({ body }) {
   </section>;
 }
 
-function IntakePlot({ days }) {
+export function IntakePlot({ days }) {
   const { go } = useApp();
   const [metric, setMetric] = useState('intake');
   const [selected, setSelected] = useState('');
@@ -77,7 +77,7 @@ function IntakePlot({ days }) {
   const diff = metric === 'diff';
   return <section className="card">
     <div className="card-head"><h2>近 14 天热量</h2>
-      <Segments label="热量类型" options={{ intake: '摄入', diff: '热量差' }} selected={metric} onChange={v => { setMetric(v); setSelected(''); }}/>
+      <Segments label="热量类型" options={{ intake: '摄入', diff: '热量差' }} selected={metric} onChange={setMetric}/>
     </div>
     {entries.length > 0 ? <>
       <div className="plot-title">
@@ -95,8 +95,8 @@ function IntakePlot({ days }) {
         {current.diff != null && current.estimatedDuration && ' · 未填写时长的训练按每组默认3分钟估算'}</p>}
       <div className={'heat-plot' + (diff ? ' diff' : '')}>{days.map(d =>
         <button key={d.date} title={shortDate(d.date) + (d.logged && d[metric] != null ? ' · ' + fmt(d[metric]) + ' kcal' : ' · 暂无数据')}
-          aria-pressed={d.date === current.date} onMouseEnter={() => setSelected(d.date)} onFocus={() => setSelected(d.date)}
-          onClick={() => go('home', d.date)}>
+          aria-pressed={d.date === current.date} aria-label={shortDate(d.date) + (d.logged && d[metric] != null ? ' · ' + fmt(d[metric]) + ' kcal' : ' · 暂无数据')}
+          onClick={() => setSelected(d.date)}>
           <span><i style={{ height: pct(Math.abs(d[metric]), peak) * (diff ? .48 : .96) + '%',
             top: diff && d[metric] < 0 ? '50%' : 'auto', bottom: diff ? '50%' : '0', background: diff && d[metric] > 0 ? 'var(--accent)' : '' }}/></span>
           <small>{Number(d.date.slice(-2))}</small>
