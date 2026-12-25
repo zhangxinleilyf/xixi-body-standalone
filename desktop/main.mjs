@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, ipcMain, nativeImage, safeStorage, Menu, systemPreferences } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, nativeImage, safeStorage, Menu, systemPreferences, dialog } from 'electron';
 import { readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import { draftRequest, shapeResult } from './schemas.mjs';
 import { iterateCodexCandidates } from './find-codex.mjs';
 import { createCliDetector } from './cli-detection.mjs';
 import { canRetryBinding, createConnectionSupervisor } from './reconnect.mjs';
+import { allowWindowClose } from './window-close.mjs';
 import { mediaTypeForRequest } from './media-policy.mjs';
 import { generatedImagePayload, uploadGeneratedImage } from './image-upload.mjs';
 
@@ -105,6 +106,15 @@ async function browserApi(path, data, signal) {
   return response.json();
 }
 
+function allowClose(event, window, exitsApp) {
+  return allowWindowClose({ windows:isWindows, quitting, exitsApp, event,
+    ask:()=>dialog.showMessageBoxSync(window,{
+      type:'question',title:'退出 LoopBody',message:'确定退出 LoopBody 吗？',
+      detail:'退出后，本机 AI 连接器也将断开。仅想暂时离开，可以取消并最小化窗口。',
+      buttons:['取消','确认退出'],defaultId:0,cancelId:0,noLink:true
+    }) });
+}
+
 function openLoopBody(site, hash = '') {
   if (bodyWindow) {
     if (bodyWindow.isMinimized()) bodyWindow.restore();
@@ -159,7 +169,7 @@ function openLoopBody(site, hash = '') {
     }
   });
   window.on('resize', resizeEmbeddedPanel);
-  window.on('close', closeEmbeddedPanel);
+  window.on('close', event => { if (allowClose(event,window,true)) closeEmbeddedPanel(); });
   window.on('closed', () => { bodyWindow = undefined; app.quit(); });
   void window.loadURL(site + '/' + hash).catch(() => {});
 
@@ -494,6 +504,7 @@ function showSetup(firstRun, theme) {
   panel.webContents.on('will-navigate', event => event.preventDefault());
   panel.webContents.on('will-redirect', event => event.preventDefault());
   if (!isMac) panel.removeMenu();
+  panel.on('close', event => { allowClose(event,panel,!bodyWindow); });
   panel.on('closed', () => {
     void detector.stop();
     panel = undefined;
