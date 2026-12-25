@@ -39,3 +39,12 @@ def fetch(tag):
         return {"tag":tag,"message":str(value.get("message") or "")[:MAX_MESSAGE],
                 "date":value.get("committer",{}).get("date"),"commit":sha[:12],"source":"commit"}
     raise ValueError("invalid tag type")
+
+# Release manifests contain Git merge-base-verified ancestor tags. A missing tag
+# intentionally means no ancestry claim; exact deployed tag still resolves.
+def verified_ancestor_tags(tag):
+    path=Path(__file__).resolve().parents[1]/"data"/"release-ancestry.json"
+    try:
+        return tuple(json.loads(path.read_text(encoding="utf8")).get(tag,[]))
+    except (OSError,ValueError,TypeError):
+        return ()

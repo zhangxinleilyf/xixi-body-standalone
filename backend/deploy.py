@@ -274,16 +274,27 @@ def progress(task_id: int, data: dict, request: Request):
 @router.post("/api/deploy/agent/{task_id}/result")
 def result(task_id: int, data: dict, request: Request):
     require_agent(request)
-    ok = bool(data.get("ok"))
+    if type(data.get("ok")) is not bool:
+        raise HTTPException(422,"发版结果必须是布尔值")
+    ok = data["ok"]
     error = str(data.get("error", ""))[:2000]
     line = str(data.get("line", ""))[:2000]
     with db.connection() as conn:
-        row = conn.execute("SELECT status, log FROM deploy_task WHERE id=%s", (task_id,)).fetchone()
+        row = conn.execute("SELECT status, log FROM deploy_task WHERE id=%s FOR UPDATE", (task_id,)).fetchone()
         if not row:
             raise HTTPException(404, "未找到任务")
+        expected="success" if ok else "failed"
+        if row["status"]==expected:
+            return {"ok":True}
+        if row["status"]!="running":
+            raise HTTPException(409,"发版任务已结束或尚未领取")
         merged = (row["log"] + ("\n" + line if line else "")).strip()[-MAX_LOG:]
         conn.execute(
             "UPDATE deploy_task SET status=%s, log=%s, error=%s, finished_at=%s WHERE id=%s",
             ("success" if ok else "failed", merged, "" if ok else error, now(), task_id),
         )
+        if ok:
+            from . import feedback, deploy_notes
+            task=conn.execute("SELECT tag,action FROM deploy_task WHERE id=%s",(task_id,)).fetchone()
+            feedback.record_deployment(conn,task["tag"],task_id,task["action"],deploy_notes.verified_ancestor_tags(task["tag"]))
     return {"ok": True}
