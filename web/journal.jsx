@@ -326,7 +326,7 @@ function Exercise({ ex, workout }) {
     {cardio?<CardioLog ex={ex} workout={workout}/>:<table className="set-table">
       <thead><tr><th>组</th><th>重量 (kg)</th><th>次数</th><th>RPE</th><th>e1RM</th>{!user.readOnly && <th>操作</th>}</tr></thead>
       <tbody>{ex.sets.map((set, i) => <tr key={set.id}>
-        <td>{i + 1}</td><td>{set.bodyweight_kg != null ? set.bodyweight_kg + ' + ' : ''}{set.weight_kg}</td>
+        <td>{i + 1}</td><td>{set.bodyweight_kg != null ? fmt(set.bodyweight_kg) + ' + ' : ''}{fmt(set.weight_kg)}</td>
         <td>{set.reps}</td><td>{set.rpe ?? '—'}</td><td>{fmt(set.effective_kg * (1 + Math.min(set.reps, 10) / 30))}</td>
         {!user.readOnly && <td><RecordSetActions {...{ex,workout,set,index:i}}/></td>}
       </tr>)}</tbody>

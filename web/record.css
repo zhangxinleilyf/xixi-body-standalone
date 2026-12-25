@@ -45,3 +45,7 @@
 .suggestions button b { min-width: 0; }
 
 .training-set-editor { scroll-margin-block-end: 12px; }
+.training-weight-unit { display: grid; gap: 6px; }
+.training-weight-unit .field-label { flex-shrink: 0; }
+.training-weight-unit .hint { margin: 0; }
+.training-weight-unit .segments { max-width: 100%; }

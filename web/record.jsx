@@ -7,6 +7,7 @@ import {
 import { Field, NumberField, FormModal, IconButton, Thumb, Segments, Button, Load, Modal } from './ui';
 import { searchExercises, EXERCISE_LOOKUP_PAGE } from './exercise-search';
 import { MUSCLE_LABELS } from './muscle-distribution';
+import { KG_PER_LB, MAX_WEIGHT_KG, weightInput, changeWeightInput, shownWeight } from './workout-weight';
 
 const round = n => Math.round(n * 10) / 10;
 const currentMeal = () => {
@@ -228,10 +229,30 @@ function readSet(fields, i) {
   };
 }
 
-function SetFields({ index, defaults, remove }) {
+function WeightUnit({ unit, onChange }) {
+  return <div className="training-weight-unit">
+    <div className="between">
+      <span className="field-label">重量单位</span>
+      <Segments label="训练重量单位" options={{ kg: 'kg（公斤）', lb: 'lb（磅）' }} selected={unit} onChange={onChange}/>
+    </div>
+    <p className="hint">切换单位保留实际重量，磅自动换算为 kg 保存，所有统计统一使用 kg。</p>
+  </div>;
+}
+
+function WeightField({ index, kg, unit }) {
+  const [entry, setEntry] = useState(() => weightInput(kg, unit));
+  return <>
+    <NumberField label="重量" name={'weightInput' + index} unit={unit} min={0}
+      max={unit === 'lb' ? MAX_WEIGHT_KG / KG_PER_LB : MAX_WEIGHT_KG} step="any" required
+      value={shownWeight(entry, unit)} onChange={e => setEntry(changeWeightInput(e.target.value, unit))}/>
+    <input type="hidden" name={'weight' + index} value={entry.kg}/>
+  </>;
+}
+
+function SetFields({ index, defaults, remove, unit }) {
   return <div className="set-fields">
     <span>{index + 1}</span>
-    <NumberField label="重量" name={'weight' + index} unit="kg" min={0} max={2000} required defaultValue={defaults.weight}/>
+    <WeightField index={index} kg={defaults.weight} unit={unit}/>
     <NumberField label="次数" name={'reps' + index} min={1} max={5000} step={1} required defaultValue={defaults.reps}/>
     <NumberField label="RPE" name={'rpe' + index} min={0} max={10} placeholder="选填" defaultValue={defaults.rpe ?? ''}/>
     {remove && <IconButton label={'移除第 ' + (index + 1) + ' 组'} icon={X} onClick={remove}/>}
@@ -265,6 +286,7 @@ export function TrainingForm() {
   const [selected, setSelected] = useState(modal.exercise);
   const [name, setName] = useState(modal.exercise?.name || '');
   const [sets, setSets] = useState([{ id: 1, weight: 0, reps: 10 }]);
+  const [weightUnit, setWeightUnit] = useState('kg');
   const editor = useRef(null);
   const followNewSet = useRef(false);
   useLayoutEffect(() => {
@@ -317,8 +339,9 @@ export function TrainingForm() {
       {group&&<CardioFields key={group} group={group}/>}
       <p className="hint">只填真实测量值，未知留空。系统按适用的 ACSM 公式或已发布 MET 估算净热量，档位不等于实际功率；有氧净消耗按设置的回补比例计入当天饮食目标。</p>
     </div> : <div className="stack training-set-editor" ref={editor}>
+      <WeightUnit unit={weightUnit} onChange={setWeightUnit}/>
       <div className="workout-sets">
-        {sets.map((set, i) => <SetFields key={set.id} index={i} defaults={set}
+        {sets.map((set, i) => <SetFields key={set.id} index={i} defaults={set} unit={weightUnit}
           remove={sets.length > 1 ? () => setSets(sets.filter(s => s.id !== set.id)) : null}/>)}
       </div>
       <Button kind="soft" icon={Plus} disabled={sets.length >= 100} onClick={e => {
@@ -334,6 +357,7 @@ export function TrainingForm() {
 function SetForm() {
   const { modal: { workout, ex, set }, done } = useApp();
   const last = set || ex.sets.at(-1);
+  const [weightUnit, setWeightUnit] = useState('kg');
   const group = cardioGroup(ex.name, ex.muscle);
   const walking = ex.muscle === '有氧';
   const oldMetrics = {...(set?.rpe!=null?{rpe:set.rpe}:{}), ...(set?.cardio_metrics || {}), ...(set?.incline_percent != null ? {incline_percent:set.incline_percent} : {}), ...(set?.speed_kmh != null ? {speed_kmh:set.speed_kmh} : {})};
@@ -354,7 +378,10 @@ function SetForm() {
     {walking ? <div className="stack">
       <NumberField label="实际时长（选填）" name="durationMinutes" min={1} max={600} step={1} unit="分钟" defaultValue={set?.duration_minutes || ''}/>
       {group&&<CardioFields group={group} defaults={oldMetrics}/>}
-    </div> : <div className="single-set"><SetFields index={0} defaults={{ weight: last?.weight_kg ?? 0, reps: last?.reps ?? 10, rpe: last?.rpe }}/></div>}
+    </div> : <div className="stack single-set">
+      <WeightUnit unit={weightUnit} onChange={setWeightUnit}/>
+      <SetFields index={0} unit={weightUnit} defaults={{ weight: last?.weight_kg ?? 0, reps: last?.reps ?? 10, rpe: last?.rpe }}/>
+    </div>}
     {!set && !walking && <p className="hint">新增一组按 3 分钟估算。</p>}
     <p className="hint">RPE 为 0 至 10 的主观用力程度。{!walking && ex.equipment === '自重' ? '自重动作只填额外负重。' : ''}</p>
   </FormModal>;
