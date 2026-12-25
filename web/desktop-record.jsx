@@ -5,6 +5,7 @@ import { request, today, useAction, useApp } from './api';
 import { PhotoPicker, PromptInput } from './record-input';
 import { compressRecordImage, sendRecordWithPhoto } from './record-image';
 import { RecordMarkdown } from './record-markdown';
+import { copyMessageText } from './record-copy';
 import { Button, IconButton, Message, Modal } from './ui';
 import { MemberAiQuickSwitch } from './member-ai';
 import './desktop-record.css';
@@ -242,7 +243,22 @@ function RecordPhoto({ src, draft = false }) {
   </>;
 }
 
-function ConversationItem({ message,onChanged,onSaved }) {
+function CopyMessage({text,label}) {
+  const [status,setStatus]=useState('');
+  const manual=useRef(null);
+  useEffect(()=>{if(status==='manual'){manual.current?.focus();manual.current?.select();}},[status]);
+  if(!text)return null;
+  return <div className="record-copy-controls">
+    <button type="button" aria-label={'复制'+label} className="record-copy-button"
+      onClick={async()=>setStatus(await copyMessageText(text)?'copied':'manual')}>复制</button>
+    {status==='copied'&&<small role="status">已复制</small>}
+    {status==='manual'&&<div className="record-copy-manual"><small role="status">无法直接复制，请长按选中或按 Ctrl/Cmd+C</small>
+      <textarea ref={manual} readOnly value={text} aria-label={label+'可复制文本'} rows={4}/>
+      <button type="button" onClick={()=>setStatus('')}>关闭</button></div>}
+  </div>;
+}
+
+export function ConversationItem({ message,onChanged,onSaved }) {
   const member=message.mode==='member';
   const confirmation=useAction();
   const { receipt, status, text, reply, error, liveProgress } = message;
@@ -273,7 +289,7 @@ function ConversationItem({ message,onChanged,onSaved }) {
   return <article className="desktop-message">
     <div className="desktop-user-message">
       {message.hasImage && <RecordPhoto src={'api/desktop/messages/' + encodeURIComponent(message.id) + '/photo'}/>}
-      {text ? <p>{text}</p> : !message.hasImage && <p><ImageIcon size={16}/> 发送了一张照片</p>}
+      {text ? <><p>{text}</p><CopyMessage text={text} label="用户消息"/></> : !message.hasImage && <p><ImageIcon size={16}/> 发送了一张照片</p>}
     </div>
     <div className="desktop-answer">
       <LoopDot thinking={waiting}/>
@@ -290,7 +306,7 @@ function ConversationItem({ message,onChanged,onSaved }) {
             </ol>
           </details>}
         {status === 'cancelled' && <small>已停止，未保存记录</small>}
-        {reply && <div ref={answer} className={'record-markdown' + (typed !== reply ? ' record-typing' : '')}><RecordMarkdown text={typed}/></div>}
+        {reply && <><div ref={answer} className={'record-markdown' + (typed !== reply ? ' record-typing' : '')}><RecordMarkdown text={typed}/></div><CopyMessage text={typed || ''} label="AI 回复"/></>}
         {['failed', 'error'].includes(status) && <Message error={error || (member?'会员 AI 处理失败，请稍后重试':'处理失败，请检查电脑状态后重试')}/>}
         {member && message.member_model && !waiting && <small className="hint">会员 AI · {message.member_model}</small>}
         {member && status==='draft' && message.memberActions?.length>0 && <div className="member-record-confirm">

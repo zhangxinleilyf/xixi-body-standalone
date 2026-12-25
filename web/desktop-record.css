@@ -357,3 +357,14 @@
 .member-record-confirm details { margin:8px 0;font-size:13px }
 .member-record-confirm pre { max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);padding:8px;border-radius:7px;font-size:12px }
 .member-record-confirm .inline { display:flex;justify-content:flex-end;gap:7px }
+
+/* The conversation is selectable even inside a draggable desktop shell. */
+.desktop-user-message p,.record-markdown,.record-markdown *,.record-copy-manual textarea {
+  -webkit-user-select:text;user-select:text;-webkit-app-region:no-drag;
+}
+.record-copy-controls { display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px; }
+.record-copy-button { color:var(--muted);font-size:12px;min-height:34px;padding:5px 9px;border:1px solid var(--line);border-radius:7px; }
+.record-copy-button:hover,.record-copy-button:focus-visible { color:var(--link); }
+.record-copy-manual { flex:1 0 100%;min-width:0;display:grid;gap:6px; }
+.record-copy-manual textarea { width:100%;resize:vertical;white-space:pre-wrap; }
+@media(max-width:600px){.record-copy-button{min-height:44px;}}
