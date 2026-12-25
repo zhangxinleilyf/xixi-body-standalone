@@ -62,8 +62,12 @@ try{
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  async function waitFor(expression){for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(100);}throw Error('timeout '+expression);}
  const button=text=>"[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";
- await waitFor("document.querySelector('.deploy-notes-body')?.innerText.includes('我的食物库')");
- assert.equal(await evaluate("document.querySelector('.deploy-version').textContent.trim()"),'1.1.4');
+ await waitFor("document.querySelector('.deploy-notes-body')?.innerText.includes('问题反馈')");
+ assert.equal(await evaluate("document.querySelector('.deploy-version').textContent.trim()"),'1.1.5');
+ await evaluate("(()=>{const el=document.querySelector('.deploy-tag-box select');el.value='1.1.4';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await waitFor("document.querySelector('.deploy-version')?.textContent.trim()==='1.1.4'&&document.querySelector('.deploy-notes-body')?.innerText.includes('我的食物库')");
+ await evaluate("(()=>{const el=document.querySelector('.deploy-tag-box select');el.value='1.1.5';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await waitFor("document.querySelector('.deploy-version')?.textContent.trim()==='1.1.5'&&document.querySelector('.deploy-notes-body')?.innerText.includes('问题反馈')");
  const shot=async(path)=>{const data=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false,fromSurface:true});await writeFile(path,Buffer.from(data.data,'base64'));};
  const desktop=join(tmpdir(),'LoopBody-发版说明-电脑.png'),mobile=join(tmpdir(),'LoopBody-发版说明-手机.png');
  await call('Emulation.setDeviceMetricsOverride',{width:1080,height:950,deviceScaleFactor:1,mobile:false});
