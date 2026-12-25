@@ -156,7 +156,7 @@ def _set_times(workout, items):
 
 
 def _burn(workout_items, weight):
-    minutes = net = refill_net = sets = 0
+    minutes = net = refill_strength = refill_cardio = sets = 0
     estimated = False
     by_exercise = {}
     missing_kcal = set()
@@ -167,8 +167,12 @@ def _burn(workout_items, weight):
             intensity = max((met if met is not None else (item["met"] or 5)) - 1, 0)
             snapshot = item.get("cardio_net_kcal")
             value = snapshot if snapshot is not None else intensity * elapsed * factor if factor else 0
-            # Credit each working set equally for a given MET, regardless of logged time.
-            refill_net += intensity * DEFAULT_SET_MINUTES
+            # Cardio uses the same net calories as expenditure, once per segment.
+            # Keep the fixed-duration credit for strength working sets unchanged.
+            if snapshot is not None or item["muscle"] == "有氧":
+                refill_cardio += value
+            else:
+                refill_strength += intensity * DEFAULT_SET_MINUTES
             key = (workout["id"], item["name"])
             by_exercise[key] = by_exercise.get(key, 0) + value
             if snapshot is None and factor is None:
@@ -180,10 +184,9 @@ def _burn(workout_items, weight):
     if not sets:
         return None, {}
 
-    def kcal(value):
-        return round0(value * factor) if factor else None
-
-    total = {"kcal": round0(net) if not missing_kcal else None, "refillBaseKcal": kcal(refill_net), "minutes": round0(minutes),
+    total = {"kcal": round0(net) if not missing_kcal else None,
+             "refillBaseKcal": round0(refill_cardio + refill_strength * (factor or 0)) if not missing_kcal else None,
+             "minutes": round0(minutes),
              "sets": sets, "estimatedDuration": estimated}
     return total, {key: round0(value) if key not in missing_kcal else None for key, value in by_exercise.items()}
 

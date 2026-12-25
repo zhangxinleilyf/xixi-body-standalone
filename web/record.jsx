@@ -301,7 +301,7 @@ export function TrainingForm() {
       <RecordDate value={when} onChange={setWhen}/>
       <Field label="训练名称"><input name="title" maxLength={120} defaultValue={modal.title || '日常训练'} placeholder="例如，上肢训练"/></Field>
       <NumberField label={walking ? "本段训练时长（选填）" : "本次新增动作总时长（选填）"} name="durationMinutes" min={1} max={600} step="1" unit="分钟"
-        hint={walking ? "填写实际时长；未知留空。" : "留空按每组 3 分钟估算消耗。填写时长不影响饮食回补。"}/>
+        hint={walking ? "填写实际时长以估算净消耗及饮食回补；未知留空。" : "留空按每组 3 分钟估算消耗。填写时长不影响饮食回补。"}/>
     </div>
     {exercises.error && <div className="inline"><small role="alert">动作库加载失败：{exercises.error}</small><Button kind="soft" onClick={exercises.retry}>重试</Button></div>}
     <Lookup records={exercises.data?.exercises} value={name} selected={selected} onChange={v => { setName(v); setSelected(null); }}
@@ -315,7 +315,7 @@ export function TrainingForm() {
       </div>}
     {walking ? <div className="stack">
       {group&&<CardioFields key={group} group={group}/>}
-      <p className="hint">只填真实测量值，未知留空。系统按适用的 ACSM 公式或已发布 MET 估算净热量，档位不等于实际功率；饮食回补规则不变。</p>
+      <p className="hint">只填真实测量值，未知留空。系统按适用的 ACSM 公式或已发布 MET 估算净热量，档位不等于实际功率；有氧净消耗按设置的回补比例计入当天饮食目标。</p>
     </div> : <div className="stack training-set-editor" ref={editor}>
       <div className="workout-sets">
         {sets.map((set, i) => <SetFields key={set.id} index={i} defaults={set}

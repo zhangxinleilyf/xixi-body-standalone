@@ -1,6 +1,6 @@
 import os, unittest
 from uuid import uuid4
-from backend import db, mcp, records, workouts
+from backend import db, mcp, nutrition, records, repo, workouts
 from backend.store import execute
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated PostgreSQL")
@@ -28,9 +28,36 @@ class CardioRecord(unittest.TestCase):
         self.assertEqual((s["speed_kmh"],s["incline_percent"],s["cardio_weight_kg"]),(5.3,15,65.6))
         self.assertAlmostEqual(s["cardio_net_kcal"],428.8213,places=1)
         self.assertEqual(day["burn"]["kcal"],429)
-        self.assertEqual(day["burn"]["refillBaseKcal"],14)
+        self.assertEqual(day["burn"]["refillBaseKcal"],429)
         execute("UPDATE body_metric SET weight_kg=80 WHERE owner_id=? AND local_date=?",self.owner,self.date)
         self.assertEqual(workouts.workout_day(self.owner,self.date)["burn"]["kcal"],429)
+        self.assertEqual(workouts.training_burn(self.owner,self.date)["refillBaseKcal"],429)
+    def test_day_summary_combines_cardio_and_strength_refill_once(self):
+        repo.set_profile(self.owner,{"sex":"male","height_cm":180,"birth_year":1990})
+        self.log(speedKmh=5.3,inclinePercent=15)
+        records.record(self.owner,"workouts",uuid4().hex,{"date":self.date,"title":"strength","exercises":[
+            {"name":"卧推","durationMinutes":15,"sets":[{"weight":30,"reps":8},{"weight":30,"reps":8},{"weight":10,"reps":10,"warmup":True}]}]})
+        summary=nutrition.day_summary(self.owner,self.date)
+        # Actual cardio 428.8 plus actual strength 68.9 are expenditure; strength
+        # refill retains the existing 2 * 3 minute rule, not the 15-minute session.
+        self.assertEqual(summary["burn"]["kcal"],498)
+        self.assertEqual(summary["burn"]["refillBaseKcal"],456)
+        self.assertEqual(summary["target"]["added"],228)
+        self.assertAlmostEqual(summary["target"]["carbs"]-summary["baseTarget"]["carbs"],57,delta=.1)
+        self.assertEqual(nutrition.day_summary(self.owner,"2026-12-23")["target"]["added"],0)
+        repo.update_target(self.owner,{"refillFraction":.25,"workoutRefill":True})
+        summary=nutrition.day_summary(self.owner,self.date)
+        self.assertEqual(summary["target"]["added"],114)
+        self.assertEqual(summary["burn"]["kcal"],498)
+
+    def test_legacy_cardio_uses_logged_net_without_rewriting_snapshot(self):
+        records.record(self.owner,"workouts",uuid4().hex,{"date":self.date,"title":"legacy","exercises":[
+            {"name":"爬坡","sets":[{"weight":0,"reps":1,"note":"20 min"}]}]})
+        first=workouts.workout_day(self.owner,self.date)
+        self.assertEqual(first["burn"]["kcal"],92)
+        self.assertEqual(first["burn"]["refillBaseKcal"],92)
+        self.assertIsNone(first["workouts"][0]["exercises"][0]["sets"][0]["cardio_net_kcal"])
+
     def test_incomplete_and_invalid(self):
         day=self.log(speedKmh=5.3)
         self.assertEqual(day["workouts"][0]["exercises"][0]["sets"][0]["cardio_estimate_source"],"legacy_met")

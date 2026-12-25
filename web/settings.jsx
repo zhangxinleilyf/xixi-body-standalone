@@ -200,7 +200,7 @@ function NutritionTarget({ target, profile, weight }) {
         <li><b>系统默认：</b>静息消耗 × 非训练活动档（1.2／1.35／1.5）= 非训练日维持消耗估计。以它为基准，系统默认减脂 −10%、维持 0%、增肌 +10%；可在「调整比例」中修改。默认值不是生理标准。</li>
         <li><b>蛋白质：</b><a href="https://pubmed.ncbi.nlm.nih.gov/28642676/" target="_blank" rel="noopener noreferrer">ISSN 指南</a>给多数运动者的参考为 1.4–2.0 g/kg。系统默认减脂 2.0、维持和增肌 1.8 g/kg；<a href="https://pubmed.ncbi.nlm.nih.gov/26817506/" target="_blank" rel="noopener noreferrer">减脂期研究</a>支持在热量不足时适当提高蛋白。</li>
         <li><b>脂肪与碳水：</b><a href="https://pubmed.ncbi.nlm.nih.gov/26891166/" target="_blank" rel="noopener noreferrer">ACSM 联合指南</a>常见脂肪参考为总热量 20%–35%；25% 是系统默认。碳水 =（热量 − 蛋白质 × 4 − 脂肪 × 9）÷ 4，是预算推导值；高训练量时应按实际需求复核。</li>
-        <li><b>训练回补：</b>每个有效组统一按 3 分钟、动作 MET 和体重估算回补基数，乘以回补比例后加给碳水。填写时长不影响回补。自定义目标锁定时不回补。50% 是产品策略，不是指南定值。</li>
+        <li><b>训练回补：</b>力量训练每个有效组统一按 3 分钟、动作 MET 和体重估算；有氧训练按该次记录实际估算的净运动消耗计入。两者合计后乘以回补比例并加给碳水。自定义目标锁定时不回补。50% 是产品策略，不是指南定值。</li>
       </ul>
     </div>
   </section>;
@@ -231,14 +231,14 @@ export function Users() {
             <div className="user-row user-head"><span>用户</span><span>角色</span><span>状态</span><span>上次登录</span><span>操作</span></div>
             {shown.map(account => {
               const me = account.username === user.username;
-              const root = account.username === 'body';
+              const root = account.isSuperAdmin ?? account.username === 'body';
               return <div key={account.username} className="user-row">
                 <div className="profile-head">
                   <span className="avatar">{avatar(account.displayName)}</span><div>
                     <b>{account.displayName}{me && <small>（我）</small>}</b><small>@{account.username}</small>{user.totpRequired && <small>动态验证码：{account.totpEnabled ? '已绑定' : '待绑定'}</small>}
                   </div>
                 </div>
-                <span className="user-role">{root ? '主管理员' : roles[account.role]}</span>
+                <span className="user-role">{root ? '超级管理员' : roles[account.role]}</span>
                 <span className={'tag ' + (account.active ? '' : 'gray')}>{account.active ? '正常' : '已停用'}</span>
                 <small className="login-time">{timestamp(account.lastLogin)}</small>
                 {me || root ? <span className="locked-label"><BadgeCheck size={16}/>{me ? '当前账号' : '受保护'}</span> :
@@ -469,7 +469,7 @@ function RefillDialog({ target, done }) {
     await request('/target', { method: 'PUT', data: { refillFraction, workoutRefill: refillFraction > 0 } });
     done('训练回补比例已保存');
   }}>
-    <p className="hint">按当天有效组回补，无需填写训练时长。默认 50%，填 0 即关闭。只改变饮食目标，不改变消耗估算。</p>
+    <p className="hint">按当天有效力量组和有氧净运动消耗回补；力量训练无需填写时长，有氧建议填写实际时长。默认 50%，填 0 即关闭。只改变饮食目标，不改变消耗估算。</p>
     <NumberField label="回补比例" name="refillPercent" unit="%" min={0} max={100} step="0.1" required
       defaultValue={target.workoutRefill === false ? 0 : Number(((target.refillFraction ?? .5) * 100).toFixed(1))}/>
   </FormModal>;
