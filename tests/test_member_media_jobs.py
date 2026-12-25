@@ -106,3 +106,39 @@ class MemberMedia(unittest.TestCase):
         with db.connection() as conn:
             row=conn.execute("SELECT model,content FROM assessment WHERE owner_id=%s",(self.owner,)).fetchone()
             self.assertEqual(row,{"model":"member:mock:test-review","content":"手动修改"})
+
+    def test_member_review_overlength_draft_preserved_and_save_validated(self):
+        virtual=reviews.devices(self.user)["devices"][0]
+        args={"deviceId":virtual["id"],"provider":virtual["provider"],"model":virtual["model"],
+              "range":"week","anchor":"2026-11-04","requestId":uuid4().hex}
+        job=reviews.create(args,self.user)
+        long_content="\u590d\u76d8\u5b8c\u6574\u5185\u5bb9"*550
+        with patch.object(ai_gateway,"complete",return_value={"content":long_content,"provider_id":"mock","model":"test-review"}) as complete:
+            reviews.process_member_job(self.claim(job))
+            self.assertEqual(complete.call_count,1)
+        draft=reviews.state(job["id"],self.user)
+        self.assertEqual(draft["status"],"draft")
+        self.assertEqual(draft["content"],long_content)
+        self.assertEqual(reviews.recent("week","2026-11-04",self.user)["job"]["content"],long_content)
+        with self.assertRaises(HTTPException) as caught:
+            reviews.save(job["id"],{"content":long_content},self.user)
+        self.assertEqual(caught.exception.status_code,422)
+        reviews.save(job["id"],{"content":"shortened review"},self.user)
+
+    def test_member_review_failure_survives_reopening(self):
+        virtual=reviews.devices(self.user)["devices"][0]
+        args={"deviceId":virtual["id"],"provider":virtual["provider"],"model":virtual["model"],
+              "range":"week","anchor":"2026-11-04","requestId":uuid4().hex}
+        job=reviews.create(args,self.user)
+        with patch.object(ai_gateway,"complete",side_effect=HTTPException(502,"provider error")):
+            reviews.process_member_job(self.claim(job))
+        failed=reviews.recent("week","2026-11-04",self.user)["job"]
+        self.assertIsNotNone(failed)
+        self.assertEqual(failed["status"],"error")
+        self.assertEqual(failed["error"],"provider error")
+        self.assertIsNone(reviews.recent("week","2026-11-04",self.foreign)["job"])
+        retry=reviews.create({**args,"requestId":uuid4().hex},self.user)
+        with patch.object(ai_gateway,"complete",return_value={"content":"new review","provider_id":"mock","model":"test-review"}):
+            reviews.process_member_job(self.claim(retry))
+        reviews.save(retry["id"],{"content":"new review"},self.user)
+        self.assertIsNone(reviews.recent("week","2026-11-04",self.user)["job"])

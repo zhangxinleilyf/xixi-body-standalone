@@ -32,7 +32,7 @@ const server=createServer(async(req,res)=>{
  else if(k==='api/desktop/reviews/jobs'&&req.method==='GET')result={ok:true,job:null};
  else if(k==='api/desktop/reviews/jobs'){assert.equal(body.anchor,'2026-11-04');result={ok:true,id:'job'+(++serial),status:'pending',model:'fake',provider:'official'};}
  else if(k.endsWith('/save')){savedCalls.push(body.content);result={ok:true,id:1};}
- else if(k.startsWith('api/desktop/reviews/jobs/'))result={ok:true,id:k.split('/').at(-1),status:'draft',content:'模型草稿'+serial,model:'fake',provider:'official'};
+ else if(k.startsWith('api/desktop/reviews/jobs/'))result={ok:true,id:k.split('/').at(-1),status:'draft',content:serial===1?'x'.repeat(3300):'模型草稿'+serial,model:'fake',provider:'official'};
  else {res.writeHead(404);res.end();return}
  res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));
 });
@@ -57,7 +57,9 @@ try{
  const click=label=>evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes("+JSON.stringify(label)+")&&!b.disabled)?.click()");
  await until("document.querySelector('select')?.value==='local' && [...document.querySelectorAll('button')].some(b=>b.textContent.includes('开始 AI 生成')&&!b.disabled)");
  await click('开始 AI 生成');
- await until("document.querySelector('textarea').value==='模型草稿1'");
+ await until("document.querySelector('textarea').value.length===3300");
+ assert.ok(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('\u786e\u8ba4\u4fdd\u5b58')).disabled"));
+ assert.ok(await evaluate("document.body.innerText.includes('3300')"));
  await click('重新生成');
  await until("document.querySelector('textarea').value==='模型草稿2'");
  await evaluate("(()=>{const el=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'修改后的草稿');el.dispatchEvent(new Event('input',{bubbles:true}));})()");

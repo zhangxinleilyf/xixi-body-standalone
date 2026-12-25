@@ -315,6 +315,8 @@ export function NoteForm({ range, anchor, facts, close }) {
   }
   const busy=restoring||generate.pending||save.pending;
   const empty=!facts?.hasRecords;
+  const draftLength=Array.from(draft.trim()).length;
+  const overLimit=draftLength>3000;
   return <Modal title="周期复盘草稿" onClose={close} busy={busy}>
     <p className="hint">{facts?.from} 至 {facts?.to}。AI 仅接收本账号本期训练组、饮食条目、体重趋势（如有）及必要统计；不发送照片、聊天、个人备注或账号配置。通过你选择的模型服务处理，不自动保存。</p>
     {empty&&<Message error="该周期暂无饮食或训练记录，无法生成复盘。"/>}
@@ -324,12 +326,13 @@ export function NoteForm({ range, anchor, facts, close }) {
     {deviceError&&<p className="hint">{deviceError}</p>}
     {active&&<p role="status">{job.executionMode==='member'?'会员 AI 正在生成复盘':'模型正在生成复盘'}，可等待完成或取消。</p>}
     {source&&<p className="hint">来源：{source==='model'?(job.executionMode==='member'?'会员 AI · '+job.model:'Codex · '+job.model+' · '+(job.provider==='official'?'官方':'本机配置服务')):'本地数据摘要（未使用模型）'}</p>}
-    <Field label="复盘内容"><textarea rows={10} maxLength={3000} value={draft} readOnly={busy||active} onChange={e=>setDraft(e.target.value)}/></Field>
+    <Field label="复盘内容"><textarea rows={10} maxLength={12000} value={draft} readOnly={busy||active} onChange={e=>setDraft(e.target.value)}/></Field>
+    {overLimit&&<p className="hint" role="status">模型草稿共 {draftLength} 字，已完整保留。请精简至 3000 字内再确认保存。</p>}
     <Message error={generate.error||save.error||pollError||job?.error}/>
     <footer>{active?<Button kind="secondary" onClick={()=>generate.run(async()=>{await request('/api/desktop/reviews/jobs/'+job.id+'/cancel',{method:'POST',data:{}});setJob(null);})}>取消生成</Button>:<>
       <Button kind="secondary" disabled={busy||empty||!selected} onClick={()=>generate.run(startModel)}>{draft?'重新生成':'开始 AI 生成'}</Button>
       <Button kind="secondary" disabled={busy||empty} onClick={()=>generate.run(summary)}>本地数据摘要</Button></>}
-      <Button disabled={busy||active||!draft.trim()} busy={save.pending} onClick={()=>save.run(async()=>{
+      <Button disabled={busy||active||!draft.trim()||overLimit} busy={save.pending} onClick={()=>save.run(async()=>{
         if(source==='model')await request('/api/desktop/reviews/jobs/'+job.id+'/save',{method:'POST',data:{content:draft}});
         else await request('/assessment',{method:'POST',data:{range,anchor,content:draft,source}});
         done('复盘已保存');close();
