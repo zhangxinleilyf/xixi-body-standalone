@@ -54,6 +54,9 @@ def init_deploy_db():
             refresh_requested_at BIGINT
         )""")
         conn.execute("INSERT INTO deploy_tag_cache (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
+        conn.execute("""CREATE TABLE IF NOT EXISTS deploy_tag_note (
+            tag TEXT PRIMARY KEY, note TEXT NOT NULL
+        )""")
 
 
 def require_owner(user=Depends(auth.require_user)):
@@ -126,6 +129,33 @@ def tags(user=Depends(require_owner)):
     }
 
 
+@router.get("/api/deploy/tag-notes")
+def tag_notes(tag: str, user=Depends(require_owner)):
+    import json
+    from . import deploy_notes
+    if len(tag)>80 or not TAG.fullmatch(tag):
+        raise HTTPException(422,"无效的 tag")
+    with db.connection() as conn:
+        row=tag_cache(conn)
+        known=json.loads(row["tags"]) if row else []
+        if tag not in known:
+            raise HTTPException(404,"此 tag 不在本机版本列表中")
+        cached=conn.execute("SELECT note FROM deploy_tag_note WHERE tag=%s",(tag,)).fetchone()
+    if tag in deploy_notes.BUNDLED:
+        return {"ok":True,"note":deploy_notes.BUNDLED[tag]}
+    if cached:
+        return {"ok":True,"note":json.loads(cached["note"])}
+    try:
+        note=deploy_notes.fetch(tag)
+    except (OSError,ValueError,KeyError,TypeError):
+        # The deploy agent and release workflow remain fully usable offline.
+        return {"ok":True,"note":None,"unavailable":True}
+    with db.connection() as conn:
+        conn.execute("INSERT INTO deploy_tag_note(tag,note) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                     (tag,json.dumps(note,ensure_ascii=False)))
+    return {"ok":True,"note":note}
+
+
 @router.post("/api/deploy/tags/refresh")
 def refresh_tags(user=Depends(require_owner)):
     import json
@@ -145,8 +175,8 @@ def agent_tags(data: dict, request: Request):
     raw = data.get("tags", [])
     if not isinstance(raw, list):
         raise HTTPException(422, "无效的 tags 列表")
-    values = sorted({str(t).strip() for t in raw if isinstance(t, str) and TAG.fullmatch(str(t).strip())},
-                    reverse=True)[:MAX_TAGS]
+    values = sorted({str(t).strip() for t in raw if isinstance(t, str) and len(t.strip())<=80 and TAG.fullmatch(t.strip())},
+                    key=lambda t: (tuple(map(int,t.split("-",1)[0].split("."))), "-" not in t, t), reverse=True)[:MAX_TAGS]
     with db.connection() as conn:
         row = tag_cache(conn)
         refresh_id = str(data.get("refreshId", ""))[:64]

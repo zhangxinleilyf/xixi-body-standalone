@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Rocket, RotateCw, CheckCircle2, XCircle, Clock, ChevronDown, ChevronUp, RefreshCw, Undo2 } from 'lucide-react';
+import { Rocket, RotateCw, CheckCircle2, XCircle, Clock, ChevronDown, ChevronUp, RefreshCw, Undo2, ListChecks, Tag } from 'lucide-react';
 import { request } from './api';
 import './deploy.css';
 
@@ -9,6 +9,44 @@ const ICON = { pending: Clock, running: RotateCw, success: CheckCircle2, failed:
 function stamp(ms) {
   if (!ms) return '—';
   return new Date(ms).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' });
+}
+
+function TagNotes({tag,updatedAt}) {
+  const [state,setState]=useState({});
+  const [expanded,setExpanded]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    if(!tag)return;
+    let cancelled=false;
+    setState({tag,loading:true});setExpanded(false);
+    const controller=new AbortController();
+    request('/api/deploy/tag-notes?'+new URLSearchParams({tag}),{signal:controller.signal})
+      .then(data=>{if(!cancelled)setState({tag,...data});})
+      .catch(()=>{if(!cancelled)setState({tag,unavailable:true});});
+    return ()=>{cancelled=true;controller.abort();};
+  },[tag,updatedAt,attempt]);
+  if(!tag)return null;
+  const note=state.tag===tag?state.note:null;
+  const lines=(note?.message||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  // Tag title already appears in the header. Render text only; no HTML or remote media.
+  if(lines[0]===('LoopBody '+tag))lines.shift();
+  const long=lines.length>5;
+  const content=expanded||!long?lines:lines.slice(0,5);
+  return <section className="deploy-notes" aria-label="版本更新说明">
+    <div className="deploy-notes-header">
+      <div className="deploy-notes-title"><span className="deploy-notes-icon"><ListChecks size={21}/></span>
+        <div><h2>版本更新说明</h2><div className="deploy-notes-meta">{note?.date?stamp(Date.parse(note.date)).split(' ')[0]+' · ':''}{note?.source==='commit'?'提交记录':'Git tag 说明'}{note?.commit?' · '+note.commit.slice(0,7):''}</div></div>
+      </div><span className="deploy-version"><Tag size={14}/>{tag}</span>
+    </div>
+    {state.tag!==tag||state.loading?<p className="deploy-notes-empty" role="status">正在读取版本说明…</p>:
+      note&&lines.length?<><div className="deploy-notes-body">
+        {content.map((line,i)=>/^[-*•]\s+/.test(line)?<div className="deploy-note-line" key={i}><span className="deploy-note-dot"/><p>{line.replace(/^[-*•]\s+/,'')}</p></div>:
+          <p className={/^(新增|修复|优化|体验|验证|升级|提交记录|Windows|Android)/.test(line)?'deploy-note-section':'deploy-note-text'} key={i}>{line}</p>)}
+      </div>{long&&<button type="button" className="deploy-notes-toggle" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>
+        {expanded?'收起版本说明':'展开全部更新'}{expanded?<ChevronUp size={16}/>:<ChevronDown size={16}/>}
+      </button>}</>:<div className="deploy-notes-empty"><p>{state.unavailable?'暂时无法获取版本说明，仍可正常选择发版。':'该标签没有填写更新说明。'}</p>
+        {state.unavailable&&<button type="button" className="text-button" onClick={()=>setAttempt(v=>v+1)}>重新获取</button>}</div>}
+  </section>;
 }
 
 export function DeployPage() {
@@ -31,7 +69,7 @@ export function DeployPage() {
     try {
       const info = await request('/api/deploy/tags');
       setTagsInfo(info);
-      setTag(prev => prev || info.tags[0] || '');
+      setTag(prev => info.tags.includes(prev) ? prev : info.tags[0] || '');
     } catch { /* 保留上次列表 */ }
   }
   async function refreshTags() {
@@ -126,6 +164,7 @@ export function DeployPage() {
       从本机项目获取 Git tag 后选择发版；发版会先备份代码与数据库，完成后自动重启服务，失败自动回滚。
       {tagsInfo.updatedAt && <span> 最近更新：{stamp(tagsInfo.updatedAt)}</span>}
     </p>
+    <TagNotes tag={tag} updatedAt={tagsInfo.updatedAt}/>
     <div className="deploy-history">
       <h2>发版历史</h2>
       {state.tasks.length ? state.tasks.map(t => {

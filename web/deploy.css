@@ -45,3 +45,23 @@
   .deploy-task { flex-wrap: wrap; }
   .deploy-task span { margin-left: 0; }
 }
+
+/* Tag changelog uses the same neutral surface and accent as the deploy controls. */
+.deploy-notes { border: 1px solid var(--line); border-radius: 14px; background: var(--paper); margin: 0 0 22px; overflow: hidden; }
+.deploy-notes-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.deploy-notes-title { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.deploy-notes-icon { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; border-radius: 11px; color: var(--link); background: var(--soft); }
+.deploy-notes-title h2 { font-size: 16px; line-height: 1.4; margin: 0 0 3px; }
+.deploy-notes-meta { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.deploy-version { display: inline-flex; align-items: center; gap: 5px; color: var(--link); background: var(--soft); padding: 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.deploy-notes-body { padding: 15px 18px 8px; display: grid; gap: 11px; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.deploy-note-line { display: grid; grid-template-columns: 8px minmax(0,1fr); align-items: start; gap: 9px; }
+.deploy-note-dot { width: 6px; height: 6px; margin-top: 9px; background: var(--link); border-radius: 50%; }
+.deploy-notes-body p, .deploy-notes-empty p { margin: 0; }
+.deploy-note-section { color: var(--muted); font-size: 12px; font-weight: 650; }
+.deploy-notes-toggle { width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 8px; color: var(--link); font-size: 13px; font-weight: 650; border-top: 1px solid var(--line); margin-top: 8px; }
+.deploy-notes-empty { padding: 16px 18px; color: var(--muted); font-size: 13px; }
+@media (max-width: 600px) {
+  .deploy-notes-header { padding: 13px 14px; }
+  .deploy-notes-body { padding: 13px 14px 8px; font-size: 13px; gap: 10px; }
+}
