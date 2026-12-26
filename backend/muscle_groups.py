@@ -13,7 +13,7 @@ from pathlib import Path
 
 MUSCLE_LABELS = {
     "chest": "胸大肌", "lats": "背阔肌", "upper_back": "菱形肌／中下斜方肌",
-    "traps": "上斜方肌", "lower_back": "竖脊肌",
+    "traps": "上斜方肌", "teres_major": "大圆肌", "teres_minor": "小圆肌", "lower_back": "竖脊肌",
     "front_delts": "三角肌前束", "side_delts": "三角肌中束", "rear_delts": "三角肌后束",
     "biceps": "肱二头肌／肱肌", "triceps": "肱三头肌", "forearms": "前臂",
     "abs": "腹直肌", "obliques": "腹斜肌", "glutes": "臀肌",
@@ -22,7 +22,7 @@ MUSCLE_LABELS = {
 }
 GROUPS = {
     "chest": ("胸部", ("chest",)),
-    "back": ("背部", ("lats", "upper_back", "traps", "lower_back")),
+    "back": ("背部", ("lats", "upper_back", "traps", "teres_major", "teres_minor", "lower_back")),
     "legs": ("臀腿", ("glutes", "quads", "hamstrings", "adductors", "hip_flexors")),
     "shoulders": ("肩部", ("front_delts", "side_delts", "rear_delts")),
     "arms": ("手臂", ("biceps", "triceps", "forearms")),

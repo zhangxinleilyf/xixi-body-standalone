@@ -52,6 +52,19 @@ class CatalogIntegration(unittest.TestCase):
             owner, other = owners
             headers = sessions[owner, 0]
             suffix = uuid4().hex
+            # Exact new IDs can be selected and saved through the manual page route,
+            # and returned through the same authenticated catalog used by MCP.
+            teres = {"name": "测试大剪刀下拉" + suffix, "requestId": uuid4().hex,
+                     "muscle": "背", "equipment": "器械",
+                     "primary_muscles": ["lats", "teres_major"],
+                     "secondary_muscles": ["teres_minor", "traps"]}
+            added_teres = client.post(panel + "/exercises", json=teres, headers=headers)
+            self.assertEqual(added_teres.status_code, 201, added_teres.text)
+            found_teres = client.get(panel + "/exercises", params={"q":teres["name"]}, headers=headers).json()["exercises"][0]
+            self.assertEqual(found_teres["primary_muscles"], teres["primary_muscles"])
+            self.assertEqual(found_teres["secondary_muscles"], teres["secondary_muscles"])
+            self.assertEqual(client.get(panel + "/exercises", params={"q": teres["name"]},
+                                        headers=sessions[other, 0]).json()["exercises"], [])
             food = {"name": "测试麦片" + suffix, "alias": "测试别名" + suffix, "requestId": uuid4().hex,
                     "kcal": 400, "carbs": 50, "protein": 20, "fat": 13, "serving_grams": 40, "source": "测试标签"}
             def call(name, args, scopes=("read", "write"), who=owner):

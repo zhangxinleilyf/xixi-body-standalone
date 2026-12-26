@@ -9,7 +9,7 @@ const ALL = 'all';
 const GROUPS = [
   { id: ALL, label: '全部', muscles: Object.keys(MUSCLE_LABELS) },
   { id: '胸', label: '胸部', muscles: ['chest'] },
-  { id: '背', label: '背部', muscles: ['lats', 'upper_back', 'traps', 'lower_back'] },
+  { id: '背', label: '背部', muscles: ['lats', 'upper_back', 'traps', 'teres_major', 'teres_minor', 'lower_back'] },
   { id: '腿', label: '臀腿', muscles: ['glutes', 'quads', 'hamstrings', 'adductors', 'hip_flexors', 'calves'] },
   { id: '肩', label: '肩部', muscles: ['front_delts', 'side_delts', 'rear_delts'] },
   { id: '臂', label: '手臂', muscles: ['biceps', 'triceps', 'forearms'] },

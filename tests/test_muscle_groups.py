@@ -62,6 +62,23 @@ class MuscleGroups(unittest.TestCase):
         self.assertEqual(data["groups"]["secondary"]["arms"],7)
         self.assertEqual(data["unmappedExercises"],[{"name":"自创动作","sets":2}])
 
+    def test_teres_labels_and_distinct_back_counts(self):
+        self.assertEqual(m.MUSCLE_LABELS["teres_major"], "大圆肌")
+        self.assertEqual(m.MUSCLE_LABELS["teres_minor"], "小圆肌")
+        self.assertEqual(m.MUSCLE_LABELS["traps"], "上斜方肌")
+        self.assertEqual(m.normalize_selection(["lats", "teres_major"], ["teres_minor", "traps"]),
+                         (["lats", "teres_major"], ["teres_minor", "traps"]))
+        counts = m.summarize([{"name": "器械大剪刀下拉", "sets": 3,
+                               "primary_muscles": ["lats", "teres_major"],
+                               "secondary_muscles": ["teres_minor", "traps"]}])
+        self.assertEqual(counts["muscles"]["primary"]["teres_major"], 3)
+        self.assertEqual(counts["muscles"]["secondary"]["teres_minor"], 3)
+        self.assertEqual(counts["muscles"]["secondary"]["traps"], 3)
+        self.assertEqual(counts["groups"]["primary"]["back"], 3)
+        self.assertEqual(counts["groups"]["secondary"]["back"], 3)
+        # No inferred reclassification of older annotations.
+        self.assertEqual(m.summarize([{"name":"卧推","sets":3}])["muscles"]["primary"]["teres_major"], 0)
+
     def test_range_rejected_before_db(self):
         for start,end in [("2026-12-23","2026-12-22"),("2025-12-22","2026-12-23"),("20261221","2026-12-23")]:
             with self.subTest(start=start,end=end), self.assertRaises(ValueError):

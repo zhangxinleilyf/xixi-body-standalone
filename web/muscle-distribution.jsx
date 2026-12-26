@@ -7,7 +7,7 @@ import './muscle-distribution.css';
 
 export const MUSCLE_LABELS = {
   chest: '胸大肌', lats: '背阔肌', upper_back: '菱形肌／中下斜方肌',
-  traps: '上斜方肌', lower_back: '竖脊肌',
+  traps: '上斜方肌', teres_major: '大圆肌', teres_minor: '小圆肌', lower_back: '竖脊肌',
   front_delts: '三角肌前束', side_delts: '三角肌中束', rear_delts: '三角肌后束',
   biceps: '肱二头肌／肱肌', triceps: '肱三头肌', forearms: '前臂',
   abs: '腹直肌', obliques: '腹斜肌', glutes: '臀肌',

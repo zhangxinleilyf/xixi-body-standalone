@@ -10,7 +10,10 @@ const { outputFiles } = buildSync({
       import { createElement } from 'react';
       import { renderToStaticMarkup } from 'react-dom/server';
       import { AppContext } from './web/api';
-      import { DistributionBody, MuscleTags, ExerciseMuscleMap, MuscleDistribution, periodRange } from './web/muscle-distribution';
+      import { DistributionBody, MuscleTags, ExerciseMuscleMap, MuscleDistribution, periodRange, MUSCLE_LABELS } from './web/muscle-distribution';
+      import { MuscleSelect } from './web/catalog-form';
+      export { MUSCLE_LABELS };
+      export function picker() { return renderToStaticMarkup(createElement(MuscleSelect,{title:'主肌群', selected:[], excluded:[], onChange(){}})); }
       export { periodRange };
       export function render(mode) {
         const distribution = {
@@ -34,7 +37,7 @@ const { outputFiles } = buildSync({
 });
 const compiled = {exports:{}};
 new Function('module','exports','require',outputFiles[0].text)(compiled,compiled.exports,createRequire(import.meta.url));
-const {render,tags,entry,periodRange,actionMap} = compiled.exports;
+const {render,tags,entry,periodRange,actionMap,picker,MUSCLE_LABELS} = compiled.exports;
 
 test('正背肌群图按主辅模式显示实际组数及待标注组', ()=>{
   const primary=render('primary'), secondary=render('secondary');
@@ -66,6 +69,15 @@ test('趋势入口包含周期与主辅切换控件', ()=>{
 });
 
 
+test('创建动作可选大小圆肌和上斜方肌，背面图可区分主辅标注', ()=>{
+  const form=picker();
+  for(const label of ['大圆肌','小圆肌','上斜方肌']) assert.match(form,new RegExp(label));
+  const html=actionMap({name:'测试动作', primary_muscles:['teres_major'], secondary_muscles:['teres_minor','traps']});
+  assert.match(html,/muscle-area muscle-role-primary[^>]*aria-label="大圆肌 · 主要训练"/);
+  assert.match(html,/muscle-area muscle-role-secondary[^>]*aria-label="小圆肌 · 辅助参与"/);
+  assert.match(html,/muscle-area muscle-role-secondary[^>]*aria-label="上斜方肌 · 辅助参与"/);
+});
+
 test('单动作正背面同时标注主肌群和辅助肌群', ()=>{
   const html=actionMap({name:'卧推',muscle_status:'mapped',primary_muscles:['chest'],secondary_muscles:['triceps','front_delts']});
   assert.match(html,/正面动作训练部位/); assert.match(html,/背面动作训练部位/);
@@ -86,9 +98,9 @@ test('未标注和无指定肌群动作显示中性图，不猜测肌肉', ()=>{
   }
 });
 
-test('全部19类肌群有矢量区域，正背图使用相同解剖轮廓坐标', async ()=>{
+test('全部肌群有矢量区域，正背图使用相同解剖轮廓坐标', async ()=>{
   const { frontMuscles, backMuscles, anatomyViewBox, anatomyMirror } = await import('../web/muscle-anatomy.js');
-  const groups=['chest','lats','upper_back','traps','lower_back','front_delts','side_delts','rear_delts','biceps','triceps','forearms','abs','obliques','glutes','quads','hamstrings','adductors','calves','hip_flexors'];
+  const groups=Object.keys(MUSCLE_LABELS);
   assert.deepEqual([...new Set([...Object.keys(frontMuscles),...Object.keys(backMuscles)])].sort(),groups.sort());
   for(const path of [...Object.values(frontMuscles).flat(),...Object.values(backMuscles).flat()]) assert.match(path,/^M.*Z$/);
   const html=actionMap({name:'卧推',primary_muscles:['chest'],secondary_muscles:['triceps','front_delts']});
