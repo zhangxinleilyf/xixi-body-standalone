@@ -23,7 +23,7 @@ jar cf "$WORK/classes.jar" -C "$WORK/classes" .
 "$TOOLS/d8" --min-api 26 --lib "$PLATFORM" --output "$WORK/dex" "$WORK/classes.jar"
 zip -jq build/unsigned.apk "$WORK/dex/classes.dex"
 "$TOOLS/zipalign" -f -v 4 build/unsigned.apk build/aligned.apk >/dev/null
-VERSION=1.1.8
+VERSION=1.1.9
 if [ "$MODE" = --unsigned ]; then
     cp build/aligned.apk "dist/LoopBody-$VERSION-UNSIGNED.apk"
     exit 0
