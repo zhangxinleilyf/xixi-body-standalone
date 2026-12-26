@@ -29,7 +29,18 @@ def resolve_food(owner, item, *, historical=False):
 def to_grams(item, food):
     amount = item.get("amount", item.get("grams")) or 0
     serving = (food or {}).get("serving_grams") if item.get("unit") == "serving" else None
+    if (food or {}).get("base_unit") == "serving" and item.get("unit") == "serving" and serving is None:
+        # The schema stores historical grams as NOT NULL. Zero means no gram
+        # measurement was supplied for this serving-based entry, not 1 g/serving.
+        return 0
     return round1(float(amount) * (serving or 1))
+
+
+def validate_food_unit(food, unit):
+    if (food or {}).get("base_unit") == "serving" and unit != "serving":
+        if unit != "g" or not food.get("serving_grams"):
+            from fastapi import HTTPException
+            raise HTTPException(422, "此食物按份标注；没有每份克重时请选择份")
 
 
 def macro_values(values):
@@ -40,10 +51,15 @@ def macro_values(values):
     return {**macros, "kcal": round1(kcal)}
 
 
-def macros_for(food, grams):
-    macros = {key: round1((food.get(key) or 0) * grams / 100) for key in MACROS}
+def macros_for(food, grams, amount=None, unit="g"):
+    validate_food_unit(food, unit)
+    if food.get("base_unit") == "serving":
+        factor = float(amount) if unit == "serving" else grams / food["serving_grams"]
+    else:
+        factor = grams / 100
+    macros = {key: round1((food.get(key) or 0) * factor) for key in MACROS}
     if (food.get("kcal") or 0) > 0:
-        macros["kcal"] = food["kcal"] * grams / 100
+        macros["kcal"] = food["kcal"] * factor
     return macro_values(macros)
 
 
@@ -54,11 +70,12 @@ def add_meal(owner, data):
     ids, unknown = [], []
     for item in data["items"]:
         food = resolve_food(owner, item)
+        validate_food_unit(food, item.get("unit", "g"))
         grams = item.get("grams")
         if grams is None:
             grams = to_grams(item, food)
         explicit = any(item.get(key) is not None for key in (*MACROS, "kcal"))
-        macros = macros_for(food, grams) if food and not explicit else macro_values(item)
+        macros = macros_for(food, grams, item.get("amount"), item.get("unit", "g")) if food and not explicit else macro_values(item)
         if not food and not explicit:
             unknown.append(item.get("name") or "")
         row = one("""INSERT INTO meal_entry(owner_id,local_date,eaten_at,meal,food_id,food_name,amount,unit,grams,
@@ -95,6 +112,13 @@ def fix_meal(owner, data):
     else:
         food = resolve_food(owner, {"foodId": row["food_id"]}, historical=True) if row["food_id"] else None
         amount, unit = (data.get(key) if data.get(key) is not None else row[key] for key in ("amount", "unit"))
+        # Existing snapshot quantities remain editable even if the food definition
+        # later changes basis; a new unit conversion needs reliable mass data.
+        if unit != row["unit"]:
+            validate_food_unit(food, unit)
+            if not row["grams"] and row["unit"] == "serving" and unit != "serving":
+                from fastapi import HTTPException
+                raise HTTPException(422, "原份量克重未知，不能换算为克或毫升")
         # Preserve historical gram overrides when only metadata is edited.
         grams = data.get("grams")
         if grams is None:
@@ -107,13 +131,16 @@ def fix_meal(owner, data):
         if any(data.get(key) is not None for key in (*MACROS, "kcal")):
             macros = macro_values({**{key: data[key] if data.get(key) is not None else row[key] for key in MACROS},
                                    "kcal": data.get("kcal")})
+        elif unit == row["unit"] == "serving" and row["amount"] > 0 and amount != row["amount"]:
+            # A portion snapshot with unknown mass still scales by recorded portions.
+            macros = {key: round1(row[key] * amount / row["amount"]) for key in (*MACROS, "kcal")}
         elif grams == row["grams"]:
             macros = row
         elif row["grams"] > 0:
             # Quantity-only edits scale recorded nutrition, not a different catalog estimate.
             macros = {key: round1(row[key] * grams / row["grams"]) for key in (*MACROS, "kcal")}
         else:
-            macros = macros_for(food, grams) if food else row
+            macros = macros_for(food, grams, amount, unit) if food else row
         execute("""UPDATE meal_entry SET amount=?,unit=?,grams=?,carbs=?,protein=?,fat=?,kcal=?,
             sodium_mg=COALESCE(?,sodium_mg),sugar_g=COALESCE(?,sugar_g),food_name=COALESCE(?,food_name),
             meal=COALESCE(?,meal),note=COALESCE(?,note),updated_at=? WHERE id=? AND owner_id=?""",
@@ -133,7 +160,8 @@ def day_summary(owner, date):
     totals = dict.fromkeys(TOTALS, 0)
     for entry in entries:
         bucket = meals.get(entry["meal"], meals["snack"])
-        bucket["items"].append(entry)
+        displayed = {**entry, "grams": None} if entry["unit"] == "serving" and entry["grams"] == 0 else entry
+        bucket["items"].append(displayed)
         for key in TOTALS:
             values = entry[key] or 0
             bucket[key] = round1(bucket[key] + values)

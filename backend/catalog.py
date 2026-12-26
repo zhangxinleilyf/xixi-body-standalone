@@ -17,7 +17,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Alias = Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
 RequestId = Annotated[str, Field(pattern=r"^[-:A-Za-z0-9_.]{1,120}$")]
-Macro = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
+Macro = Annotated[float, Field(ge=0, le=15000, allow_inf_nan=False)]
+FoodBasis = Literal["g", "ml", "serving"]
 MuscleId = Literal[tuple(MUSCLE_LABELS)]
 
 
@@ -29,7 +30,9 @@ class CatalogInput(BaseModel):
 
 
 class FoodInput(CatalogInput):
-    kcal: Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)]
+    # g/ml values are per 100 units; serving values are per one portion.
+    base_unit: FoodBasis = "g"
+    kcal: Annotated[float, Field(ge=0, le=30000, allow_inf_nan=False)]
     carbs: Macro
     protein: Macro
     fat: Macro
@@ -45,6 +48,20 @@ class ExerciseInput(CatalogInput):
         description="主肌群 ID（力量动作至少一项，有氧可明确空）")]
     secondary_muscles: Annotated[list[MuscleId], Field(max_length=len(MUSCLE_LABELS),
         description="辅助肌群 ID，不可与主肌群重叠")] = Field(default_factory=list)
+
+
+def validate_food_nutrition(data):
+    basis = data.get("base_unit", "g")
+    if basis not in ("g", "ml", "serving"):
+        raise HTTPException(422, "请选择有效营养单位")
+    total = sum(data[k] for k in ("carbs", "protein", "fat"))
+    if basis != "serving":
+        if total > 101 or any(data[k] > 100 for k in ("carbs", "protein", "fat")) or data["kcal"] > 1000:
+            raise HTTPException(422, "每100克或毫升的营养数据超出合理范围")
+    else:
+        weight = data.get("serving_grams")
+        if total > 15000 or (weight is not None and total > weight * 1.01):
+            raise HTTPException(422, "每份三大营养素不可超过已填写的每份克重")
 
 
 def key(name):
@@ -71,8 +88,8 @@ def add(owner, library, raw):
     data["name"] = normalize("NFKC", data["name"]).strip()
     if not data["name"] or len(data["name"]) > 120:
         raise HTTPException(422, "请填写有效名称")
-    if library == "food" and sum(data[field] for field in ("carbs", "protein", "fat")) > 101:
-        raise HTTPException(422, "每100克食物的三大营养素合计不可超过约100克")
+    if library == "food":
+        validate_food_nutrition(data)
     if library == "exercise":
         try:
             primary, secondary = normalize_selection(data["primary_muscles"], data["secondary_muscles"])
@@ -84,7 +101,9 @@ def add(owner, library, raw):
     request_id = data.pop("requestId")
     # Separate key namespace from log writes; same ID with different data is a conflict.
     scoped = f"catalog/{owner}/{request_id}"
-    digest = hashlib.sha256(json.dumps([library, data], sort_keys=True, ensure_ascii=False,
+    # Preserve idempotent replay of requests from before base_unit became a field.
+    digest_data = {k:v for k,v in data.items() if not (library == "food" and k == "base_unit" and v == "g")}
+    digest = hashlib.sha256(json.dumps([library, digest_data], sort_keys=True, ensure_ascii=False,
                                        separators=(",", ":")).encode()).hexdigest()
     with connection() as conn:
         if library == "food":
@@ -108,10 +127,10 @@ def add(owner, library, raw):
         elif library == "food":
             row = conn.execute(
                 """INSERT INTO food(owner_id,name,alias,base_unit,serving_grams,carbs,protein,fat,kcal,source,created_at,updated_at)
-                   VALUES (%s,%s,%s,'g',%s,%s,%s,%s,%s,%s,%s,%s)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                    ON CONFLICT(owner_id,name) DO NOTHING
                    RETURNING id,name,alias,base_unit,serving_grams,carbs,protein,fat,kcal,source""",
-                (owner, data["name"], data["alias"], data["serving_grams"], data["carbs"], data["protein"],
+                (owner, data["name"], data["alias"], data["base_unit"], data["serving_grams"], data["carbs"], data["protein"],
                  data["fat"], data["kcal"], "custom:" + data["source"] if data["source"] else "custom", now(), now()),
             ).fetchone()
             result = _row_result(library, row or _existing(owner, library, data["name"]), row is not None)

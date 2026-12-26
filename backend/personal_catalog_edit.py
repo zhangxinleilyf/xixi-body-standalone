@@ -26,7 +26,8 @@ class FoodPatch(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
     name: catalog.Name | None = None
     alias: catalog.Alias | None = None
-    kcal: Annotated[float,Field(ge=0,le=1000,allow_inf_nan=False)] | None = None
+    base_unit: catalog.FoodBasis | None = None
+    kcal: Annotated[float,Field(ge=0,le=30000,allow_inf_nan=False)] | None = None
     carbs: catalog.Macro | None = None
     protein: catalog.Macro | None = None
     fat: catalog.Macro | None = None
@@ -144,12 +145,13 @@ def _edit_exercise(conn,owner,row,data):
 
 
 def _edit_food(conn,owner,row,data):
-    for k in ("kcal","carbs","protein","fat","source"):
+    for k in ("base_unit","kcal","carbs","protein","fat","source"):
         if k in data and data[k] is None:
             raise HTTPException(422,"营养数据或来源不能为空")
     new={**row,**data}
-    if sum(new[k] for k in ("carbs","protein","fat"))>101:
-        raise HTTPException(422,"每100克宏量营养素合计不得超过约100克")
+    if new["base_unit"] != row["base_unit"] and not {"kcal","carbs","protein","fat"} <= data.keys():
+        raise HTTPException(422,"切换营养单位时请重新填写全部四项营养值")
+    catalog.validate_food_nutrition(new)
     if "source" in data:
         data["source"]="custom:"+data["source"] if data["source"] else "custom"
     data["updated_at"]=now()
@@ -335,11 +337,10 @@ def _food_publish_check(conn,owner,row):
     if row["archived"]:
         raise HTTPException(409,"该个人食物已归档，不能公开")
     try:
-        catalog.FoodInput.model_validate({"requestId":"publish",**{k:v for k,v in _food_definition(row).items() if k!="base_unit"}})
-        if sum(row[k] for k in ("carbs","protein","fat"))>101 or row["base_unit"] not in ("g","ml"):
-            raise ValueError()
+        definition=catalog.FoodInput.model_validate({"requestId":"publish",**_food_definition(row)})
+        catalog.validate_food_nutrition(definition.model_dump())
     except (ValueError,TypeError):
-        raise HTTPException(422,"食物名称、单位或每100克营养参考值不符合公共库要求")
+        raise HTTPException(422,"食物名称、单位或营养参考值不符合公共库要求")
     keys=_keys(row["name"],row["alias"])
     for existing in api.scoped_food_rows(owner,"public").values():
         if keys & _keys(existing["name"],existing.get("alias","")):

@@ -12,8 +12,12 @@ from .store import catalog_key
 def _view(row, reason):
     fields=("kcal","protein","carbs","fat")
     nutrition={k:row.get(k) if type(row.get(k)) in (int,float) and isfinite(row[k]) else None for k in fields}
+    basis=row.get("base_unit") or "g"
     return {"name":row["name"],"alias":row.get("alias") or "", "scope":row["scope"],"reason":reason,
-            "nutritionPer100g":nutrition,"hasNutrition":all(v is not None for v in nutrition.values()),
+            "nutritionBasis":basis,"nutritionPer100g":nutrition if basis=="g" else None,
+            "nutritionPer100ml":nutrition if basis=="ml" else None,
+            "nutritionPerServing":nutrition if basis=="serving" else None,
+            "hasNutrition":all(v is not None for v in nutrition.values()),
             "nutritionSource":row.get("nutritionSource") or ("公共参考资料" if row["scope"]=="public" else "本人食物资料"),
             "servingGrams":row.get("serving_grams")}
 

@@ -29,7 +29,7 @@ def snapshot(owner, period, anchor):
           WHERE w.owner_id=%s AND e.owner_id=%s AND w.local_date BETWEEN %s AND %s ORDER BY w.local_date,w.id,s.set_index""",
           (owner,owner,start,end)).fetchall()
         sessions=db.execute("SELECT local_date AS date,duration_minutes FROM workout WHERE owner_id=%s AND local_date BETWEEN %s AND %s ORDER BY local_date,id",(owner,start,end)).fetchall()
-        foods=db.execute("""SELECT local_date AS date,meal,food_name,grams,kcal,protein,carbs,fat FROM meal_entry
+        foods=db.execute("""SELECT local_date AS date,meal,food_name,amount,unit,CASE WHEN unit='serving' AND grams=0 THEN NULL ELSE grams END AS grams,kcal,protein,carbs,fat FROM meal_entry
           WHERE owner_id=%s AND local_date BETWEEN %s AND %s AND deleted_at IS NULL ORDER BY local_date,id""",
           (owner,start,end)).fetchall()
     if not foods and not sessions: raise HTTPException(422,"该周期暂无训练或饮食记录")
