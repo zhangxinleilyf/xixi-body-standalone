@@ -51,6 +51,9 @@ test('大肌群、指定肌肉与器械检索可以组合，细分肌肉包含�
 test('背部筛选及名称搜索支持大圆肌与小圆肌', () => {
   const back = exerciseLibraryGroups(exercises).find(x => x.id === '背');
   for (const id of ['teres_major', 'teres_minor', 'traps']) assert.ok(back.muscles.includes(id));
+  const shoulder=exerciseLibraryGroups(exercises).find(x=>x.id==='肩');
+  assert.ok(shoulder.muscles.includes('teres_minor'));
+  assert.ok(shoulder.muscles.includes('teres_major'));
   const row={id:5,name:'器械大剪刀下拉',muscle:'背',equipment:'器械',primary_muscles:['teres_major','lats'],secondary_muscles:['teres_minor','traps']};
   assert.deepEqual(filterExerciseLibrary([...exercises,row],{group:'背',fine:'teres_major'}),[row]);
   assert.deepEqual(filterExerciseLibrary([...exercises,row],{query:'小圆肌'}),[row]);

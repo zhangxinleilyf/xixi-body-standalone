@@ -11,7 +11,7 @@ const GROUPS = [
   { id: '胸', label: '胸部', muscles: ['chest'] },
   { id: '背', label: '背部', muscles: ['lats', 'upper_back', 'traps', 'teres_major', 'teres_minor', 'lower_back'] },
   { id: '腿', label: '臀腿', muscles: ['glutes', 'quads', 'hamstrings', 'adductors', 'hip_flexors', 'calves'] },
-  { id: '肩', label: '肩部', muscles: ['front_delts', 'side_delts', 'rear_delts'] },
+  { id: '肩', label: '肩部', muscles: ['front_delts', 'side_delts', 'rear_delts', 'teres_minor', 'teres_major'] },
   { id: '臂', label: '手臂', muscles: ['biceps', 'triceps', 'forearms'] },
   { id: '核心', label: '核心', muscles: ['abs', 'obliques'] },
   { id: '有氧', label: '有氧', muscles: [] },

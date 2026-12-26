@@ -4,7 +4,7 @@ import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useD
 import { Button, Empty, Field, FormModal, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
 import { Kpi } from './journal';
 import { CatalogForm, MuscleSelect } from './catalog-form';
-import { MuscleDistribution, ExerciseMuscleMap } from './muscle-distribution';
+import { MuscleDistribution, ExerciseMuscleMap, MUSCLE_LABELS } from './muscle-distribution';
 import { ExerciseLibraryLayout } from './exercise-library-layout';
 import { ExerciseHistoryTabs } from './exercise-history';
 import { PersonalCatalogEditForm, PersonalCatalogArchiveForm, PersonalExercisePublishForm, PersonalCatalogPublishForm } from './personal-catalog-edit';
@@ -484,6 +484,15 @@ export function Library() {
   const [current, setCurrent] = useState(null);
   const [editingMuscles, setEditingMuscles] = useState(false);
   const [adminAction,setAdminAction] = useState(null);
+  const [teresPlan,setTeresPlan] = useState(null);
+  const teresPreview = useAction();
+  function previewTeres(){
+    teresPreview.run(async()=>setTeresPlan(await request('/personal-teres-backfill',{method:'POST',data:{preview:true}})));
+  }
+  async function applyTeres(){
+    const result=await request('/personal-teres-backfill',{method:'POST',data:{confirmed:true,planToken:teresPlan.planToken}});
+    setTeresPlan(null); state.retry(); done(`已补充 ${result.updated} 个个人动作，历史训练肌群统计同步更新`);
+  }
   const exercises = state.data?.exercises || [];
   const linked = useData(recordLink?.kind==='exercise' ? '/record-catalog-link?' + new URLSearchParams(recordLink) : null);
   const linkHandled=useRef(false);
@@ -502,10 +511,18 @@ export function Library() {
   return <>
     <Heading title="动作库" description={adminMode?'按肌群和器械查找动作。管理员可维护全用户共享的公共动作和配图。':'按肌群和器械查找动作，查看示范及训练数据。'}>
       <Segments label="动作库范围" options={{public:'公共动作库',personal:'我的动作库'}} selected={catalogScope}
-        onChange={scope=>{setAdding(false);setCurrent(null);setAdminAction(null);setEditingMuscles(false);setFocusName('');setCatalogScope(scope);}}/>
+        onChange={scope=>{setAdding(false);setTeresPlan(null);setCurrent(null);setAdminAction(null);setEditingMuscles(false);setFocusName('');setCatalogScope(scope);}}/>
       <label className="inline"><input type="checkbox" checked={trained}
         onChange={event=>{setTrained(event.target.checked);setFocusName('');}}/>仅看练过的</label>
     </Heading>
+    {catalogScope==='personal' && !user.readOnly && <>
+      <Button kind="secondary" busy={teresPreview.pending} onClick={previewTeres}>补充大小圆肌</Button>
+      <Message error={teresPreview.error}/>
+      {teresPlan && <FormModal title="补充个人动作圆肌" submit={`确认补充 ${teresPlan.items.length} 项`} onSave={applyTeres} disabled={!teresPlan.items.length} onClose={()=>setTeresPlan(null)}>
+        <p>仅为明确匹配的本人动作补充主辅肌群。原有标注和历史训练数据不变，历史肌群统计将按新标注重算。</p>
+        {teresPlan.items.length ? <ul>{teresPlan.items.map(item=><li key={item.id}><strong>{item.name}</strong><br/>主练：{item.primary.map(id=>MUSCLE_LABELS[id]||id).join('、') || '—'}<br/>辅助：{item.secondary.map(id=>MUSCLE_LABELS[id]||id).join('、') || '—'}</li>)}</ul> : <p className="hint">没有可安全补充的动作，无需修改。</p>}
+      </FormModal>}
+    </>}
     <Message error={linked.error || linkError}/>{recordLink?.kind==='exercise'&&!linked.data&&!linked.error&&<Message>正在查找原训练动作…</Message>}
     {adding && canAdd && <CatalogForm library="exercise" adminMode={adminMode} onClose={() => setAdding(false)}
       onSaved={name=>{setTrained(false);setFocusName(name);}}/>}
