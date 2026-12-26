@@ -7,6 +7,7 @@ import {
 import { Field, NumberField, FormModal, IconButton, Thumb, Segments, Button, Load, Modal } from './ui';
 import { searchExercises, EXERCISE_LOOKUP_PAGE } from './exercise-search';
 import { MUSCLE_LABELS } from './muscle-distribution';
+import { basisLabel, nutrientFactor } from './food-basis';
 import { KG_PER_LB, MAX_WEIGHT_KG, weightInput, changeWeightInput, shownWeight } from './workout-weight';
 
 const round = n => Math.round(n * 10) / 10;
@@ -74,7 +75,7 @@ export function Lookup({ food = false, records, value, onChange, onPick, selecte
         {items.map((item, i) => <button key={item.name} role="option" id={'suggest-' + i} aria-selected={i === index} type="button"
           onPointerDown={e => { if (e.pointerType === 'mouse') e.preventDefault(); }} onClick={() => pick(item)}>
           <Thumb src={item.image} icon={food ? Utensils : Dumbbell}/><b>{item.name}</b>
-          <small>{food ? fmt(item.kcal) + ' kcal / 100 g' : [item.muscle, item.equipment].filter(Boolean).join(' · ')}</small>
+          <small>{food ? fmt(item.kcal) + ' kcal · ' + basisLabel(item) : [item.muscle, item.equipment].filter(Boolean).join(' · ')}</small>
         </button>)}
       </div>
       {!food && items.length < matches.length && <button type="button" className="suggestions-more"
@@ -95,23 +96,29 @@ function MealForm() {
   const [when, setWhen] = useState(date);
   const [name, setName] = useState(item?.food_name || selectedFood?.name || '');
   const [food, setFood] = useState(selectedFood?.hasNutrition === false ? null : selectedFood || null);
-  const [amount, setAmount] = useState(item?.amount ?? 100);
-  const [unit, setUnit] = useState(item?.unit || 'g');
+  const [amount, setAmount] = useState(item?.amount ?? (selectedFood?.base_unit==='serving'?1:100));
+  const [unit, setUnit] = useState(item?.unit || (['serving','ml'].includes(selectedFood?.base_unit)?selectedFood.base_unit:'g'));
   const [values, setValues] = useState(() => scaled(item || selectedFood, 1));
   const foods = useData('/foods?' + new URLSearchParams({ q: name.trim() }));
   function adjust(amount, unit, selected = food) {
     setAmount(amount);
     setUnit(unit);
-    const grams = unit === 'serving' ? Number(amount) * (selected?.serving_grams || (item?.grams / item?.amount) || 1) : Number(amount);
-    if (selected) setValues(scaled(selected, grams / 100));
-    else if (item?.grams) setValues(scaled(item, grams / item.grams));
+    if (selected) {
+      const factor=nutrientFactor(selected,amount,unit);
+      if(factor!==null)setValues(scaled(selected,factor));
+    } else if(item?.unit==='serving' && unit==='serving' && item.amount>0) {
+      setValues(scaled(item,Number(amount)/item.amount));
+    } else if (item?.grams>0) {
+      const grams=unit==='serving'?Number(amount)*(item.grams/item.amount):Number(amount);
+      setValues(scaled(item,grams/item.grams));
+    }
   }
   const manual = !food && !item;
   function switchUnit(value) {
     // 从克数切到份数时，不能把默认的 100 克当成 100 份。
-    const gramsPerServing = food?.serving_grams || (item?.grams / item?.amount) || 1;
+    const gramsPerServing = food?.serving_grams || (item?.grams>0 && item?.amount>0 ? item.grams/item.amount : 0);
     if (value === 'serving') adjust(1, value);
-    else if (unit === 'serving') adjust(round(Number(amount) * gramsPerServing), value);
+    else if (unit === 'serving' && gramsPerServing>0) adjust(round(Number(amount) * gramsPerServing), value);
     else adjust(amount, value);
   }
   const computed = round(Number(values.protein || 0) * 4 + Number(values.carbs || 0) * 4 + Number(values.fat || 0) * 9);
@@ -139,12 +146,13 @@ function MealForm() {
           setName(v);
           if (food) { setFood(null); setUnit('g'); setValues(scaled(null, 1)); }
         }}
-        onPick={v => { setFood(v); setName(v.name); adjust(amount || 100, v.base_unit === 'ml' ? 'ml' : 'g', v); }}/>}
+        onPick={v => { setFood(v); setName(v.name); adjust(v.base_unit==='serving'?1:unit==='serving'?100:amount||100, ['serving','ml'].includes(v.base_unit)?v.base_unit:'g', v); }}/>}
     <div className="columns-2">
       <NumberField label="份量" min="0.01" max="15000" step="0.01" required value={amount} onChange={e => adjust(e.target.value, unit)}/>
       <Field label="单位"><select value={unit} onChange={e => switchUnit(e.target.value)}>
-        <option value="g">克 (g)</option><option value="ml">毫升 (ml)</option>
-        {(food?.serving_grams || item?.unit === 'serving') && <option value="serving">份 ({food?.serving_grams || round(item.grams / item.amount)} g)</option>}
+        {!(food?.base_unit==='serving' && !food.serving_grams) && !(item?.unit==='serving' && !item.grams) && <option value="g">克 (g)</option>}
+        {food?.base_unit!=='serving' && !(item?.unit==='serving' && !item.grams) && <option value="ml">毫升 (ml)</option>}
+        {(food?.base_unit==='serving'||food?.serving_grams||item?.unit==='serving') && <option value="serving">份{food?.serving_grams>0 ? ` (${food.serving_grams} g)` : item?.grams>0 && item?.unit==='serving' ? ` (${round(item.grams/item.amount)} g)` : '（克重未知）'}</option>}
       </select></Field>
     </div>
     <div className="macro-form">

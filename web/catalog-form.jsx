@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { request, useApp } from './api';
 import { Field, FormModal, NumberField } from './ui';
 import { MUSCLE_LABELS } from './muscle-distribution';
+import { basisLabel, validateFoodNutrition } from './food-basis';
 import './catalog-form.css';
 
 const categories = ['胸', '背', '腿', '肩', '臂', '核心', '有氧', '全身', '其他'];
@@ -24,6 +25,7 @@ export function MuscleSelect({ title, selected, excluded, onChange }) {
 export function CatalogForm({ library, onClose, onSaved, adminMode = false }) {
   const food = library === 'food';
   const [muscle, setMuscle] = useState('胸');
+  const [basis,setBasis]=useState('g');
   const optionalPrimary = muscle === '有氧' || adminMode && ['拉伸','颈部'].includes(muscle);
   const [primary, setPrimary] = useState([]);
   const [secondary, setSecondary] = useState([]);
@@ -36,11 +38,12 @@ export function CatalogForm({ library, onClose, onSaved, adminMode = false }) {
     const data = { name, alias: fields.alias.trim() };
     if (food) {
       for (const key of Object.keys(labels)) {
-        if (fields[key] === '') throw new Error('请输入每100克完整营养数据；未知不填0');
+        if (fields[key] === '') throw new Error('请输入完整营养数据；未知不填0');
         data[key] = Number(fields[key]);
       }
-      if (data.carbs + data.protein + data.fat > 101) throw new Error('每100克三大营养素合计不可超过约100克');
+      data.base_unit=basis;
       if (fields.serving_grams !== '') data.serving_grams = Number(fields.serving_grams);
+      validateFoodNutrition(data,basis,data.serving_grams);
       if (fields.source.trim()) data.source = fields.source.trim();
     } else {
       if (!fields.equipment.trim()) throw new Error('请填写器械或自重');
@@ -67,11 +70,12 @@ export function CatalogForm({ library, onClose, onSaved, adminMode = false }) {
     <Field label="名称"><input name="name" maxLength={120} required data-focus placeholder={food ? '例如：圣女果' : '例如：单臂绳索下拉'}/></Field>
     <Field label="别名" hint="选填"><input name="alias" maxLength={240} placeholder="多个别名用逗号分隔"/></Field>
     {food ? <>
-      <p className="hint">请填写每 100 g 的营养参考值（不是一次摄入量）。</p>
+      <Field label="营养单位"><select value={basis} onChange={e=>setBasis(e.target.value)}><option value="g">每100克</option><option value="serving">每份</option><option value="ml">每100毫升</option></select></Field>
+      <p className="hint">请填写{basisLabel({base_unit:basis})}营养参考值。{basis==='serving'?'例如整碗牛肉面；克重未知可留空。':'不是一次摄入量。'}</p>
       <div className="columns-2">
         {Object.entries(labels).map(([key, label]) =>
           <NumberField key={key} name={key} label={label} unit={key === 'kcal' ? 'kcal' : 'g'}
-            max={key === 'kcal' ? 1000 : 100} required step="any" placeholder="填写数值"/>)}
+            max={basis==='serving'?(key==='kcal'?30000:15000):(key==='kcal'?1000:100)} required step="any" placeholder="填写数值"/>)}
       </div>
       <NumberField name="serving_grams" label="参考份量" hint="选填" min=".01" max="15000" unit="g/份"/>
       <Field label="营养来源" hint="选填"><input name="source" maxLength={120} placeholder="例如：食品包装营养标签"/></Field>

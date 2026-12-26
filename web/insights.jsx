@@ -7,6 +7,7 @@ import { CatalogForm, MuscleSelect } from './catalog-form';
 import { MuscleDistribution, ExerciseMuscleMap, MUSCLE_LABELS } from './muscle-distribution';
 import { ExerciseLibraryLayout } from './exercise-library-layout';
 import { ExerciseHistoryTabs } from './exercise-history';
+import { basisLabel } from './food-basis';
 import { PersonalCatalogEditForm, PersonalCatalogArchiveForm, PersonalExercisePublishForm, PersonalCatalogPublishForm } from './personal-catalog-edit';
 import { AdminExerciseForm, FillExerciseMuscles, ArchiveExerciseForm, ExerciseImageGeneration, FoodImageGeneration, PublicExerciseImageUpload } from './exercise-admin';
 
@@ -601,10 +602,10 @@ export function FoodLibrary() {
     {adding && scope==='personal' && !user.readOnly && <CatalogForm library="food" onClose={() => setAdding(false)}
       onSaved={name => search(name)}/>}
     <Load state={state}>{({ foods, total, page: currentPage, pages }) => <>
-      <p className="hint library-hint" aria-live="polite">共 {total} 项食物 · 每 100 g</p>
+      <p className="hint library-hint" aria-live="polite">共 {total} 项食物 · 每份或每100克</p>
       {foods.length ? <div className="library-grid">{foods.map(food =>
         <button type="button" key={food.catalogKey} className="card library-item" onClick={() => setCurrent(food)}>
-          <Thumb src={food.image} icon={Utensils}/><div><b>{food.name}</b><small>{food.hasNutrition ? fmt(food.kcal) + ' kcal' : '营养待补'}</small></div><ChevronRight size={16}/>
+          <Thumb src={food.image} icon={Utensils}/><div><b>{food.name}</b><small>{food.hasNutrition ? fmt(food.kcal) + ' kcal · ' + basisLabel(food) : '营养待补'}</small></div><ChevronRight size={16}/>
         </button>
       )}</div> : <Empty icon={Search} title="没有匹配的食物" note="试试其他关键词。"
         action={query ? <Button kind="secondary" onClick={() => search('')}>清空筛选</Button> : undefined}/>}
@@ -623,7 +624,7 @@ export function FoodLibrary() {
     {current && !generating && !foodAction && <Modal title={current.name} onClose={() => setCurrent(null)}>
       <div className="exercise-detail">
         <Thumb src={current.image} alt={current.name + '示意图'} icon={Utensils}/>
-        <p className="hint">{current.hasNutrition ? '营养参考值 · 每 100 g' : '营养待补 · 未找到同款或同做法的数据'}</p>
+        <p className="hint">{current.hasNutrition ? '营养参考值 · ' + basisLabel(current) : '营养待补 · 未找到同款或同做法的数据'}</p>
         <dl className="info-rows">{nutrients.map(([name, key, unit]) =>
           <div key={key}><dt>{name}</dt><dd>{current[key] == null ? '—' : fmt(current[key]) + ' ' + unit}</dd></div>
         )}</dl>
