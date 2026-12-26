@@ -222,7 +222,10 @@ def workout_day(owner, date):
     result["burn"], by_exercise = _burn(batches, weight)
     for workout, items in batches:
         grouped = {}
-        for item in sorted(items, key=lambda row: (row["name"], row["set_index"])):
+        # Batches arrive in insertion (set ID) order. Group by the first recorded
+        # working set, not by the exercise name, so the training log follows the
+        # order in which actions were added even when the same action is appended.
+        for item in items:
             # Preserve original cardio notes; unknown metrics remain unknown.
             item["duration_minutes"] = item.pop("extra_minutes")
             exercise = grouped.setdefault(item["name"], {
@@ -237,6 +240,9 @@ def workout_day(owner, date):
             result["volume"] += effective * item["reps"]
             result["sets"] += 1
         for exercise in grouped.values():
+            # A merged historical exercise may have renumbered or duplicate set
+            # indices; retain chronological ID as a deterministic tie-breaker.
+            exercise["sets"].sort(key=lambda row: (row["set_index"], row["id"]))
             exercise["volume"] = round0(exercise["volume"])
             prior = rows("""SELECT s.weight_kg,s.bodyweight_kg,s.reps FROM workout_set s
                 JOIN workout w ON w.id=s.workout_id JOIN exercise e ON e.id=s.exercise_id
