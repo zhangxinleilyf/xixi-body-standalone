@@ -574,6 +574,15 @@ def panel_write(request: Request, endpoint: str, body: dict | None = None, user=
             raise HTTPException(422, "请填写有效动作名称")
         from .personal_catalog_delete import archive_from_page
         return reply(archive_from_page(owner,"exercise",name))
+    if endpoint == "personal-teres-backfill" and method == "POST":
+        if user.get("read_only"):
+            raise HTTPException(403, "只读模式无法补充肌群")
+        from .teres_backfill import personal_plan
+        if body == {"preview": True}:
+            return reply(personal_plan(owner))
+        if set(body) != {"confirmed", "planToken"} or body["confirmed"] is not True or not isinstance(body["planToken"], str) or not re.fullmatch(r"[a-f0-9]{64}", body["planToken"]):
+            raise HTTPException(422, "请先预览并确认补充方案")
+        return reply(personal_plan(owner, token=body["planToken"]))
     if endpoint == "exercise-muscles" and method == "PATCH":
         name = body.get("name")
         if not isinstance(name, str) or not name.strip() or len(name) > 256:

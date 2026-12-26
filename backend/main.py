@@ -60,6 +60,8 @@ async def lifespan(app):
     db.init_db()
     deploy.init_deploy_db()
     auth.bootstrap()
+    from .teres_backfill import backfill_public
+    backfill_public()
     member_ai.init_db()
     member_jobs.init_db()
     feedback.init_db()
