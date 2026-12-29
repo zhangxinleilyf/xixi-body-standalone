@@ -32,11 +32,25 @@ try {
  const ev=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;};
  const wait=async expression=>{for(let i=0;i<100;i++){if(await ev(expression))return;await sleep(100);}throw Error('timeout '+expression+' body '+await ev('document.body.innerText'));};
  const click=async text=>{const query="[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";await wait("!!("+query+")");await ev(query+'.click()');};
+ await call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ await wait("document.querySelectorAll('.record-copy-button').length===2");
+ assert.equal(await ev("[...document.querySelectorAll('.record-copy-button')].every(b=>b.type==='button'&&b.title===b.getAttribute('aria-label')&&b.textContent.trim()===''&&!!b.querySelector('svg'))"),true,'Copy actions must be compact icon buttons with accessible names and tooltips');
+ assert.equal(await ev("[...document.querySelectorAll('.record-copy-button')].every(b=>{const r=b.getBoundingClientRect();return r.width<=34&&r.height<=34&&r.width>=28&&r.height>=28})"),true,'Desktop copy actions must have compact square targets');
+ assert.equal(await ev("document.querySelector('.record-copy-button svg').getBoundingClientRect().width"),16);
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+ assert.equal(await ev("document.activeElement.matches('.record-copy-button:focus-visible')"),true,'Copy action is keyboard focusable');
+ assert.equal(await ev("getComputedStyle(document.activeElement).outlineStyle"),'solid');
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
+ await wait("window.copied.length===1");
+ assert.equal(await ev("document.querySelector('.record-copy-button svg').classList.contains('lucide-check')"),true,'Success is reflected in the icon');
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ assert.equal(await ev("[...document.querySelectorAll('.record-copy-button')].every(b=>{const r=b.getBoundingClientRect();return r.width>=44&&r.height>=44})"),true,'Touch targets must remain at least 44px square');
  await wait("!!document.querySelector('[aria-label=复制用户消息]')");
  assert.equal(await ev("getComputedStyle(document.querySelector('.desktop-user-message p')).userSelect"),'text');
  assert.equal(await ev("getComputedStyle(document.querySelector('.record-markdown strong')).userSelect"),'text');
- await ev("document.querySelector('[aria-label=复制用户消息]').click()");
+
  await wait("window.copied.length===1");assert.equal(await ev("window.copied[0]"),'用户原文');
  await ev("[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='复制AI 回复').click()");
  await wait("window.copied.length===2");assert.equal(await ev("window.copied[1]"),'**助手正文**\n第二行');

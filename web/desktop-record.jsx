@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUp, ArrowUpRight, Check, Droplets, Dumbbell, Image as ImageIcon,
+import { ArrowRight, ArrowUp, ArrowUpRight, Check, Copy, Droplets, Dumbbell, Image as ImageIcon,
   Link2, Maximize2, Minus, Monitor, RefreshCw, Scale, Settings2, Square, Unplug, Utensils, X } from 'lucide-react';
 import { request, today, useAction, useApp } from './api';
 import { PhotoPicker, PromptInput } from './record-input';
@@ -249,8 +249,8 @@ function CopyMessage({text,label}) {
   useEffect(()=>{if(status==='manual'){manual.current?.focus();manual.current?.select();}},[status]);
   if(!text)return null;
   return <div className="record-copy-controls">
-    <button type="button" aria-label={'复制'+label} className="record-copy-button"
-      onClick={async()=>setStatus(await copyMessageText(text)?'copied':'manual')}>复制</button>
+    <IconButton label={'复制'+label} icon={status==='copied'?Check:Copy} size={16} className="record-copy-button"
+      onClick={async()=>setStatus(await copyMessageText(text)?'copied':'manual')}/>
     {status==='copied'&&<small role="status">已复制</small>}
     {status==='manual'&&<div className="record-copy-manual"><small role="status">无法直接复制，请长按选中或按 Ctrl/Cmd+C</small>
       <textarea ref={manual} readOnly value={text} aria-label={label+'可复制文本'} rows={4}/>
