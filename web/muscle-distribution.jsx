@@ -100,7 +100,7 @@ export function ExerciseMuscleMap({ exercise }) {
 
 function GroupTiles({ groupCounts, keys, maximum }) {
   return <div className="muscle-group-grid">{keys.map(id => <div className="muscle-group-tile" key={id}>
-    <b>{groupLabels[id]}</b><span>{groupCounts[id] ? groupCounts[id] + ' 组' : '未训练'}</span>
+    <b>{groupLabels[id]}</b><span>{(groupCounts[id] || 0) + ' 组'}</span>
     <span className="muscle-bar"><i style={{width: (groupCounts[id] || 0) / Math.max(1, maximum) * 100 + '%'}}/></span>
   </div>)}</div>;
 }
@@ -113,10 +113,10 @@ export function DistributionBody({ distribution, mode, selected, setSelected }) 
       <BodyMap counts={counts} maximum={maximum} selected={selected} onSelect={setSelected}/>
       <BodyMap back counts={counts} maximum={maximum} selected={selected} onSelect={setSelected}/>
     </div>
-    <div className="muscle-legend"><span className="muscle-level-0"/><small>未训练</small><small>少</small>
+    <div className="muscle-legend"><span className="muscle-level-0"/><small>当前类型 0 组</small><small>少</small>
       {[1,2,3,4,5].map(n => <span key={n} className={'muscle-level-' + n}/>)}<small>多</small></div>
     <div className="muscle-selected-label" aria-live="polite">{selected
-      ? <><strong>{MUSCLE_LABELS[selected]}</strong> · {counts[selected] || 0} 组</>
+      ? <><strong>{MUSCLE_LABELS[selected]}</strong> · 主要训练 {distribution.muscles.primary[selected] || 0} 组 · 辅助参与 {distribution.muscles.secondary[selected] || 0} 组</>
       : '点击肌肉区域查看训练组数'}</div>
     <h3>大肌群</h3>
     <GroupTiles groupCounts={groups} keys={['chest','back','legs']} maximum={maxGroup}/>
@@ -124,7 +124,7 @@ export function DistributionBody({ distribution, mode, selected, setSelected }) 
     <GroupTiles groupCounts={groups} keys={['shoulders','arms','core','calves']} maximum={maxGroup}/>
     <p className="hint muscle-explanation">已标注 {distribution.mappedSets}/{distribution.sets} 组
       {distribution.excludedCardioSets > 0 && ' · 排除有氧 ' + distribution.excludedCardioSets + ' 组'}{distribution.excludedStretchSets > 0 && ' · 排除拉伸 ' + distribution.excludedStretchSets + ' 组'}。
-      同一组可涉及多块肌肉；大、小肌群各自组数去重，跨肌群不可相加。颜色表示当前时段相对组数，不代表实际肌肉激活程度。</p>
+      同一组可涉及多块肌肉；大、小肌群各自组数去重，跨肌群不可相加。灰色仅表示当前主练或辅助类型为 0 组；切换参与类型可查看另一类组数。颜色表示当前时段相对组数，不代表实际肌肉激活程度。</p>
     {distribution.unmappedSets > 0 && <details className="muscle-unknown"><summary>有 {distribution.unmappedSets} 组待标注，未计入图示</summary>
       <ul>{distribution.unmappedExercises.map(ex => <li key={ex.name}>{ex.name} · {ex.sets} 组</li>)}</ul>
       <small>在动作库补充肌群后，历史训练将重新计算。</small>

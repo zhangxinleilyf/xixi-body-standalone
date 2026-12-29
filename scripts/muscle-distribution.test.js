@@ -15,14 +15,18 @@ const { outputFiles } = buildSync({
       export { MUSCLE_LABELS };
       export function picker() { return renderToStaticMarkup(createElement(MuscleSelect,{title:'主肌群', selected:[], excluded:[], onChange(){}})); }
       export { periodRange };
-      export function render(mode) {
-        const distribution = {
+      export function render(mode, selected = 'chest') {
+        const distribution = selected === 'teres_major' ? {
+          muscles: { primary: {lats: 6}, secondary: {teres_major: 6, biceps: 6} },
+          groups: { primary: {back:6}, secondary: {back:6,arms:6} },
+          sets:6,mappedSets:6,unmappedSets:0,excludedCardioSets:0,unmappedExercises:[]
+        } : {
           muscles: { primary: {chest: 4,side_delts: 3}, secondary: {triceps: 4} },
           groups: { primary: {chest:4,shoulders:3}, secondary: {arms:4} },
           sets:9,mappedSets:7,unmappedSets:2,excludedCardioSets:1,
           unmappedExercises:[{name:'未知动作',sets:2}]
         };
-        return renderToStaticMarkup(createElement(DistributionBody,{distribution,mode,selected:'chest',setSelected(){}}));
+        return renderToStaticMarkup(createElement(DistributionBody,{distribution,mode,selected,setSelected(){}}));
       }
       export function actionMap(row) { return renderToStaticMarkup(createElement(ExerciseMuscleMap,{exercise:row})); }
       export function tags(row) { return renderToStaticMarkup(createElement(MuscleTags,{exercise:row})); }
@@ -108,4 +112,15 @@ test('全部肌群有矢量区域，正背图使用相同解剖轮廓坐标', as
   assert.ok(html.includes('transform="'+anatomyMirror+'"'));
   assert.match(html,/muscle-body-detail/);
   assert.doesNotMatch(html,/<image\b/);
+});
+// A grey muscle in the primary view can still have secondary training sets.
+test('主练灰色时仍可清楚查看辅助参与组数', ()=>{
+  const primary=render('primary','teres_major');
+  const secondary=render('secondary','teres_major');
+  assert.match(primary,/muscle-area muscle-level-0 muscle-selected[^>]*aria-label="大圆肌 0组"/);
+  assert.match(secondary,/muscle-area muscle-level-5 muscle-selected[^>]*aria-label="大圆肌 6组"/);
+  assert.match(primary,/当前类型 0 组/);
+  assert.match(primary,/灰色仅表示当前主练或辅助类型为 0 组/);
+  assert.doesNotMatch(primary,/未训练/);
+  for(const html of [primary, secondary]) assert.match(html,/<strong>大圆肌<\/strong> · 主要训练 0 组 · 辅助参与 6 组/);
 });
