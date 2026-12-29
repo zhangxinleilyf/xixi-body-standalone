@@ -179,3 +179,12 @@
   .review-period-label strong { font-size: 12px; }
   .review-period-date { padding-inline: 4px; }
 }
+
+/* Review drafts remain editable Markdown; previews and saved reviews use the safe renderer. */
+.review-draft-tools { display:flex; gap:6px; justify-content:flex-end; }
+.review-draft-tools button { padding:5px 12px; border-radius:7px; color:var(--muted); font-size:13px; }
+.review-draft-tools button[aria-pressed="true"] { color:var(--ink); background:var(--soft); font-weight:650; }
+.review-draft-tools button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.review-draft-preview { max-height: min(42vh, 410px); overflow:auto; padding:14px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.review-note-markdown { margin-top:12px; }
+.note .record-markdown p { white-space:normal; margin:.55em 0; }

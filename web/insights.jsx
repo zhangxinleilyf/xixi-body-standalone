@@ -3,6 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Dumbbell, Noteb
 import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useData, weekday } from './api';
 import { Button, Empty, Field, FormModal, Heading, IconButton, Load, Message, Modal, Segments, Thumb } from './ui';
 import { Kpi } from './journal';
+import { RecordMarkdown } from './record-markdown';
 import { CatalogForm, MuscleSelect } from './catalog-form';
 import { MuscleDistribution, ExerciseMuscleMap, MUSCLE_LABELS } from './muscle-distribution';
 import { ExerciseLibraryLayout } from './exercise-library-layout';
@@ -273,9 +274,10 @@ export function NoteForm({ range, anchor, facts, close }) {
   const { done } = useApp();
   const generate = useAction(), save = useAction();
   const [draft,setDraft]=useState(''), [source,setSource]=useState(''), [job,setJob]=useState(null);
+  const [editing,setEditing]=useState(false);
   const attempt=useRef({});
   const [restoring,setRestoring]=useState(true);
-  useEffect(()=>{const ctrl=new AbortController();request('/api/desktop/reviews/jobs?'+new URLSearchParams({range,anchor}),{signal:ctrl.signal}).then(x=>{if(ctrl.signal.aborted||!x.job)return;setJob(x.job);if(x.job.status==='draft'){setDraft(x.job.content);setSource('model')}}).catch(()=>{}).finally(()=>{if(!ctrl.signal.aborted)setRestoring(false)});return()=>ctrl.abort()},[range,anchor]);
+  useEffect(()=>{const ctrl=new AbortController();request('/api/desktop/reviews/jobs?'+new URLSearchParams({range,anchor}),{signal:ctrl.signal}).then(x=>{if(ctrl.signal.aborted||!x.job)return;setJob(x.job);if(x.job.status==='draft'){setDraft(x.job.content);setSource('model');setEditing(false)}}).catch(()=>{}).finally(()=>{if(!ctrl.signal.aborted)setRestoring(false)});return()=>ctrl.abort()},[range,anchor]);
   const [devices,setDevices]=useState([]),[device,setDevice]=useState(''),[deviceError,setDeviceError]=useState('');
   const [mode,setMode]=useState('codex');
   const selected=devices.find(d=>d.id===device&&d.online);
@@ -296,7 +298,7 @@ export function NoteForm({ range, anchor, facts, close }) {
     async function poll(){try{
       const x=await request('/api/desktop/reviews/jobs/'+job.id,{signal:ctrl.signal});
       if(ctrl.signal.aborted)return;
-      setJob(x);setPollError('');if(x.status==='draft'){setDraft(x.content);setSource('model');return;}
+      setJob(x);setPollError('');if(x.status==='draft'){setDraft(x.content);setSource('model');setEditing(false);return;}
       if(!['pending','running'].includes(x.status))return;
     }catch(e){if(!ctrl.signal.aborted)setPollError('状态暂不可用，正在重试；请勿重复提交。')}
     if(!ctrl.signal.aborted)timer=setTimeout(poll,1500);}
@@ -308,18 +310,18 @@ export function NoteForm({ range, anchor, facts, close }) {
     if(attempt.current.key!==key)attempt.current={key,id:crypto.randomUUID()};
     const x=await request('/api/desktop/reviews/jobs',{method:'POST',data:{range,anchor,deviceId:selected.id,provider:selected.provider,model:selected.model,requestId:attempt.current.id}});
     attempt.current={};
-    setDraft('');setSource('');setJob(x);setPollError('');
+    setDraft('');setSource('');setEditing(false);setJob(x);setPollError('');
   }
   async function summary(){
     const x=await request('/assessment/draft',{method:'POST',data:{range,anchor}});
-    setJob(null);setDraft(x.content);setSource('local-summary');
+    setJob(null);setDraft(x.content);setSource('local-summary');setEditing(false);
   }
   const busy=restoring||generate.pending||save.pending;
   const empty=!facts?.hasRecords;
   const draftLength=Array.from(draft.trim()).length;
   const overLimit=draftLength>3000;
   return <Modal title="周期复盘草稿" onClose={close} busy={busy}>
-    <p className="hint">{facts?.from} 至 {facts?.to}。AI 仅接收本账号本期训练组、饮食条目、体重趋势（如有）及必要统计；不发送照片、聊天、个人备注或账号配置。通过你选择的模型服务处理，不自动保存。</p>
+    <p className="hint">{facts?.from} 至 {facts?.to}。AI 仅接收本账号本期训练组、饮食条目、体重趋势（如有）、当前目标与营养目标设置、训练感受评分及必要统计；不发送照片、聊天、个人备注或账号配置。通过你选择的模型服务处理，不自动保存。</p>
     {empty&&<Message error="该周期暂无饮食或训练记录，无法生成复盘。"/>}
     {mode==='member'?<Field label="AI 服务"><div className="hint">会员专属 AI · {selected?'平台自动选择模型':'暂不可用'}</div></Field>:<Field label="模型连接器"><select value={device} onChange={e=>setDevice(e.target.value)} disabled={active||busy}>
       {!selected&&<option value="">无在线可用设备</option>}{devices.filter(d=>d.online).map(d=><option key={d.id} value={d.id}>{d.name} · {d.provider==='official'?'官方 Codex':'本机配置的模型服务'} · {d.model}</option>)}
@@ -327,7 +329,15 @@ export function NoteForm({ range, anchor, facts, close }) {
     {deviceError&&<p className="hint">{deviceError}</p>}
     {active&&<p role="status">{job.executionMode==='member'?'会员 AI 正在生成复盘':'模型正在生成复盘'}，可等待完成或取消。</p>}
     {source&&<p className="hint">来源：{source==='model'?(job.executionMode==='member'?'会员 AI · '+job.model:'Codex · '+job.model+' · '+(job.provider==='official'?'官方':'本机配置服务')):'本地数据摘要（未使用模型）'}</p>}
-    <Field label="复盘内容"><textarea rows={10} maxLength={12000} value={draft} readOnly={busy||active} onChange={e=>setDraft(e.target.value)}/></Field>
+    <div className="field">
+      <span className="field-label">复盘内容</span>
+      {draft&&<div className="review-draft-tools" role="group" aria-label="复盘内容显示方式">
+        <button type="button" aria-pressed={!editing} onClick={()=>setEditing(false)}>预览</button>
+        <button type="button" aria-pressed={editing} disabled={busy||active} onClick={()=>setEditing(true)}>编辑</button>
+      </div>}
+      {draft&&!editing?<div className="review-draft-preview record-markdown"><RecordMarkdown text={draft}/></div>:
+        <textarea aria-label="复盘内容" rows={10} maxLength={12000} value={draft} readOnly={busy||active} onChange={e=>setDraft(e.target.value)}/>}
+    </div>
     {overLimit&&<p className="hint" role="status">模型草稿共 {draftLength} 字，已完整保留。请精简至 3000 字内再确认保存。</p>}
     <Message error={generate.error||save.error||pollError||job?.error}/>
     <footer>{active?<Button kind="secondary" onClick={()=>generate.run(async()=>{await request('/api/desktop/reviews/jobs/'+job.id+'/cancel',{method:'POST',data:{}});setJob(null);})}>取消生成</Button>:<>
@@ -421,7 +431,7 @@ export function Review() {
             <div className="card-head"><h2>历史复盘</h2><small>最近 12 条</small></div>
             {history.length ? history.map(r => <details className="note" key={r.id}>
               <summary>{r.kind === 'week' ? '周复盘' : '月复盘'} · {r.range_from} 至 {r.range_to}{r.model?.startsWith('member:') ? ' · 会员 AI' : r.model?.startsWith('codex:') ? ' · Codex AI' : r.model === 'local-ai' ? ' · 本地 AI' : r.model === 'local-summary' ? ' · 数据摘要' : ''}</summary>
-              <p>{r.content}</p>
+              <div className="review-note-markdown record-markdown"><RecordMarkdown text={r.content}/></div>
             </details>) : <Empty icon={ClipboardList} title="还没有复盘" note="保存后可以在这里回顾。"/>}
           </section>
         </div>
