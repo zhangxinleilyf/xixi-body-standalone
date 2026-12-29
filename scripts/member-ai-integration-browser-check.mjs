@@ -17,15 +17,16 @@ import {createRoot} from 'react-dom/client';
 import Dashboard from './web/dashboard';
 import './web/styles.css';import './web/shell.css';import './web/journal.css';import './web/record.css';import './web/insights.css';import './web/desktop-record.css';import './web/mobile.css';
 const fakeId='m-'+ 'a'.repeat(30);
-window.mode='member';window.confirmed=0;
-window.messages=[{id:'a'.repeat(32),device_id:fakeId,mode:'member',auto_save:true,kind:'auto',date:'2026-12-25',text:'记录喝水 250 毫升',status:'pending',reply:null}];
+window.mode='member';window.confirmed=0;window.sent=0;
+window.messages=[{id:'a'.repeat(32),device_id:fakeId,mode:'member',auto_save:true,kind:'auto',date:'2026-12-25',text:'午餐米饭150克，哑铃动作10kg做8次，记一下',status:'pending',reply:null}];
 window.fetch=async(path,opts={})=>{
  const u=new URL(path,location.origin);let data={ok:true};
  if(u.pathname.endsWith('/profile'))data={...data,profile:{sex:'male'}};
  else if(u.pathname.endsWith('/ai/status'))data={...data,mode:window.mode,entitlement:{active:true,limits:{calls:30,tokens:100000,images:2,concurrency:1},used:{calls:1,inputTokens:100,outputTokens:50,images:0,running:0}},application:null,capabilities:{chat:true},pendingApplications:2};
  else if(u.pathname.endsWith('/ai/mode')){window.mode=JSON.parse(opts.body).mode;}
  else if(u.pathname.endsWith('/desktop/state'))data={...data,mode:window.mode,devices:window.mode==='member'?[{id:fakeId,name:'会员专属 AI',online:true,member:true}]:[{id:'b'.repeat(32),name:'我的电脑',online:false}],messages:window.messages};
- else if(u.pathname.endsWith('/member-confirm')){if(!JSON.parse(opts.body).confirmed)throw Error('missing confirmation');window.confirmed++;window.messages[0]={...window.messages[0],status:'done',reply:'已确认并保存。',receipt:{kind:'water',tools:['log_water']},memberActions:null};}
+ else if(u.pathname.endsWith('/desktop/messages')){window.sent++;}
+ else if(u.pathname.endsWith('/member-confirm')){if(!JSON.parse(opts.body).confirmed)throw Error('missing confirmation');window.confirmed++;await new Promise(r=>setTimeout(r,150));window.messages[0]={...window.messages[0],status:'done',reply:'已确认并保存。',receipt:{kind:'auto',tools:['log_meal','log_workout']},memberActions:null};}
  else if(u.pathname.endsWith('/feedback')||u.pathname.endsWith('/admin/feedback'))data={...data,items:[],total:0};
  else if(u.pathname.endsWith('/ai/admin/config'))data={...data,providers:[],routing:{global:[],overrides:{}},accounts:[],applications:[]};
  return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
@@ -62,11 +63,13 @@ try{
  await waitFor("document.querySelector('.desktop-presence')?.innerText.includes('会员专属 AI')");
  await waitFor("document.querySelector('.desktop-live-progress')?.innerText.includes('等待平台 AI')");
  assert.ok(!await evaluate("document.querySelector('.desktop-live-progress').innerText.includes('Codex')"));
- await evaluate("window.messages[0]={...window.messages[0],status:'draft',reply:'以下操作尚未入账，请核对并确认。',memberActions:[{name:'log_water',arguments:{date:'2026-12-25',ml:250}}]}");
+ await evaluate("window.messages[0]={...window.messages[0],status:'draft',reply:'以下记录尚未入账，请核对后点击确认保存，无需发送确认消息。',memberActions:[{name:'log_meal',arguments:{date:'2026-12-25',meal:'lunch',items:[{name:'米饭',amount:150,unit:'g'}]}},{name:'log_workout',arguments:{date:'2026-12-25',title:'哑铃训练',exercises:[{name:'动作',sets:[{weight:10,reps:8}]}]}}]}");
  await waitFor("Boolean(document.querySelector('.member-record-confirm'))");
  assert.equal(await evaluate("window.confirmed"),0);
- await evaluate(button('确认保存')+".click()");
- await waitFor("window.confirmed===1&&Boolean(document.querySelector('.desktop-receipt'))");
+ await evaluate("(()=>{const confirm="+button('确认保存')+";confirm.click();confirm.click();return true})()");
+ await waitFor("window.confirmed===1&&document.querySelector('.desktop-receipt')?.innerText.includes('饮食、训练')");
+ assert.equal(await evaluate("window.sent"),0);
+ assert.ok(!await evaluate("Boolean(document.querySelector('.member-record-confirm'))"));
  await waitFor("document.querySelectorAll('.member-ai-quick-options button').length===2");
  await evaluate("document.querySelectorAll('.member-ai-quick-options button')[0].click()");
  await waitFor("window.mode==='codex' && document.querySelector('.desktop-presence')?.innerText.includes('我的电脑')");

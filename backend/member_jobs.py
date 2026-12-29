@@ -17,6 +17,10 @@ LOG=logging.getLogger(__name__)
 FEATURE_KINDS={"exercise_image_generation":"image","food_image_generation":"image","assessment_review":"review"}
 MAX_ROUNDS=6
 MAX_ACTIONS=8
+RECORD_DRAFT_TOOLS={"log_meal","log_workout"}
+RECORD_DRAFT_INSTRUCTION=("会员聊天中此工具仅生成待确认草稿，不会写入数据库。"
+    "用户明确记录已吃的饮食或已完成的训练且信息充分时，应在当前轮调用工具准备草稿，无需先发送确认消息。"
+    "保留对关键缺失信息、动作歧义、另行建库的必要询问。生成草稿后让用户点击界面的「确认保存」按钮，不要求回复确认文字。")
 
 
 def init_db():
@@ -62,6 +66,7 @@ INSTRUCTIONS="""你是 LoopBody 健身饮食助手，中文简明回复。系统
 先查询再修改，不重复添加。只使用本账户的资料库和工具；不可查询他人记录。重量用 kg，磅换算，训练时长由用户提供。未知不猜、不填0。
 照片识别优先拆分实际食材（西兰花炒鸡胸肉拆为西兰花和鸡胸肉），能确认的油单列，重要未知份量、烹饪方式先询问。不要同时入账菜名和组成食材；包装食品按标签。先展示估算和待确认事项。每种食材先 search_foods，精确项优先，不自动使用相似品牌/做法；无精确匹配时推荐候选，用户确认自建才 add_food；不建库也可以按实际名称和营养记录一餐。
 训练或补图、新增动作前 search_exercises，精确完整名称/唯一别名优先，相似项先征求用户。无合适项且用户明确同意才用 createPlanToken 新增；不为补图新建，不覆盖资料库。有氧每段一组 weight=0/reps=1，使用用户实际的时长、坡度、速度、距离、功率等字段。
+当用户明确记录实际吃过的饮食或已完成的训练且必要信息充分时，直接在同一轮调用 log_meal/log_workout 生成待确认草稿，无需先发送确认消息；只有重要信息不明确（例如餐食份量、餐次、精确动作名称或组数次数）才询问，不得猜测。调用这些工具只是准备待保存内容，生成草稿后说明估算并让用户点击界面的「确认保存」按钮即可，不要求回复“确认”。不要为了减少确认而跳过建库、归档或历史修改等操作的独立授权。
 任何写工具只会形成待确认操作，没有用户真实确认不得声称已经保存。先明确写入内容、范围及估算；工具返回 pendingConfirmation 意味尚未写入。修改历史必须先预览及确认范围；删除个人动作或食物必须先预览，并要求用户下一条消息本人输入 confirmationText，不能代确认。禁止归档公共资料。根据真实结果说明问题。
 """
 
@@ -70,7 +75,7 @@ def _tools(owner):
     specs=mcp.tool_list({"read","write"},owner)
     # Privileged shared-image publication has its own explicit dedicated workflow.
     blocked={"add_public_library_image","list_missing_public_images","update_feedback_issue_status","list_all_feedback"}
-    return [{"type":"function","function":{"name":t["name"],"description":t["description"],
+    return [{"type":"function","function":{"name":t["name"],"description":(RECORD_DRAFT_INSTRUCTION+"\n"+t["description"] if t["name"] in RECORD_DRAFT_TOOLS else t["description"]),
             "parameters":t["inputSchema"]}} for t in specs if t["name"] not in blocked]
 
 
@@ -129,7 +134,10 @@ def _proposal(job,name,args,actions):
         if len(actions)>=MAX_ACTIONS:
             return mcp.reply_error("本条消息拟执行的操作过多，请分开发送")
         actions.append(action)
-    return mcp.reply_result({"ok":True,"pendingConfirmation":True,"message":"已生成待确认操作，尚未写入数据库。请明确向用户展示范围和内容。"})
+    message="已生成待确认操作，尚未写入数据库。请明确向用户展示范围和内容。"
+    if name in RECORD_DRAFT_TOOLS:
+        message+="用户可点击下方「确认保存」按钮直接保存，无需回复确认文字。"
+    return mcp.reply_result({"ok":True,"pendingConfirmation":True,"message":message})
 
 
 def _public_actions(actions):
@@ -189,7 +197,10 @@ def process_chat(job):
         raise HTTPException(422,"达到本次 AI 工具调用次数上限，请分开发送")
     reply=str(output.get("content") or "").strip()[:6000] if output else ""
     if actions:
-        reply="以下操作尚未入账，请核对并确认。\n"+reply
+        notice="以下操作尚未入账，请核对并确认。"
+        if all(action["name"] in RECORD_DRAFT_TOOLS for action in actions):
+            notice="以下记录尚未入账，请核对后点击「确认保存」，无需发送确认消息。"
+        reply=notice+"\n"+reply
     elif not reply:
         reply="本次未生成可用回复，请重新发送。"
     draft={"memberActions":actions} if actions else None
