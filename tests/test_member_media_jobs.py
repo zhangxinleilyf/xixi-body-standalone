@@ -1,5 +1,6 @@
 """Member image and review jobs: external gateway mocked, isolated DB."""
 import os
+import json
 import unittest
 from io import BytesIO
 from uuid import uuid4
@@ -89,7 +90,17 @@ class MemberMedia(unittest.TestCase):
         with patch.object(member_ai,"get_mode",return_value="codex"),patch.object(ai_gateway,"complete",
                 return_value={"content":"模型草稿","provider_id":"mock","model":"test-review"}) as complete:
             reviews.process_member_job(self.claim(job))
-            content=complete.call_args.kwargs["messages"][1]["content"]
+            messages=complete.call_args.kwargs["messages"]
+            self.assertIn("Markdown",messages[0]["content"])
+            self.assertIn("maintain维持、bulk增肌、cut减脂",messages[0]["content"])
+            self.assertIn("疲劳未测量时明确未知",messages[0]["content"])
+            content=messages[1]["content"]
+            context=json.loads(content.split("\n",1)[1])["reviewContext"]
+            self.assertIsNone(context["goalReference"]["currentGoal"])
+            self.assertIsNone(context["intensity"]["averageRecordedRpe"])
+            self.assertEqual(context["intensity"]["recordedRpeCount"],0)
+            self.assertIsNone(context["recoveryEvidence"]["sleepOrFatigueMeasurement"])
+            self.assertEqual(context["coverage"]["nutritionDays"],1)
             self.assertIn("目标食物",content)
             self.assertNotIn("其他周期",content)
             self.assertNotIn("其他账户",content)

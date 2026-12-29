@@ -26,6 +26,13 @@ class ReviewFlow(unittest.TestCase):
                 for owner,name,date in [(owners[0],"目标食物","2026-11-04"),(owners[0],"其他周期","2026-11-15"),(owners[1],"其他账号","2026-11-04")]:
                     conn.execute("""INSERT INTO meal_entry(owner_id,local_date,eaten_at,meal,food_name,amount,grams,carbs,protein,fat,kcal,created_at,updated_at)
                     VALUES(%s,%s,0,'lunch',%s,100,100,5,10,5,105,0,0)""",(owner,date,name))
+                for owner,goal in zip(owners,("cut","bulk")):
+                    conn.execute("INSERT INTO profile(owner_id,goal,updated_at) VALUES(%s,%s,0)",(owner,goal))
+                    conn.execute("INSERT INTO diet_target(owner_id,kcal,carbs,protein,fat,updated_at) VALUES(%s,2000,240,125,60,0)",(owner,))
+                for owner,day,feeling,label in [(owners[0],"2026-11-04",4,"目标动作"),(owners[0],"2026-11-05",None,"另一次训练"),(owners[0],"2026-11-15",10,"其他周期"),(owners[1],"2026-11-04",10,"其他账号")]:
+                    exercise_id=conn.execute("INSERT INTO exercise(owner_id,name,muscle,created_at) VALUES(%s,%s,'背部',0) RETURNING id",(owner,label)).fetchone()["id"]
+                    workout_id=conn.execute("INSERT INTO workout(owner_id,local_date,feeling,note,created_at,updated_at,duration_minutes) VALUES(%s,%s,%s,'私人备注',0,0,60) RETURNING id",(owner,day,feeling)).fetchone()["id"]
+                    conn.execute("INSERT INTO workout_set(workout_id,exercise_id,set_index,weight_kg,reps,is_warmup,rpe,note) VALUES(%s,%s,0,5,5,1,2,'热身备注'),(%s,%s,1,50,8,0,%s,'正式组备注')",(workout_id,exercise_id,workout_id,exercise_id,8 if feeling is not None else None))
             def post(path,body,h,status=200):
                 r=c.post("/api/desktop"+path,json=body,headers=h);self.assertEqual(r.status_code,status,r.text);return r.json()
             d=post("/connect",{"name":"review"},hs[0]); bearer={"Authorization":"Bearer "+d["token"]}
@@ -40,6 +47,16 @@ class ReviewFlow(unittest.TestCase):
             self.assertEqual(post("/poll",{},bearer)["job"],None)
             pulled=post("/poll",cap,bearer)["job"];self.assertEqual(pulled["id"],job["id"])
             self.assertEqual([x["food_name"] for x in pulled["review"]["payload"]["foodRecords"]],["目标食物"])
+            payload=pulled["review"]["payload"]
+            context=payload["reviewContext"]
+            self.assertEqual(context["goalReference"],{"currentGoal":"cut","historicalGoalVerified":False,"currentSettingsAtPeriodEnd":{"mode":"fixed","kcal":2000,"carbs":240,"protein":125,"fat":60}})
+            self.assertEqual(context["intensity"],{"workingSetCount":2,"recordedRpeCount":1,"averageRecordedRpe":8,"recordedRpeAtLeast8Count":1})
+            self.assertEqual(context["recoveryEvidence"],{"recordedTrainingDays":2,"maxConsecutiveRecordedTrainingDays":2,"recordedSessionFeelingCount":1,"sleepOrFatigueMeasurement":None})
+            self.assertEqual(context["coverage"]["nutritionDays"],1)
+            self.assertEqual(context["coverage"]["daysWithAtLeastTwoMainMeals"],0)
+            self.assertEqual([x["feeling"] for x in payload["trainingSessions"]],[4,None])
+            self.assertNotIn("私人备注",str(payload));self.assertNotIn("正式组备注",str(payload))
+            self.assertNotIn("其他账号",str(payload));self.assertNotIn("其他周期",str(payload))
             self.assertEqual(pulled["history"],[])
             post("/reviews/results/"+job["id"],{"content":"模型草稿"},bearer)
             with db.connection() as conn:self.assertEqual(conn.execute("SELECT count(*) AS n FROM assessment WHERE owner_id=%s",(owners[0],)).fetchone()["n"],0)
