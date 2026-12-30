@@ -42,16 +42,34 @@ try {
  let port;for(let i=0;i<100;i++){try{port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split(/\r?\n/)[0];break}catch{await sleep(100)}}
  assert.ok(port);let tabs;for(let i=0;i<30;i++){try{tabs=await fetch('http://127.0.0.1:'+port+'/json/list').then(r=>r.json());if(tabs.some(t=>t.url.startsWith(url)))break;}catch{}await sleep(100)}
  ws=new WebSocket(tabs.find(t=>t.url.startsWith(url)).webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
- let seq=0;const pending=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){const {r,j}=pending.get(m.id);pending.delete(m.id);m.error?j(m.error):r(m.result);}};
+ let chooser;
+ let seq=0;const pending=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.method==='Page.fileChooserOpened')chooser=m.params;if(m.id&&pending.has(m.id)){const {r,j}=pending.get(m.id);pending.delete(m.id);m.error?j(m.error):r(m.result);}};
  const call=(method,params={})=>new Promise((r,j)=>{const id=++seq;pending.set(id,{r,j});ws.send(JSON.stringify({id,method,params}));});
  const ev=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;};
  const wait=async expression=>{for(let i=0;i<100;i++){if(await ev(expression))return;await sleep(100);}throw Error('timeout '+expression+' body '+await ev('document.body.innerText'));};
  const click=async text=>{const query="[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";await wait("!!("+query+")");await ev(query+'.click()');};
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await call('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Linux; Android 13; Phone; wv) AppleWebKit/537.36 Version/4.0 Chrome/125.0 Mobile Safari/537.36'});
  await click('提交反馈');
  await wait("!!document.querySelector('#feedback-text')");
  assert.equal(await ev("getComputedStyle(document.querySelector('.feedback-file-input')).display"),'none');
- await ev("window.pasteShots(2)");
+ // The installed Android wrapper accepts only MODE_OPEN (single file), not MODE_OPEN_MULTIPLE.
+ assert.equal(await ev("document.querySelector('.feedback-file-input').multiple"),false);
+ await call('Page.enable');
+ await call('Page.setInterceptFileChooserDialog',{enabled:true});
+ async function selectScreenshot() {
+  chooser=null;
+  const {x,y}=await ev("(()=>{const el=document.querySelector('.feedback-upload-tile');el.scrollIntoView();const rect=el.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()");
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+  for(let i=0;i<50&&!chooser;i++)await sleep(100);
+  assert.equal(chooser?.mode,'selectSingle');
+  await call('DOM.setFileInputFiles',{backendNodeId:chooser.backendNodeId,files:[join(process.cwd(),'data','img','food','米饭.jpg')]});
+ }
+ await selectScreenshot();
+ await wait("document.querySelectorAll('.feedback-shot').length===1&&!document.querySelector('.feedback-upload-tile').disabled");
+ await selectScreenshot();
+ await wait("document.querySelectorAll('.feedback-shot').length===2");
  await wait("document.querySelectorAll('.feedback-shot').length===2");
  assert.equal(await ev("window.requests.filter(r=>r.p.endsWith('/uploads')).length"),2);
  await ev("window.pasteShots(3)");
@@ -66,5 +84,10 @@ try {
  await call('Emulation.setDeviceMetricsOverride',{width:1100,height:900,deviceScaleFactor:1,mobile:false});
  await sleep(250);
  assert.ok(await ev("document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+2"),'desktop no overflowing dialog');
- console.log('Feedback actual Edge checks passed: pasted screenshots, shared max four, removal and repaste, hidden native input, mobile/desktop layout');
+ await call('Emulation.setUserAgentOverride',{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36'});
+ await call('Page.reload');
+ await click('提交反馈');
+ await wait("!!document.querySelector('.feedback-file-input')");
+ assert.equal(await ev("document.querySelector('.feedback-file-input').multiple"),true);
+ console.log('Feedback actual Edge checks passed: two real single-file chooser uploads, desktop multi-select,  pasted screenshots, shared max four, removal and repaste, hidden native input, mobile/desktop layout');
 } finally {ws?.close();child.kill();await new Promise(r=>server.close(r));await sleep(300);if(resolve(work).startsWith(resolve(tmpdir())+'\\'))await rm(work,{recursive:true,force:true}).catch(()=>{});}

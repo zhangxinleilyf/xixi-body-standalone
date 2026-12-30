@@ -83,7 +83,8 @@ function FeedbackForm({entry,close,save}) {
         <section className="feedback-upload-panel" aria-label="问题截图附件">
           <div className="feedback-upload-label"><b>问题截图 <small>选填</small></b><span>{attachments.length}/{MAX_FEEDBACK_SCREENSHOTS}</span></div>
           <Screenshots items={attachments} onRemove={busy?null:id=>setAttachments(old=>old.filter(a=>a.id!==id))} onPreview={setPreview}/>
-          <input className="feedback-file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden ref={input} onChange={e=>upload(e.target.files)}/>
+          {/* The Android wrapper only accepts single-file chooser mode; users can add up to four screenshots sequentially. */}
+          <input className="feedback-file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple={!/Android/i.test(navigator.userAgent)} hidden ref={input} onChange={e=>upload(e.target.files)}/>
           {attachments.length<MAX_FEEDBACK_SCREENSHOTS&&<button type="button" className="feedback-upload-tile" disabled={busy} onClick={()=>input.current.click()}>
             <span className="feedback-upload-icon"><ImagePlus size={23}/></span>
             <span className="feedback-upload-copy"><b>{busy?'正在处理…':'添加截图'}</b><small>选择图片或在描述框中粘贴 · PNG / JPG / WebP</small></span>

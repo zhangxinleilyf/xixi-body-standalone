@@ -85,6 +85,10 @@ export function DeployPage() {
 
   const active = state.tasks.some(t => t.status === 'pending' || t.status === 'running');
   const online = state.agents.some(a => a.online);
+  const current = state.currentDeployment ?? state.tasks.find(t => t.status === 'success');
+  const published = state.publishedTags ?? state.tasks.filter(t => t.status === 'success').map(t => t.tag);
+  const blockedTag = item => current?.tag === item || (current?.action !== 'rollback' && published.includes(item));
+  const duplicate = !!tag && blockedTag(tag);
   useEffect(() => {
     loadState();
     loadTags();
@@ -111,7 +115,7 @@ export function DeployPage() {
 
   async function submit(event) {
     event.preventDefault();
-    if (pending || !tag) return;
+    if (pending || !tag || duplicate || active || !online) return;
     setPending(true);
     setError('');
     try {
@@ -119,7 +123,7 @@ export function DeployPage() {
       setExpanded(result.task.id);
       setConfirmRollback(null);
       await loadState();
-    } catch (err) { setError(err.message); }
+    } catch (err) { setError(err.message); if (err.status === 409) await loadState(); }
     finally { setPending(false); }
   }
 
@@ -146,7 +150,7 @@ export function DeployPage() {
       <label className="input-box deploy-tag-box">
         <span>选择 Tag</span>
         <select value={tag} onChange={e => setTag(e.target.value)} disabled={!tagsInfo.tags.length}>
-          {tagsInfo.tags.length ? tagsInfo.tags.map(item => <option key={item} value={item}>{item}</option>)
+          {tagsInfo.tags.length ? tagsInfo.tags.map(item => <option key={item} value={item}>{item}{current?.tag === item ? '（当前已发布）' : blockedTag(item) ? '（已发布）' : ''}</option>)
             : <option value="">{tagsInfo.refreshing ? '正在获取 tag…' : '暂无 tag，请点击更新'}</option>}
         </select>
       </label>
@@ -155,10 +159,11 @@ export function DeployPage() {
         <RefreshCw size={16} className={refreshing || tagsInfo.refreshing ? 'deploy-spin' : ''}/>
         {refreshing || tagsInfo.refreshing ? '获取中…' : '更新'}
       </button>
-      <button className="btn primary" type="submit" disabled={pending || active || !online || !tag}>
+      <button className="btn primary" type="submit" disabled={pending || active || !online || !tag || duplicate}>
         <Rocket size={17}/> {pending ? '提交中…' : '发版'}
       </button>
     </form>
+    {duplicate && <p className="deploy-hint" role="status">该版本已发布。{current?.tag === tag ? "当前已部署此版本，无需重复发布。" : "如需恢复历史版本，请使用回退。"}</p>}
     {error && <p className="deploy-error">{error}</p>}
     <p className="deploy-hint">
       从本机项目获取 Git tag 后选择发版；发版会先备份代码与数据库，完成后自动重启服务，失败自动回滚。

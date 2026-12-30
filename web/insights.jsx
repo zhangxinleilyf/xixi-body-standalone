@@ -1,3 +1,4 @@
+import { MAX_REVIEW_LENGTH, reviewLength } from '../desktop/review-content.mjs';
 import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Dumbbell, NotebookPen, Plus, Gauge, Search, Utensils, Pencil, Archive, ImagePlus } from 'lucide-react';
 import { fmt, mealNames, pct, request, shortDate, today, useAction, useApp, useData, weekday } from './api';
@@ -318,8 +319,8 @@ export function NoteForm({ range, anchor, facts, close }) {
   }
   const busy=restoring||generate.pending||save.pending;
   const empty=!facts?.hasRecords;
-  const draftLength=Array.from(draft.trim()).length;
-  const overLimit=draftLength>3000;
+  const draftLength=reviewLength(draft);
+  const overLimit=draftLength>MAX_REVIEW_LENGTH;
   return <Modal title="周期复盘草稿" onClose={close} busy={busy}>
     <p className="hint">{facts?.from} 至 {facts?.to}。AI 仅接收本账号本期训练组、饮食条目、体重趋势（如有）、当前目标与营养目标设置、训练感受评分及必要统计；不发送照片、聊天、个人备注或账号配置。通过你选择的模型服务处理，不自动保存。</p>
     {empty&&<Message error="该周期暂无饮食或训练记录，无法生成复盘。"/>}
@@ -336,9 +337,9 @@ export function NoteForm({ range, anchor, facts, close }) {
         <button type="button" aria-pressed={editing} disabled={busy||active} onClick={()=>setEditing(true)}>编辑</button>
       </div>}
       {draft&&!editing?<div className="review-draft-preview record-markdown"><RecordMarkdown text={draft}/></div>:
-        <textarea aria-label="复盘内容" rows={10} maxLength={12000} value={draft} readOnly={busy||active} onChange={e=>setDraft(e.target.value)}/>}
+        <textarea aria-label="复盘内容" rows={10} value={draft} readOnly={busy||active} onChange={e=>setDraft(e.target.value)}/>}
     </div>
-    {overLimit&&<p className="hint" role="status">模型草稿共 {draftLength} 字，已完整保留。请精简至 3000 字内再确认保存。</p>}
+    {overLimit&&<p className="hint" role="status">模型草稿共 {draftLength} 字，已完整保留。请精简至 {MAX_REVIEW_LENGTH} 字内再确认保存。</p>}
     <Message error={generate.error||save.error||pollError||job?.error}/>
     <footer>{active?<Button kind="secondary" onClick={()=>generate.run(async()=>{await request('/api/desktop/reviews/jobs/'+job.id+'/cancel',{method:'POST',data:{}});setJob(null);})}>取消生成</Button>:<>
       <Button kind="secondary" disabled={busy||empty||!selected} onClick={()=>generate.run(startModel)}>{draft?'重新生成':'开始 AI 生成'}</Button>

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { MAX_REVIEW_REQUEST_BYTES } from './desktop/review-content.mjs';
 import { readFileSync } from 'node:fs';
 import { createHandler, sameOrigin } from './lib/index.js';
 import { open } from './lib/db.js';
@@ -158,7 +159,7 @@ async function handle(req, res) {
   }
   const isAccount = path.startsWith('/api/auth/') || path === '/api/users' || path.startsWith('/api/users/');
   // 在解析请求后重新获取账号，避免慢请求在停用、重置密码之后继续写入。
-  const data = get ? null : await readObject(req, isAccount ? 4096 : 65536);
+  const data = get ? null : await readObject(req, isAccount ? 4096 : path === '/api/plugins/xixi-body/assessment' ? MAX_REVIEW_REQUEST_BYTES : 65536);
   const header = req.headers.authorization;
   const user = !isAccount && header ? await credentials(req, header) : users.lookup(token);
   if (path === '/api/auth/session' && get) {

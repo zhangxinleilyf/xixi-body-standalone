@@ -100,7 +100,15 @@ def state(user=Depends(require_owner)):
         tasks = conn.execute(
             "SELECT * FROM deploy_task ORDER BY id DESC LIMIT 20"
         ).fetchall()
+        current = conn.execute(
+            "SELECT tag, action FROM deploy_task WHERE status='success' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        published = conn.execute(
+            "SELECT DISTINCT tag FROM deploy_task WHERE status='success' ORDER BY tag"
+        ).fetchall()
     return {
+        "currentDeployment": dict(current) if current else None,
+        "publishedTags": [row["tag"] for row in published],
         "ok": True, "owner": auth.deploy_owners()[0], "owners": list(auth.deploy_owners()),
         "agents": [
             {"agentId": a["agent_id"], "hostname": a["hostname"], "version": a["version"],
@@ -196,11 +204,24 @@ def _create_task(tag, user, action):
         raise HTTPException(422, "请选择有效的 tag 名称，例如 1.0.2")
     tag = tag.strip()
     with db.connection() as conn:
+        # Serialize all release/rollback requests, including when no task exists.
+        conn.execute("SELECT id FROM deploy_tag_cache WHERE id=1 FOR UPDATE")
         active = conn.execute(
             "SELECT id, status FROM deploy_task WHERE status IN ('pending', 'running') LIMIT 1"
         ).fetchone()
         if active:
             raise HTTPException(409, "已有发版任务在执行中，请等待完成")
+        if action == "release":
+            current = conn.execute(
+                "SELECT tag, action FROM deploy_task WHERE status='success' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if current and current["tag"] == tag:
+                raise HTTPException(409, "该版本已发布，当前已部署此版本")
+            # A successful rollback permits restoring a different version; failed tasks never count as published.
+            if current and current["action"] != "rollback" and conn.execute(
+                "SELECT 1 FROM deploy_task WHERE tag=%s AND status='success' LIMIT 1", (tag,)
+            ).fetchone():
+                raise HTTPException(409, "该版本已发布，如需恢复请使用回退")
         row = conn.execute(
             """INSERT INTO deploy_task (tag, action, status, requested_by, created_at)
                VALUES (%s, %s, 'pending', %s, %s) RETURNING *""",

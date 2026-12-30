@@ -548,4 +548,8 @@ test('physique trend uses measured days only; review preview never changes diary
   assert.deepEqual((await api(a, 'GET', panel + '/assessment')).history, []);
   await api(a, 'POST', panel + '/assessment', { range: 'month', content: draft.content, source: draft.generator }, 201);
   assert.equal((await api(a, 'GET', panel + '/assessment')).history[0].model, 'local-summary');
+  const longReview = '## 复盘\n' + '🙂'.repeat(11994);
+  await api(a, 'POST', panel + '/assessment', { range: 'month', content: longReview }, 201);
+  assert.equal((await api(a, 'GET', panel + '/assessment')).history[0].content, longReview);
+  await api(a, 'POST', panel + '/assessment', { range: 'month', content: longReview + '字' }, 422);
 });

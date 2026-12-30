@@ -132,9 +132,13 @@ class MemberMedia(unittest.TestCase):
         self.assertEqual(draft["content"],long_content)
         self.assertEqual(reviews.recent("week","2026-11-04",self.user)["job"]["content"],long_content)
         with self.assertRaises(HTTPException) as caught:
-            reviews.save(job["id"],{"content":long_content},self.user)
+            reviews.save(job["id"],{"content":"复"*12001},self.user)
         self.assertEqual(caught.exception.status_code,422)
-        reviews.save(job["id"],{"content":"shortened review"},self.user)
+        with db.connection() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) AS n FROM assessment WHERE owner_id=%s",(self.owner,)).fetchone()["n"],0)
+        reviews.save(job["id"],{"content":long_content},self.user)
+        with db.connection() as conn:
+            self.assertEqual(conn.execute("SELECT content FROM assessment WHERE owner_id=%s",(self.owner,)).fetchone()["content"],long_content)
 
     def test_member_review_failure_survives_reopening(self):
         virtual=reviews.devices(self.user)["devices"][0]

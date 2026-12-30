@@ -17,12 +17,12 @@ import {createRoot} from 'react-dom/client';
 import Dashboard from './web/dashboard';
 import notes from './data/release-notes.json';
 import './web/styles.css';import './web/shell.css';import './web/journal.css';import './web/record.css';import './web/insights.css';import './web/desktop-record.css';import './web/mobile.css';
-const tags=Object.keys(notes).reverse();
+const tags=['1.1.5','1.1.4','1.1.3','1.1.2','1.1.1'];
 const now=Date.parse('2026-12-25T01:30:00Z');
 window.releaseRequests=0;
 window.fetch=async(path,opts={})=>{
  const url=new URL(path,location.href);let result={ok:true};
- if(url.pathname.endsWith('/deploy/state'))result={...result,agents:[{agentId:'preview',online:true}],tasks:[
+ if(url.pathname.endsWith('/deploy/state'))result={...result,currentDeployment:{tag:'1.1.3',action:'release'},publishedTags:['1.1.1','1.1.2','1.1.3'],agents:[{agentId:'preview',online:true}],tasks:[
  {id:3,tag:'1.1.3',status:'success',action:'release',createdAt:now-3600000},
  {id:2,tag:'1.1.2',status:'success',action:'release',createdAt:now-36000000},
  {id:1,tag:'1.1.1',status:'success',action:'release',createdAt:now-72000000}]};
@@ -79,6 +79,15 @@ try{
  assert.ok(await evaluate("Boolean(document.querySelector('.deploy-notes-toggle'))"));
  await evaluate("document.querySelector('.deploy-notes-toggle').click()");
  assert.equal(await evaluate("document.querySelector('.deploy-notes-toggle').getAttribute('aria-expanded')"),'true');
+ assert.ok(await evaluate("document.querySelector('.deploy-form button[type=submit]').disabled"));
+ assert.ok(await evaluate("document.querySelector('.deploy-hint[role=status]').textContent.includes('已发布')"));
+ await evaluate("document.querySelector('.deploy-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))");
+ assert.equal(await evaluate("window.releaseRequests"),0);
+ await evaluate("(()=>{const el=document.querySelector('.deploy-tag-box select');el.value='1.1.3';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await waitFor("document.querySelector('.deploy-hint[role=status]')?.innerText.includes('当前已部署')");
+ assert.ok(await evaluate("document.querySelector('.deploy-form button[type=submit]').disabled"));
+ await evaluate("(()=>{const el=document.querySelector('.deploy-tag-box select');el.value='1.1.5';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await waitFor("!document.querySelector('.deploy-form button[type=submit]').disabled");
  assert.equal(await evaluate("window.releaseRequests"),0);
  console.log('Tag changelog selection, expansion and no deployment passed');console.log(desktop);console.log(mobile);
 }finally{ws?.close();child.kill();await new Promise(r=>server.close(r));await sleep(300);if(resolve(work).startsWith(resolve(tmpdir())+'\\'))await rm(work,{recursive:true,force:true}).catch(()=>{});}

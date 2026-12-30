@@ -16,6 +16,7 @@ from .auth import require_user
 from .exercise_images import apply_exercise_corrections, correction_version
 from .db import connection
 from .energy_targets import macro_kcal
+from .review_content import REVIEW_CONTENT_ERROR, valid_review_content
 
 router = APIRouter()
 PANEL = "/api/plugins/xixi-body"
@@ -625,8 +626,8 @@ def panel_write(request: Request, endpoint: str, body: dict | None = None, user=
             except (ValueError,TypeError):
                 raise HTTPException(422,"请选择有效非未来日期")
             return reply({"ok":True,"generator":"local-summary","content":assessment.facts_text(facts)})
-        if not records.text(body.get("content"), 3000):
-            raise HTTPException(422, "请输入 1 至 3000 字的复盘")
+        if not valid_review_content(body.get("content")):
+            raise HTTPException(422, REVIEW_CONTENT_ERROR)
         try:
             facts = assessment.assessment_facts(owner, period, body.get("anchor"))
         except (ValueError,TypeError):

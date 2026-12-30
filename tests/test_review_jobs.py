@@ -1,4 +1,5 @@
 import os
+import json
 import secrets
 import unittest
 from unittest.mock import patch
@@ -58,17 +59,30 @@ class ReviewFlow(unittest.TestCase):
             self.assertNotIn("私人备注",str(payload));self.assertNotIn("正式组备注",str(payload))
             self.assertNotIn("其他账号",str(payload));self.assertNotIn("其他周期",str(payload))
             self.assertEqual(pulled["history"],[])
-            post("/reviews/results/"+job["id"],{"content":"模型草稿"},bearer)
+            post("/reviews/results/"+job["id"],{"content":"复"*12001},bearer,422)
+            post("/reviews/results/"+job["id"],{"content":"模型草稿"+"复"*3037},bearer)
             with db.connection() as conn:self.assertEqual(conn.execute("SELECT count(*) AS n FROM assessment WHERE owner_id=%s",(owners[0],)).fetchone()["n"],0)
             self.assertEqual(c.get("/api/desktop/reviews/jobs/"+job["id"],headers=hs[1]).status_code,404)
-            saved=post("/reviews/jobs/"+job["id"]+"/save",{"content":"手工修改"},hs[0])
+            long_content="## 复盘"+"复"*3037
+            post("/reviews/jobs/"+job["id"]+"/save",{"content":"复"*12001},hs[0],422)
+            saved=post("/reviews/jobs/"+job["id"]+"/save",{"content":long_content},hs[0])
             self.assertEqual(saved,post("/reviews/jobs/"+job["id"]+"/save",{"content":"重复提交"},hs[0]))
             next_job=post("/reviews/jobs",{**args,"requestId":uuid4().hex},hs[0])
             self.assertNotEqual(next_job["id"],job["id"])
             post("/reviews/jobs/"+next_job["id"]+"/cancel",{},hs[0])
             with db.connection() as conn:
                 rows=conn.execute("SELECT content,range_from,range_to FROM assessment WHERE owner_id=%s",(owners[0],)).fetchall()
-                self.assertEqual(rows,[{"content":"手工修改","range_from":"2026-11-02","range_to":"2026-11-08"}])
+                self.assertEqual(rows,[{"content":long_content,"range_from":"2026-11-02","range_to":"2026-11-08"}])
+            # A full-length non-BMP Markdown review can exceed the old 64 KiB limit when JSON-escaped.
+            content = "## 复盘\n" + "🙂" * 11994
+            self.assertEqual(len(content),12000)
+            panel="/api/plugins/xixi-body/assessment"
+            response=c.post(panel,content=json.dumps({"range":"week","anchor":"2026-11-04","content":content}),
+                            headers={**hs[0],"Content-Type":"application/json"})
+            self.assertEqual(response.status_code,201,response.text)
+            self.assertEqual(c.post(panel,json={"range":"week","anchor":"2026-11-04","content":content+"字"},headers=hs[0]).status_code,422)
+            with db.connection() as conn:
+                self.assertEqual(conn.execute("SELECT content FROM assessment WHERE owner_id=%s ORDER BY id DESC LIMIT 1",(owners[0],)).fetchone()["content"],content)
     def test_period(self):
         self.assertEqual(review_period("month","2026-11-04"),("2026-11-01","2026-11-30"))
         with self.assertRaises(ValueError):review_period("week","2099-01-01")

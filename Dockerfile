@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY web ./web
+COPY desktop/review-content.mjs ./desktop/review-content.mjs
 RUN npm run build
 FROM python:3.13.5-slim-bookworm
 WORKDIR /app

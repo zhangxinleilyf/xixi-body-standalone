@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
+from .review_content import MAX_REVIEW_REQUEST_BYTES
 from . import review_jobs, personal_catalog_edit, member_ai, member_jobs, feedback
 from . import admin_exercises, agent_connections, api, auth, db, deploy, desktop, exercise_image_jobs, mcp, oauth, oauth_pairing, phone, public_exercise_images
 
@@ -157,6 +158,8 @@ async def request_contract(request: Request, call_next):
         response = error_response(404, "AI 记录未启用")
     if response is None and path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
         limit = 4096 if path.startswith("/api/auth/") or path.startswith("/api/users") else 65536
+        if request.method == "POST" and (path == api.PANEL + "/assessment" or path.startswith("/api/desktop/reviews/results/") or (path.startswith("/api/desktop/reviews/jobs/") and path.endswith("/save"))):
+            limit = MAX_REVIEW_REQUEST_BYTES
         if request.method == "POST" and path == "/api/feedback/uploads":
             limit = 300000
         if request.method == "POST" and path == "/api/desktop/messages":
