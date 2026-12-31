@@ -354,7 +354,7 @@ public final class MainActivity extends Activity {
         checkingUpdate = true;
         if (manual) Toast.makeText(this, "正在检查 GitHub 更新…", Toast.LENGTH_SHORT).show();
         updateWorker.execute(() -> {
-            UpdateManager.Result result = UpdateManager.check(getApplicationContext(), manual, null);
+            UpdateResult result = UpdateManager.check(getApplicationContext(), manual, null);
             runOnUiThread(() -> {
                 checkingUpdate = false;
                 if (isFinishing() || isDestroyed()) return;
@@ -371,6 +371,13 @@ public final class MainActivity extends Activity {
                     save.putExtra(Intent.EXTRA_TITLE, result.apk.getName());
                     try { startActivityForResult(save, SAVE_APK); }
                     catch (RuntimeException e) { pendingExport = null; Toast.makeText(this, "无法打开文件保存界面", Toast.LENGTH_SHORT).show(); }
+                });
+                else if (result.releasePage != null) dialog.setPositiveButton("前往 GitHub 下载", (d, which) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(result.releasePage)));
+                    } catch (ActivityNotFoundException unavailable) {
+                        Toast.makeText(this, "没有可用的浏览器", Toast.LENGTH_SHORT).show();
+                    }
                 });
                 dialog.show();
             });

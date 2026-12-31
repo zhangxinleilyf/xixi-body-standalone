@@ -19,26 +19,26 @@ import java.util.HashSet;
 final class UpdateManager {
     private static final long DAY = 24L * 60 * 60 * 1000;
     private static final long RETRY = 60L * 60 * 1000;
-    static final class Result {
-        final String message;
-        final File apk;
-        Result(String message, File apk) { this.message = message; this.apk = apk; }
-    }
     static SharedPreferences prefs(Context context) { return context.getSharedPreferences("android_updates", Context.MODE_PRIVATE); }
     static boolean due(Context context) {
         SharedPreferences p = prefs(context);
         long now = System.currentTimeMillis(), checked = p.getLong("checked",0), attempted = p.getLong("attempted",0);
         return (checked <= 0 || now < checked || now - checked >= DAY) && (attempted <= 0 || now < attempted || now - attempted >= RETRY);
     }
-    static synchronized Result check(Context context, boolean manual, Network network) {
-        if (!manual && !due(context)) return new Result("已检查", null);
+    static synchronized UpdateResult check(Context context, boolean manual, Network network) {
+        if (!manual && !due(context)) return new UpdateResult("已检查", null);
         SharedPreferences prefs = prefs(context);
         prefs.edit().putLong("attempted",System.currentTimeMillis()).apply();
         try {
             PackageManager pm = context.getPackageManager();
             PackageInfo current = pm.getPackageInfo(context.getPackageName(), signatureFlags());
             String currentVersion = current.versionName;
-            JSONArray releases = new JSONArray(fetchReleases(network));
+            JSONArray releases;
+            try {
+                releases = new JSONArray(fetchReleases(network));
+            } catch (IOException | org.json.JSONException unavailable) {
+                return UpdateResult.releaseCheckFailed(unavailable);
+            }
             JSONObject selected = null;
             String best = currentVersion;
             for (int i=0;i<releases.length();i++) {
@@ -58,7 +58,7 @@ final class UpdateManager {
             }
             if (selected == null) {
                 prefs.edit().putLong("checked",System.currentTimeMillis()).apply();
-                return new Result("当前版本 " + currentVersion + "，已是最新可用 APK。", null);
+                return new UpdateResult("当前版本 " + currentVersion + "，已是最新可用 APK。", null);
             }
             File directory = new File(context.getFilesDir(),"updates");
             if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建更新目录");
@@ -67,21 +67,25 @@ final class UpdateManager {
             try {
                 if (apk.isFile() && verify(pm,current,apk,best,selected)) {
                     prefs.edit().putLong("checked",System.currentTimeMillis()).apply();
-                    return new Result("版本 " + best + " 已下载并通过签名校验，可保存 APK 后安装。",apk);
+                    return new UpdateResult("版本 " + best + " 已下载并通过签名校验，可保存 APK 后安装。",apk);
                 }
                 if (apk.exists()) apk.delete();
                 if (part.exists()) part.delete();
-                download(selected.getString("browser_download_url"),part,selected.getLong("size"),network);
+                try {
+                    download(selected.getString("browser_download_url"),part,selected.getLong("size"),network);
+                } catch (IOException unavailable) {
+                    if (UpdateResult.downloadConnectionFailed(unavailable)) return UpdateResult.releaseCheckFailed(unavailable);
+                    throw unavailable;
+                }
                 if (!verify(pm,current,part,best,selected)) throw new IOException("APK 签名、版本或完整性校验未通过；不会提供该安装包。");
                 if (!part.renameTo(apk)) throw new IOException("无法保存更新包");
                 File[] previous = directory.listFiles();
                 if (previous != null) for (File old : previous) if (!old.equals(apk) && ReleasePolicy.version(old.getName()) != null) old.delete();
                 prefs.edit().putLong("checked",System.currentTimeMillis()).apply();
-                return new Result("新版本 " + best + " 已下载并验证。选择保存 APK，随后在系统文件管理器中确认安装。", apk);
+                return new UpdateResult("新版本 " + best + " 已下载并验证。选择保存 APK，随后在系统文件管理器中确认安装。", apk);
             } finally { if (part.exists()) part.delete(); }
         } catch (Exception e) {
-            String message = e.getMessage();
-            return new Result("更新检查失败：" + (message == null ? "请检查网络后重试。" : message),null);
+            return UpdateResult.failed(e);
         }
     }
 
@@ -149,7 +153,7 @@ final class UpdateManager {
                     if (!ReleasePolicy.allowedRedirect(location)) throw new IOException("不受信任的 APK 下载地址");
                     url = location; continue;
                 }
-                if (status != 200) throw new IOException("APK 下载 HTTP " + status);
+                if (status != 200) throw new UpdateResult.ReleaseUnavailableException("APK 下载 HTTP " + status);
                 try (InputStream input = conn.getInputStream(); OutputStream out = new FileOutputStream(file)) {
                     byte[] buffer = new byte[8192]; long bytes=0; int n;
                     while ((n=input.read(buffer))!=-1) {

@@ -13,17 +13,18 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/classes" "$WORK/dex"
 MODE=${1:---release}
 case "$MODE" in --release|--test-signing|--unsigned) ;; *) echo "Usage: $0 [--release|--test-signing|--unsigned]"; exit 1;; esac
-javac -d build/tests src/com/upyman/loopbody/TrustedUrl.java src/com/upyman/loopbody/ReleasePolicy.java test/com/upyman/loopbody/TrustedUrlTest.java test/com/upyman/loopbody/ReleasePolicyTest.java
+javac -encoding UTF-8 -d build/tests src/com/upyman/loopbody/TrustedUrl.java src/com/upyman/loopbody/ReleasePolicy.java src/com/upyman/loopbody/UpdateResult.java test/com/upyman/loopbody/TrustedUrlTest.java test/com/upyman/loopbody/ReleasePolicyTest.java test/com/upyman/loopbody/UpdateResultTest.java
 java -cp build/tests com.upyman.loopbody.TrustedUrlTest
 java -cp build/tests com.upyman.loopbody.ReleasePolicyTest
+java -cp build/tests com.upyman.loopbody.UpdateResultTest
 "$TOOLS/aapt2" compile --dir res -o build/resources.zip
 "$TOOLS/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml -o build/unsigned.apk build/resources.zip
-javac --release 8 -classpath "$PLATFORM" -d "$WORK/classes" src/com/upyman/loopbody/*.java
+javac -encoding UTF-8 --release 8 -classpath "$PLATFORM" -d "$WORK/classes" src/com/upyman/loopbody/*.java
 jar cf "$WORK/classes.jar" -C "$WORK/classes" .
 "$TOOLS/d8" --min-api 26 --lib "$PLATFORM" --output "$WORK/dex" "$WORK/classes.jar"
 zip -jq build/unsigned.apk "$WORK/dex/classes.dex"
 "$TOOLS/zipalign" -f -v 4 build/unsigned.apk build/aligned.apk >/dev/null
-VERSION=1.2.2
+VERSION=1.2.3
 if [ "$MODE" = --unsigned ]; then
     cp build/aligned.apk "dist/LoopBody-$VERSION-UNSIGNED.apk"
     exit 0
